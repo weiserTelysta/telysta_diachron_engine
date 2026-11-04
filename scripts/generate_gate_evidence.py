@@ -12,12 +12,11 @@ import platform
 import subprocess
 import sys
 import tempfile
-import tomllib
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -26,6 +25,17 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 from referencing import Registry, Resource
 import yaml
+
+if __package__:
+    from .local_verification import LocalRunRecorder, check_bundle
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from local_verification import LocalRunRecorder, check_bundle
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 uses the locked stdlib backport.
+    import tomli as tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,7 +213,7 @@ VERIFICATION_COMMANDS = (
             str(repository_python(root)),
             "-I",
             "scripts/pytest_runner.py",
-            r"tests\core\test_adr_011_contract.py",
+            str(Path("tests") / "core" / "test_adr_011_contract.py"),
             "-q",
         ],
         "targeted ADR-011 Python contract passed through the hermetic runner",
@@ -314,16 +324,22 @@ def repository_python(root: Path) -> Path:
     )
     for candidate in candidates:
         if candidate.is_file():
-            return candidate.resolve()
+            # Resolving the final symlink on Unix launches the base interpreter
+            # without pyvenv.cfg, losing this environment's installed packages.
+            return candidate.parent.resolve() / candidate.name
     raise FileNotFoundError("repository Python environment is missing; create .venv before verification")
 
 
 def _validate_repository_python(root: Path) -> Path:
     expected = repository_python(root)
-    actual = Path(sys.executable).resolve()
-    if actual != expected:
+    actual = Path(sys.executable).absolute()
+    prefix = Path(sys.prefix).resolve()
+    if (actual.resolve() != expected.resolve()
+            or prefix != (root / ".venv").resolve()
+            or prefix == Path(sys.base_prefix).resolve()):
         raise RuntimeError(
-            f"gate verification must run from the repository interpreter: expected {expected}, got {actual}"
+            f"gate verification must run from the repository interpreter: "
+            f"expected {expected}, got {actual} with prefix {prefix}"
         )
     return actual
 
@@ -1632,6 +1648,21 @@ def _subject_attestation_issues(
     return issues
 
 
+def _trusted_attestation_issues(evidence: dict[str, Any], *, root: Path) -> list[str]:
+    """Keep pass issuance closed until external trust verification exists.
+
+    Account IDs, provider URLs/digests and accepted-terminal mirrors below are
+    declarations. Checking their JSON shape or repository hash cannot establish
+    account consent, provider authenticity or terminal-payload acceptance.
+    A future reviewed verifier must bind all three to this exact subject. There
+    is deliberately no CLI flag or evidence field that disables this boundary.
+    """
+    return [
+        "external attestation verification is unavailable: authenticated account consent, "
+        "provider results and independent terminal-payload validation are not implemented"
+    ]
+
+
 def validate_passed_decision(
     evidence: dict[str, Any],
     *,
@@ -1643,7 +1674,7 @@ def validate_passed_decision(
     if evidence.get("decision") != "passed":
         return
 
-    issues: list[str] = []
+    issues: list[str] = _trusted_attestation_issues(evidence, root=root)
     requirements = evidence.get("requirements", [])
     requirement_by_id = {item.get("id"): item for item in requirements if isinstance(item, dict)}
     failing_requirements = [
@@ -1810,13 +1841,13 @@ def validate_passed_decision(
         latest_run = verification_runs[-1] if verification_runs else None
         if latest_run is None or latest_run.get("result") != "pass":
             issues.append("latest verification run is not passing")
-        trusted_passing_runs = [
+        claimed_remote_runs = [
             run
             for run in verification_runs
             if run.get("result") == "pass" and isinstance(run.get("remoteProvenance"), dict)
         ]
-        trusted_platforms = {run.get("platformFamily") for run in trusted_passing_runs}
-        missing_trusted_platforms = {"windows", "linux"} - trusted_platforms
+        claimed_platforms = {run.get("platformFamily") for run in claimed_remote_runs}
+        missing_trusted_platforms = {"windows", "linux"} - claimed_platforms
         if missing_trusted_platforms:
             issues.append(
                 "trusted cross-platform verification is missing: " + ", ".join(sorted(missing_trusted_platforms))
@@ -1933,7 +1964,17 @@ def render_status(evidence: dict[str, Any]) -> str:
         "",
         "> 此文件由 `scripts/generate_gate_evidence.py` 生成，不得手工维护状态或测试数量。",
         "",
-        "## Gate",
+        "## 当前开发授权",
+        "",
+        "2026-10-16 用户授权开发阶段以独立 AI 替代人工/专家等待。有效范围与工程约束见",
+        "[Agent 操作模型 §3.1](./AGENT_OPERATING_MODEL.md#31-用户授权的-ai-本地开发审阅2026-10-16)",
+        "和 [AI 开发接受记录](./evidence/AI_LOCAL_DEVELOPMENT_V1.json)。",
+        "以下是旧 policy v2/v3 证据体系的历史评估；其人工/远端等待不再阻止本地开发，",
+        "也不将旧 blocked 改称 passed。AI 接受、软件实现、平台与语言学验证仍分别记录。",
+        "当前任务与启动条件只见 [执行计划 §22](./PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列)，",
+        "以下历史要求和 nextDecision 不代表当前开发队列。",
+        "",
+        "## 旧政策 Gate 评估",
         "",
         "| Gate | Decision | Worktree | Verified |",
         "|---|---|---|---|",
@@ -1951,22 +1992,22 @@ def render_status(evidence: dict[str, Any]) -> str:
         "- 当前实现能力见 [Current Architecture](./architecture/CURRENT.md)。",
         "- 当前执行顺序见 [产品开发执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)。",
         "",
-        "## Requirements",
+        "## 旧政策 Requirements",
         "",
         "| ID | Status | Name |",
         "|---|---|---|",
     ]
     lines.extend(f"| {item['id']} | `{item['status']}` | {item['name']} |" for item in evidence["requirements"])
-    lines.extend(["", "## 当前允许声明", ""])
+    lines.extend(["", "## 旧政策证据支持的声明", ""])
     lines.extend(f"- {claim}" for claim in evidence["claims"]["allowed"])
-    lines.extend(["", "## 当前禁止声明", ""])
+    lines.extend(["", "## 旧政策证据未支持的声明", ""])
     lines.extend(f"- {claim}" for claim in evidence["claims"]["forbidden"])
-    lines.extend(["", "## Blockers", ""])
+    lines.extend(["", "## 旧政策 Blockers", ""])
     lines.extend(f"- `{item['id']}`：{item['summary']}" for item in evidence["blockers"])
     lines.extend(
         [
             "",
-            "## 下一决策",
+            "## 旧政策下一决策（历史记录）",
             "",
             evidence["nextDecision"],
             "",
@@ -2105,13 +2146,9 @@ def _tool_version(root: Path, *command: str) -> str:
 
 
 def _lock_file_hashes(root: Path) -> dict[str, str]:
-    subject = _git(root, "rev-parse", "HEAD").decode("ascii").strip()
     hashes: dict[str, str] = {}
     for relative in LOCK_FILES:
-        try:
-            payload = _subject_blob(root, subject, relative.as_posix())
-        except subprocess.CalledProcessError:
-            raise FileNotFoundError(f"verification lock file is missing: {relative}")
+        payload = (root / relative).read_bytes()
         hashes[relative.as_posix()] = hashlib.sha256(payload).hexdigest()
     return hashes
 
@@ -2225,7 +2262,7 @@ def _verification_environment(root: Path) -> dict[str, Any]:
     )
     environment = {
         "platform": platform.platform(),
-        "pythonExecutable": str(Path(sys.executable).resolve()),
+        "pythonExecutable": str(Path(sys.executable).absolute()),
         "pythonVersion": platform.python_version(),
         "rustcVersion": rustc_version,
         "cargoVersion": cargo_version,
@@ -2271,7 +2308,7 @@ def _fallback_verification_environment(
         return None
     environment = {
         "platform": platform.platform() or "unavailable",
-        "pythonExecutable": str(Path(sys.executable).resolve()),
+        "pythonExecutable": str(Path(sys.executable).absolute()),
         "pythonVersion": platform.python_version() or "unavailable",
         "rustcVersion": _safe_tool_version(
             root,
@@ -2383,7 +2420,17 @@ def _append_failure_run(
     )
 
 
-def verify_commands(root: Path, evidence: dict[str, Any]) -> bool:
+def _run_command(
+    root: Path, protocol: str, command: list[str], recorder: LocalRunRecorder | None = None,
+) -> subprocess.CompletedProcess:
+    if recorder is not None:
+        return recorder.run(protocol, command)
+    return subprocess.run(command, cwd=root, check=False)
+
+
+def verify_commands(
+    root: Path, evidence: dict[str, Any], recorder: LocalRunRecorder | None = None,
+) -> bool:
     """Run the full local gate and record each command result."""
 
     _mark_software_stale(evidence)
@@ -2393,6 +2440,8 @@ def verify_commands(root: Path, evidence: dict[str, Any]) -> bool:
         _validate_repository_python(root)
     except (FileNotFoundError, RuntimeError) as error:
         environment = _best_effort_verification_environment(root)
+        if recorder is not None and environment is not None:
+            recorder.environment(copy.deepcopy(environment))
         item = _software_item(evidence, PYTHON_GATE_PROTOCOL)
         item["result"] = "fail"
         item["details"] = str(error)
@@ -2417,6 +2466,8 @@ def verify_commands(root: Path, evidence: dict[str, Any]) -> bool:
         environment = _verification_environment(root)
     except Exception as error:  # noqa: BLE001 - preflight faults must be recorded.
         environment = _fallback_verification_environment(root)
+        if recorder is not None and environment is not None:
+            recorder.environment(copy.deepcopy(environment))
         item = _software_item(evidence, PYTHON_GATE_PROTOCOL)
         item["result"] = "fail"
         item["details"] = f"verification environment preflight failed: {type(error).__name__}: {error}"
@@ -2436,6 +2487,8 @@ def verify_commands(root: Path, evidence: dict[str, Any]) -> bool:
             dirty=evidence["source"]["worktreeDirty"],
         )
         return False
+    if recorder is not None:
+        recorder.environment(copy.deepcopy(environment))
     if environment["pythonLockStatus"] != "match":
         item = _software_item(evidence, PYTHON_GATE_PROTOCOL)
         item["result"] = "fail"
@@ -2491,7 +2544,7 @@ def verify_commands(root: Path, evidence: dict[str, Any]) -> bool:
         item = _software_item(evidence, protocol)
         try:
             command = command_factory(root)
-            completed = subprocess.run(command, cwd=root, check=False)
+            completed = _run_command(root, protocol, command, recorder)
         except Exception as error:  # noqa: BLE001 - command faults are gate failures.
             item["result"] = "fail"
             item["details"] = f"command could not complete: {type(error).__name__}: {error}"
@@ -2615,9 +2668,15 @@ def _write_blocked_after_output_failure(
 
 @contextmanager
 def verifier_lease(root: Path) -> Any:
-    """Hold an exclusive repository-local lease for the entire publication."""
+    """Hold an exclusive checkout-local lease for the entire publication."""
 
-    lease_path = root / VERIFIER_LEASE_PATH
+    # A linked worktree has a .git *file*. Ask Git for this checkout's metadata
+    # path rather than treating that file as a directory or sharing another
+    # checkout's publication lock.
+    metadata_path = _git(root, "rev-parse", "--git-path", VERIFIER_LEASE_PATH.name).rstrip(b"\r\n")
+    lease_path = Path(os.fsdecode(metadata_path))
+    if not lease_path.is_absolute():
+        lease_path = root / lease_path
     lease_path.parent.mkdir(parents=True, exist_ok=True)
     payload = (
         json.dumps(
@@ -2658,6 +2717,7 @@ def _generate_locked(
     status_path: Path = DEFAULT_STATUS_PATH,
     *,
     verify: bool = False,
+    start_recording: Callable[[], LocalRunRecorder] | None = None,
 ) -> int:
     try:
         evidence = json.loads((root / evidence_path).read_text(encoding="utf-8"))
@@ -2768,7 +2828,14 @@ def _generate_locked(
         )
         return 1
 
-    if not verify_commands(root, refreshed):
+    # Capture setup may fail too. Only attempt it after invalidating the old
+    # decision on disk, using the same checkpoint as normal verification.
+    recorder = start_recording() if start_recording is not None else None
+    commands_passed = (
+        verify_commands(root, refreshed) if recorder is None
+        else verify_commands(root, refreshed, recorder)
+    )
+    if not commands_passed:
         _set_gate_blocked(
             refreshed,
             reason="the latest local verification run failed",
@@ -2804,10 +2871,9 @@ def _generate_locked(
 
     final_docs_started_at = _utc_timestamp()
     try:
-        final_docs_check = subprocess.run(
-            [sys.executable, "-I", "scripts/docs_check.py"],
-            cwd=root,
-            check=False,
+        final_docs_check = _run_command(
+            root, FINAL_DOCS_CHECK_PROTOCOL,
+            [sys.executable, "-I", "scripts/docs_check.py"], recorder,
         )
     except Exception as error:  # noqa: BLE001 - command launch is a gate failure.
         _record_post_verification_failure(
@@ -3012,17 +3078,90 @@ def _generate_locked(
     return 0
 
 
+def _local_source_snapshot(root: Path) -> dict[str, Any]:
+    return {
+        "fingerprint": asdict(fingerprint_workspace(root)),
+        "tree": _git(root, "rev-parse", "HEAD^{tree}").decode("ascii").strip(),
+        "lockFileSha256": _lock_file_hashes(root),
+    }
+
+
+def _local_command_plan(root: Path) -> list[dict[str, Any]]:
+    return [
+        {"protocol": protocol, "argv": factory(root)}
+        for protocol, factory, _ in VERIFICATION_COMMANDS
+    ] + [{
+        "protocol": FINAL_DOCS_CHECK_PROTOCOL,
+        "argv": [sys.executable, "-I", "scripts/docs_check.py"],
+    }]
+
+
+def _check_local_bundle(root: Path, path: Path) -> dict[str, Any]:
+    plan = _local_command_plan(root)
+    bundle = check_bundle(
+        path, plan, _local_source_snapshot(root), root, VERIFICATION_ENVIRONMENT_FIELDS,
+    )
+    if bundle["result"] == "passed":
+        environment = bundle["environment"]
+        if (environment["requiredRustVersion"] != REQUIRED_RUST_VERSION
+                or not _tool_version_matches_release(
+                    environment["rustcVersion"], tool="rustc", required_version=REQUIRED_RUST_VERSION,
+                )
+                or not _tool_version_matches_release(
+                    environment["cargoVersion"], tool="cargo", required_version=REQUIRED_RUST_VERSION,
+                )):
+            raise ValueError("recorded Rust toolchain contradicts the exact MSRV preflight")
+        if environment["pythonExecutable"] != plan[-1]["argv"][0]:
+            raise ValueError("recorded Python interpreter differs from the executed plan")
+    return bundle
+
+
 def generate(
     root: Path = ROOT,
     evidence_path: Path = DEFAULT_EVIDENCE_PATH,
     status_path: Path = DEFAULT_STATUS_PATH,
     *,
     verify: bool = False,
+    record_local: bool = False,
 ) -> int:
     """Generate GateEvidence while holding the repository verifier lease."""
 
     try:
         with verifier_lease(root):
+            if record_local:
+                if not verify:
+                    raise ValueError("--record-local requires --verify")
+                recorder = None
+                def start_recording() -> LocalRunRecorder:
+                    nonlocal recorder
+                    initial = _local_source_snapshot(root)
+                    if initial["fingerprint"]["dirty"]:
+                        raise ValueError("local diagnostic capture requires a clean source checkout")
+                    recorder = LocalRunRecorder(root, initial, _local_command_plan(root))
+                    print(f"Local diagnostic bundle: {recorder.path}", flush=True)
+                    return recorder
+                try:
+                    result = _generate_locked(
+                        root, evidence_path, status_path, verify=True, start_recording=start_recording,
+                    )
+                except BaseException as error:
+                    if recorder is not None:
+                        recorder.finish(
+                            1, _local_source_snapshot(root), f"{type(error).__name__}: {error}",
+                        )
+                    raise
+                if recorder is None:
+                    return result  # Bootstrap/refresh failed before capture setup.
+                recorder.finish(result, _local_source_snapshot(root))
+                if result == 0 and recorder.document["result"] != "passed":
+                    raise ValueError("local diagnostic capture did not complete consistently")
+                if result == 0:
+                    try:
+                        _check_local_bundle(root, recorder.path)
+                    except Exception as error:
+                        recorder.finish(1, _local_source_snapshot(root), str(error))
+                        raise
+                return result
             return _generate_locked(
                 root,
                 evidence_path,
@@ -3051,10 +3190,26 @@ def main() -> int:
         action="store_true",
         help="run all local quality gates before recording verification as passing",
     )
+    parser.add_argument(
+        "--record-local", action="store_true",
+        help="save raw local diagnostics from a clean source; requires --verify",
+    )
+    parser.add_argument(
+        "--check-local", type=Path,
+        help="check an existing local bundle without executing commands or approving a Gate",
+    )
     args = parser.parse_args()
+    if args.check_local and (args.verify or args.record_local):
+        parser.error("--check-local cannot be combined with execution options")
+    if args.record_local and not args.verify:
+        parser.error("--record-local requires --verify")
     try:
-        return generate(verify=args.verify)
-    except ValueError as error:
+        if args.check_local:
+            bundle = _check_local_bundle(ROOT, args.check_local.absolute())
+            print(f"Local bundle is internally consistent ({bundle['result']}); no Gate approval.")
+            return 0
+        return generate(verify=args.verify, record_local=args.record_local)
+    except (ValueError, KeyError, TypeError, OSError) as error:
         parser.error(str(error))
         return 2
 

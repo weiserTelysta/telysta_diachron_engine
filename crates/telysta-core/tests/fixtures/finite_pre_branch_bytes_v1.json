@@ -1,0 +1,1109 @@
+{
+  "cases": [
+    {
+      "profile": "telysta-preview-agglutinative.v1",
+      "seed": "0",
+      "steps": [
+        {
+          "historyHead": "ba0fffa5397bd50893e87ecd1a49519461ca18e50ac08f3fbb9801f86771486b",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "74cfd8057c596637bd32ac38e3c73d762253962a94277c374e1a2a0d8fc2be2e",
+            "ledger": "7e2583be94e3a9287262fba7b36fb8a806ec31835b955be5688602cc287fe425",
+            "proof": "e9f7b42c2c9e3224754ce09edb3b06a92d5460ec4535d2b86ec5e858a9941609",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-preview-agglutinative.v1",
+                  "seed": "0",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "89aa04952f83f5f1b31e4161eab99aa1547e979876ff4828899eb9532478883e",
+          "stateSemanticHash": "0f6177804a8d3394841da119b10f44c82b3ddcd38dbae9ed2ed0f186f72ccb42"
+        },
+        {
+          "historyHead": "ba0fffa5397bd50893e87ecd1a49519461ca18e50ac08f3fbb9801f86771486b",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "74cfd8057c596637bd32ac38e3c73d762253962a94277c374e1a2a0d8fc2be2e",
+            "ledger": "4b409b2dcea9c8fab008b9404d20428ea2fd53c2f606cca0f80b4cc46647901c",
+            "proof": "e9f7b42c2c9e3224754ce09edb3b06a92d5460ec4535d2b86ec5e858a9941609",
+            "samples": "369d3b5861328686f1fe1edc3ea4f008d6bbe27a57cff95b55eb374dbc9e52ad"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "ba0fffa5397bd50893e87ecd1a49519461ca18e50ac08f3fbb9801f86771486b",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "923329b310e581c2c6dfc417c13c18e1d64f1f0c25b0438142d93bab03149d4a",
+          "stateSemanticHash": "0f6177804a8d3394841da119b10f44c82b3ddcd38dbae9ed2ed0f186f72ccb42"
+        },
+        {
+          "historyHead": "1dbc4e6882d76b9d2552be6c1f6dd45950d969368bfc14a269d995b5bc218139",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "0f3c63a607d5afbbdd9cdf658496af297b6b9d3dd98f994e8825713f47cd9207",
+            "ledger": "8d4f6f1fbef08b9d7a6ec4db296cf1bf26289777ccae5c2fa2caf3ca15aeb036",
+            "proof": "e12a39d870ed6a7fda7199de179c8adcb741d1e79828aa891d86454cd07e9882",
+            "samples": "369d3b5861328686f1fe1edc3ea4f008d6bbe27a57cff95b55eb374dbc9e52ad"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "ba0fffa5397bd50893e87ecd1a49519461ca18e50ac08f3fbb9801f86771486b",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "e9e567ae83634e1e67783df62ca6f891962048fdc0e5d5af6a2311e2745dc97f",
+          "stateSemanticHash": "e470c4a895758a813de061367c477c8cd538e0344972235afdb7f11eb7501fe6"
+        },
+        {
+          "historyHead": "c8277f45e8f7d5648cfc604b4d21dec102cd637f3f2ee15bf9adb19f8efe987a",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "0610934cd59347d069ee81cf38800f95099794f994a9413465c697ff7652d46d",
+            "ledger": "90568d1278179a5400cb030e488408052554aa247cc7a02dbc010430d0a7c786",
+            "proof": "3a0d50f123e3caf5a49d578dc636ea1b69113a5614eeaba238a413b5288ccd57",
+            "samples": "369d3b5861328686f1fe1edc3ea4f008d6bbe27a57cff95b55eb374dbc9e52ad"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "1dbc4e6882d76b9d2552be6c1f6dd45950d969368bfc14a269d995b5bc218139",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "9ecb067ed132f07d92c02bfd19d5329b933d12a16500119b5c4f96ca029a93bd",
+          "stateSemanticHash": "de6e89b8e3d07e0e8921cc2e061160b44bec534715990d4d974b030b30bc8f5b"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-preview-agglutinative.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "historyHead": "891af42c156c70def81878a6e7de232e736bcbca7bddfbbcc11eef7829f1be2b",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "6edaf1d560038e8227384654998de14f5e1d336e8e958214f20e1967207de226",
+            "ledger": "1385b3b889d16f19026a2509ff02ba040acf20b90cf968424f3019aa69ba478e",
+            "proof": "62c2361d5201bbfd2013275ed607e995f67453706dece30b2d49d97dcfa50fad",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-preview-agglutinative.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "6e4fff2f873673867193c9079a5cd2ed48b08410c4ce8f051618fb3096313add",
+          "stateSemanticHash": "bed2cd48b13e8e792e05c1aecc68a47000d4c89e617fb67fba084352866c7174"
+        },
+        {
+          "historyHead": "891af42c156c70def81878a6e7de232e736bcbca7bddfbbcc11eef7829f1be2b",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "6edaf1d560038e8227384654998de14f5e1d336e8e958214f20e1967207de226",
+            "ledger": "3e9c5a2b46bb3292693140b2180540f08d24fadac81f22a6a57cfdb6a912327f",
+            "proof": "62c2361d5201bbfd2013275ed607e995f67453706dece30b2d49d97dcfa50fad",
+            "samples": "bec22d12d69f3a06856428018f33cb490321dee0410d6307b58201f71d4867f5"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "891af42c156c70def81878a6e7de232e736bcbca7bddfbbcc11eef7829f1be2b",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "f64b60b183f9098e9d16d2e1ebfe9d3fb32af1fd0904dccb40b019c0435749fb",
+          "stateSemanticHash": "bed2cd48b13e8e792e05c1aecc68a47000d4c89e617fb67fba084352866c7174"
+        },
+        {
+          "historyHead": "a7c6363e19ec7d982b2adfb0133a895f111f23abff00ce2a3016e303dbaf4cb1",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "1001ed96a6436bd2425549f9f6d3f4a01391cb1b40b5bd5331311ce64bc58899",
+            "ledger": "91e3eaf465194201e9647ab6a54d7d4afd4711d991be15631cd07381a2c3aceb",
+            "proof": "95b0790d1f8c6701a6db790a17ca8edd5758367aa17a58e7f3036049bd2146bf",
+            "samples": "bec22d12d69f3a06856428018f33cb490321dee0410d6307b58201f71d4867f5"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "891af42c156c70def81878a6e7de232e736bcbca7bddfbbcc11eef7829f1be2b",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "aaf7c774ee9e0ff603f18a80294b76258c33bcdc2573da615b72e807ae1bc138",
+          "stateSemanticHash": "b52f1b494385513f4ac3809da0f8fc1c9655739bd269fb7ecd69df53be44cdf4"
+        },
+        {
+          "historyHead": "244188d24eb770e02080ed34b6f72373f00a1e226ec0e46f0c1be7135323abd7",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "87d2f87a77f3e8b7966490025114251f2a8defc04d357534c9cef87f83ce5da6",
+            "ledger": "5713647f22eeaa733f0c2748801150339c71eda0e8c6927d2bb0a21801b5d57e",
+            "proof": "35a0cca608f6e53187ee678f0b16267ced68e63c584da5c4f65afd7572878bcc",
+            "samples": "bec22d12d69f3a06856428018f33cb490321dee0410d6307b58201f71d4867f5"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "a7c6363e19ec7d982b2adfb0133a895f111f23abff00ce2a3016e303dbaf4cb1",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "8bf10dbe69745c434c6b7dd4b168c72d6e50e2139e1e0b797cc31d3b7dc083e9",
+          "stateSemanticHash": "4884fc04ecd5f358fd627f69ef38312045d449ed55e7a679458e77fd0821c39a"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-preview-agglutinative.v1",
+      "seed": "18446744073709551615",
+      "steps": [
+        {
+          "historyHead": "b087c27857cc857600c7697986607c64ccfafb38a320c4097d983557617aa53c",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "50ee1b5c55dc4b6561331c6a3196a25517f350ca59c323e7484c881bb8fbf3b0",
+            "ledger": "2392691498ef197ade394621da32594ac53ec7c1f924475c26f1b18f558d9c0c",
+            "proof": "07909ead515bdc51dc5173f770bdfda6bd02abc6759a3a2ddff26e90f70f8d53",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-preview-agglutinative.v1",
+                  "seed": "18446744073709551615",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "e492a2197698bd7c038e62e747d758413c674aa275ddb5c24cd2fddcaa92ac8a",
+          "stateSemanticHash": "b8448194dbd387bf37681ccf4d3a6897d85d1cc1d1dbaac9c0530f835e13e62e"
+        },
+        {
+          "historyHead": "b087c27857cc857600c7697986607c64ccfafb38a320c4097d983557617aa53c",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "50ee1b5c55dc4b6561331c6a3196a25517f350ca59c323e7484c881bb8fbf3b0",
+            "ledger": "55b8321e67f831e8c6157824fc4c811431d04acd65eb2a44b626b569eebab4fd",
+            "proof": "07909ead515bdc51dc5173f770bdfda6bd02abc6759a3a2ddff26e90f70f8d53",
+            "samples": "67e2d0fb268167274517a88ca135062323971c664d95520e9521daaa2442e6f9"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "b087c27857cc857600c7697986607c64ccfafb38a320c4097d983557617aa53c",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "8e14b048b03321ac50d122443f32452902099e3b7ab3b42ee49aa3fe7e165ee4",
+          "stateSemanticHash": "b8448194dbd387bf37681ccf4d3a6897d85d1cc1d1dbaac9c0530f835e13e62e"
+        },
+        {
+          "historyHead": "511ade0a5f737a21bb5cd79ccf94c01bc285e51e309f20c4fd4df9b2ef18fb4d",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "f7748b907e2ee7cbba81b9fe964b5a19d942b3b1948e8f103f19dc31846ee88e",
+            "ledger": "4560cbd4da1c595d313b7010c53cd9d869b0ed2843e9b758b3f487d818496dee",
+            "proof": "9b87f977aa46fd2fde75425ad9e8fc631a2ba64a1bf0caaeea5c921e5ac12495",
+            "samples": "67e2d0fb268167274517a88ca135062323971c664d95520e9521daaa2442e6f9"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "b087c27857cc857600c7697986607c64ccfafb38a320c4097d983557617aa53c",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "864982059d5b5accef889b4c4a3d16c659c834927c1cfce4f0d80f4f29aabe7c",
+          "stateSemanticHash": "b0cb91606edef38aad72eeec7a4b59c4b93e951166fed104bf4d4b200356904f"
+        },
+        {
+          "historyHead": "8b0fa2b9e199dd2e2dea77a25d2234fa6c8af1e88491f8a5e40d427c9fdd3580",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "6e921ddde198433a5e0815b1cc6f316f3ebcdb0198d97a271f2948b50d8d4ce9",
+            "ledger": "c62260e4389f7933739500178ada983433b1f1ed49a5e604cc78b9885238142c",
+            "proof": "620bd43fc0406a9fb280887544af054afb7c93cd97e09610aecfe4676084bfc4",
+            "samples": "67e2d0fb268167274517a88ca135062323971c664d95520e9521daaa2442e6f9"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "511ade0a5f737a21bb5cd79ccf94c01bc285e51e309f20c4fd4df9b2ef18fb4d",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "7372c2c51fcfd7a62cb3d1ada1b8f65e4c0f4fbb82f38503f31d308d04aaf587",
+          "stateSemanticHash": "63cd469ef053e8a8f25fc3e79902241fe2224cb6198751ef2cac11d12b3b9116"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-isolating-svo.v1",
+      "seed": "0",
+      "steps": [
+        {
+          "historyHead": "3a39f11e1dfe1baf39c0d5d37c9ced31e69f1f57c5b4fbc15dce304cf27b7b4c",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "b0f70ad171138f650ac9f77d9a0720382efcf7cea535abddf5b29dfc14126918",
+            "ledger": "949bee025a6a585d6d5045832bdb00143f92ad8fb0155120b883dc2fb9fea701",
+            "proof": "30fe774b49113b240118e3d01c7e97bcc96106ede398a7552d77c370608fe088",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-isolating-svo.v1",
+                  "seed": "0",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "68b05317c90daaf3366ec6b3c27cf474f703a71450ec457b3d36d89b23b8affd",
+          "stateSemanticHash": "8f860d49d5d8961c92c978aead7348a764440df97e1a9a48f702c9d94d2ace92"
+        },
+        {
+          "historyHead": "3a39f11e1dfe1baf39c0d5d37c9ced31e69f1f57c5b4fbc15dce304cf27b7b4c",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "b0f70ad171138f650ac9f77d9a0720382efcf7cea535abddf5b29dfc14126918",
+            "ledger": "24343741f2a531400d605e08117008f63b9829914ebce83419060341e0a72114",
+            "proof": "30fe774b49113b240118e3d01c7e97bcc96106ede398a7552d77c370608fe088",
+            "samples": "f697d30eca53e75b34b616b2a9e7fe8c1679fbf99d424b743313c309735b85fd"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "3a39f11e1dfe1baf39c0d5d37c9ced31e69f1f57c5b4fbc15dce304cf27b7b4c",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "fd3826f2c75b0bedc3df84fec8fc27f18e37df35e9ddb2ca380e722a64d0f040",
+          "stateSemanticHash": "8f860d49d5d8961c92c978aead7348a764440df97e1a9a48f702c9d94d2ace92"
+        },
+        {
+          "historyHead": "17b3619513218c3af277d0a908b2a0a132524667fa6f30b46053243bda2ac2b6",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "d2d17cae48c7556e40afc00579b99edea63bd503c8ed512ca74bba3d8642f3b5",
+            "ledger": "36ad85c0b6edf505b14cd07dbef9a877cdf383890e9d295f88e2103c7d4a35a4",
+            "proof": "bcd7af4b15e5574d5f04557fff2887685a0d3e9cdcd722fa462b40a84d1adb3c",
+            "samples": "f697d30eca53e75b34b616b2a9e7fe8c1679fbf99d424b743313c309735b85fd"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "3a39f11e1dfe1baf39c0d5d37c9ced31e69f1f57c5b4fbc15dce304cf27b7b4c",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "192d2899744e532693f28ee24eb7c875841ab306f1263167e869f976fb1ce35e",
+          "stateSemanticHash": "73f10bd351eba41577245357db3484b6568611ef3ff0cbf53b7da038ffd9aa45"
+        },
+        {
+          "historyHead": "f10d86a8f8812b4277086b5c6c7d07fd302321a1b144f73ad8f950135c222b5a",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "a5322e68442f105e3204b38d7a52eba8ab24360ec1fbcfb526fafc5398e7df03",
+            "ledger": "90a08664d8cb3849c92d347766a19bacb953074bbdfb734abf7a0fb1a11f9ac4",
+            "proof": "254e67454882d8daf8d52530252bf18e8d031135912ea67519c6d1e184e6215a",
+            "samples": "f697d30eca53e75b34b616b2a9e7fe8c1679fbf99d424b743313c309735b85fd"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "17b3619513218c3af277d0a908b2a0a132524667fa6f30b46053243bda2ac2b6",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "b314a81bc5c3b45df3b7012adcb002b81305f2de30caadc025c3804c7090bc17",
+          "stateSemanticHash": "5aace315403e21c6669fec96608c5663cfd3db1b5b1f72d48240d030f2fd9358"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-isolating-svo.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "historyHead": "52c42ade806b2af4c2dd806a9281c3c9fe22c29f6a54ef5fef7f82a2f4e5a215",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "5cb727315bd63ff29014358f2e15c01dccedb0a1c1dbdad8495a7a429444a389",
+            "ledger": "d9550be0bce80e489decf522b542ba67fb622aa18acca0a5891b8017b8c0f684",
+            "proof": "19fefc9dbd82169c3823b6c511e2a0a7d8083afd7d290ce9abc3dca2753ba66c",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-isolating-svo.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "9c69c5de551dd6bf529c578734790d853be02607febf38c99968a863a23be3c4",
+          "stateSemanticHash": "39b80a691f718b2a9fa13bf7aea57830144037f60c4aa427cad99b8128609ce2"
+        },
+        {
+          "historyHead": "52c42ade806b2af4c2dd806a9281c3c9fe22c29f6a54ef5fef7f82a2f4e5a215",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "5cb727315bd63ff29014358f2e15c01dccedb0a1c1dbdad8495a7a429444a389",
+            "ledger": "ad198332468b458f21191e2c866fa47870d564e3453a461d6541addec2f82c83",
+            "proof": "19fefc9dbd82169c3823b6c511e2a0a7d8083afd7d290ce9abc3dca2753ba66c",
+            "samples": "3b367a7f173225d1f0321c06025ad383520f6060a22ec48401098bc1a8904b8a"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "52c42ade806b2af4c2dd806a9281c3c9fe22c29f6a54ef5fef7f82a2f4e5a215",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "e695ed3d45b384dba74223ce067c8524977767840d6042ec55a1a673c0c01c95",
+          "stateSemanticHash": "39b80a691f718b2a9fa13bf7aea57830144037f60c4aa427cad99b8128609ce2"
+        },
+        {
+          "historyHead": "9f82cf802a5de37c7c645f2926d0b940240abc488f97e1862ea648085aa63c06",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "6a71490623bd1fa63cf9c85f04948185d740e4691aa520b40aec9e9dbd52e70f",
+            "ledger": "bc73751b0cf4681f94bf3936bb64c66c8598d18169edee374b2d46d5e5593ea5",
+            "proof": "7c28e00ab11d5294154e9df916aeea63cb7ad4f175d890241261a27a336078ab",
+            "samples": "3b367a7f173225d1f0321c06025ad383520f6060a22ec48401098bc1a8904b8a"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "52c42ade806b2af4c2dd806a9281c3c9fe22c29f6a54ef5fef7f82a2f4e5a215",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "12fc3d0f95d4582a7729644fe00a19f4a1ec459be7e32d2fa03d6edca4636d8c",
+          "stateSemanticHash": "6f1f2c879427c0bcefbb8704079caac3617ac74cfe3c29dd2de55da7fd9ae34b"
+        },
+        {
+          "historyHead": "e6fcd4c6cff608b68028e20725a84daf9fbebbe434a67fa0cfc6e0ef2bab2dfd",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "9277cbe68a9ef677a299d41f99da3b2ff8fe0879939f71148bde0bc7dafa5b6a",
+            "ledger": "fb9788b153186acfd08dc4e614353a8f465c5af47ccfa5a0390436cf36947dc5",
+            "proof": "fa2d39e9f9af21a0d0d0e00ab50b2d658d4ea45a0ab6fc4936f0802c4ba3d43f",
+            "samples": "3b367a7f173225d1f0321c06025ad383520f6060a22ec48401098bc1a8904b8a"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "9f82cf802a5de37c7c645f2926d0b940240abc488f97e1862ea648085aa63c06",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "cfb63a50b3fa140c199739ed70052a378788ff31bc3cb57de0f78a116c4d872c",
+          "stateSemanticHash": "ca472a3c469ccb1ce9cb4b15c48cd466b6509fd29b26e2aa7f17389af35a804d"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-isolating-svo.v1",
+      "seed": "18446744073709551615",
+      "steps": [
+        {
+          "historyHead": "2030800177a97e634ef89e5009dd68bbc44f8c704621549821e221850f500dab",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "eb34bb96a6a0ae1ffe81d64a3d7df63029b141bd1deea7f6e7ab20f65f10b439",
+            "ledger": "9f6be0dc7e64627b30c1725a2e782cd53866b0fa1acba650f4ea7d2a9d52286f",
+            "proof": "18bb99f3d1c752612454990787bbde63d88b9282bc65db89d5e3fdad079cd164",
+            "samples": "61e5520ff21fe88fdbd2f2a203a22a7df3d47edc84e034a8af454a9b48c682bb"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-branch creative origin",
+                  "profile": "telysta-isolating-svo.v1",
+                  "seed": "18446744073709551615",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "664b3a386b536786c02c42cf365df7aaab0f745fbdb97aa079f4fb276335365e",
+          "stateSemanticHash": "e58ad968bfae3f2106a667a87d5ba5bf02830804adab00f98b68327cba059c2c"
+        },
+        {
+          "historyHead": "2030800177a97e634ef89e5009dd68bbc44f8c704621549821e221850f500dab",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "eb34bb96a6a0ae1ffe81d64a3d7df63029b141bd1deea7f6e7ab20f65f10b439",
+            "ledger": "e5cc87d978264932756df6c3f833be108f2f1eb224060b592929535830b3bd1f",
+            "proof": "18bb99f3d1c752612454990787bbde63d88b9282bc65db89d5e3fdad079cd164",
+            "samples": "2f00dded1726b867b038c8d8e348af1428d95ae75bc3f160ba48f7a17d90bffc"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "kind": "workspace",
+              "sampleChanges": [
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "含义与读音未定，保留原拼写",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "explicit finite meaning",
+                  "id": "meaning",
+                  "input": {
+                    "kind": "meaningRequest",
+                    "meaning": {
+                      "object": {
+                        "noun": "Child",
+                        "number": "Plural"
+                      },
+                      "polarity": "Negative",
+                      "predicate": "See",
+                      "speech_act": "Statement",
+                      "subject": {
+                        "noun": "Hunter",
+                        "number": "Plural"
+                      },
+                      "tense": "Past"
+                    }
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "2030800177a97e634ef89e5009dd68bbc44f8c704621549821e221850f500dab",
+            "idempotencyKey": "samples",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:samples",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:samples"
+          },
+          "requestHash": "96165d9256f0efb40e0ee4cc135e94ae533a46999cd18c2ee45cb2133586d82d",
+          "stateSemanticHash": "e58ad968bfae3f2106a667a87d5ba5bf02830804adab00f98b68327cba059c2c"
+        },
+        {
+          "historyHead": "a4c913ffc6bce7341ddc054f66e5b1485ca5c5a36526fe62bc3eb250512bbf27",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "ec6ec32d5996f021a915df2fba26d37e2564ad7733b6ecff81c93f43ff3110d9",
+            "ledger": "b14a0905bcd444ce72ddf262b23fbcd628f319bd3ce98546e172a00195e9eb99",
+            "proof": "69486b4b6af5002086d9f207b020e69e0a73cb37e7a88ae57b363c9712f9dff3",
+            "samples": "2f00dded1726b867b038c8d8e348af1428d95ae75bc3f160ba48f7a17d90bffc"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing",
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "2030800177a97e634ef89e5009dd68bbc44f8c704621549821e221850f500dab",
+            "idempotencyKey": "append",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:append",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:append"
+          },
+          "requestHash": "595e027b599d6dcc95586e32d9471d24a41aa2c5260da0636df608457d19e4f4",
+          "stateSemanticHash": "eb432d98d9d08b586a499ef786940a9a81d2706113bf9d4eadf9a9cf0d814042"
+        },
+        {
+          "historyHead": "ee1edf8e183b10f4027ef8e4b3a39a80fc6ed4bbc27088024cb605dbd86b6b24",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "c71496745dd63f118a9acd0d007ba6c0166bebf9396ad1922b1d7215e735d9f4",
+            "ledger": "1d0bf2b73267e6aa2a143d98596935c7b674b98ce996d65867eab2c95d29eec6",
+            "proof": "826d2664f5d68d3435c4e3f42936eafd901583e1c7d1e4fb644ce2bcea4c654c",
+            "samples": "2f00dded1726b867b038c8d8e348af1428d95ae75bc3f160ba48f7a17d90bffc"
+          },
+          "request": {
+            "authorReason": "frozen pre-branch author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "expectedHistory": "a4c913ffc6bce7341ddc054f66e5b1485ca5c5a36526fe62bc3eb250512bbf27",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-branch-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-branch-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "1cf49bfb92ea9c5e27f59ff4883dff38ee4956510e287603dff575bb0cd40f52",
+          "stateSemanticHash": "9668be3ec3ab4bf1ba82c8d007ab2f8d893f26ccd4629a2cad77dd88a9155f2c"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": "telysta-pre-branch-byte-baseline.v1"
+}

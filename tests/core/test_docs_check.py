@@ -20,6 +20,16 @@ def test_documentation_contracts_are_consistent() -> None:
     assert collect_errors() == []
 
 
+def test_withdrawn_agent_instructions_are_optional(tmp_path: Path) -> None:
+    repository = DocumentationRepository(tmp_path)
+    errors: list[str] = []
+    repository.check_authority_read_order(errors)
+    assert errors == []
+    _write(tmp_path, "AGENTS.md", "An incomplete active read order")
+    repository.check_authority_read_order(errors)
+    assert errors and "mandatory read order is missing" in errors[0]
+
+
 def test_link_parser_supports_parentheses_and_rejects_missing_anchor(
     tmp_path: Path,
 ) -> None:
@@ -235,7 +245,6 @@ def test_docs_gate_rejects_manually_forged_passed_decision(
     )
     decision_fragment = "\u5f53\u524d\u51b3\u7b56\u4e3a `passed`"
     _write(tmp_path, "docs/README.md", decision_fragment)
-    _write(tmp_path, "docs/ROADMAP.md", decision_fragment)
     _write(tmp_path, "docs/STATUS.md", render_status(evidence))
     _write(
         tmp_path,

@@ -1,0 +1,786 @@
+{
+  "schemaVersion": "telysta-ai-local-development-review.v1",
+  "date": "2026-10-16",
+  "decision": "accepted_for_local_development",
+  "authorization": {
+    "source": "explicit_user_instruction",
+    "instruction": "跳过人工审核的阶段，先用 AI 代替；找不到专家，跳过这一要求，继续最终目标",
+    "executionOwner": "ai:/root",
+    "humanExpertRequiredForDevelopment": false,
+    "wipLimit": 1
+  },
+  "reviewedBytesRecoverableFromCommit": "4123265a5a7fc9c76f720fe44c6ba160b7cb5bba",
+  "reviewedSourceSha256": {
+    "docs/adr/ADR-011-project-manifest-run-ledger-job-identity.md": "5cf5d8e3879c6cd485a65da57cebe486bf2bd09287a7c77263b19edb2f10b546",
+    "docs/adr/ADR-012-project-package-commit-authority.md": "3b33bae92bed0532f166e84c69002a4802aef425531705dc64a78c8a39a0704e",
+    "docs/adr/ADR-013-rng-compatibility-and-distribution-versioning.md": "8327b96696a25403f48ae2d2761d101645622ec3559b5a54617b468f605e4848",
+    "docs/PLATFORM_CONTRACT_PACK_V1.md": "29c8a421170b053367b02343e0f6d05b0a7b69c9b76823468ef0baceee9e731f"
+  },
+  "scope": [
+    "ADR-011/012/013 and platform pack accepted as local-development technical contracts",
+    "Implement first application slice using existing v1 open/session/refresh/close and blueprint inspection",
+    "No new language-state writer, project format or creation command in this slice"
+  ],
+  "reviews": [
+    {
+      "role": "architecture",
+      "reviewer": "/root/ai_architecture_acceptance",
+      "reviewerKind": "independent_ai_session",
+      "author": false,
+      "verdict": "accept_local_development_contract",
+      "blockingFindings": [],
+      "actualChecks": {
+        "python": 35,
+        "rust_adr_authority_rng": 4,
+        "rust_storage": 30,
+        "node": 1
+      },
+      "limits": "Contract/read-boundary review only; no human expertise, empirical language validation or old Gate pass implied."
+    },
+    {
+      "role": "migration",
+      "reviewer": "/root/ai_migration_acceptance",
+      "reviewerKind": "independent_ai_session",
+      "author": false,
+      "verdict": "accept_local_development_contract",
+      "blockingFindings": [],
+      "actualChecks": {
+        "python": 35,
+        "rust_core_storage": 81,
+        "node": 1
+      },
+      "limits": "Contract/read-boundary review only; no human expertise, empirical language validation or old Gate pass implied."
+    },
+    {
+      "role": "linguistic_provenance",
+      "reviewer": "/root/ai_linguistic_provenance_acceptance",
+      "reviewerKind": "independent_ai_session",
+      "author": false,
+      "verdict": "accept_local_development_contract",
+      "blockingFindings": [],
+      "actualChecks": {},
+      "limits": "Contract/read-boundary review only; no human expertise, empirical language validation or old Gate pass implied."
+    }
+  ],
+  "unproven": [
+    "target package writer and crash recovery implementation",
+    "LanguageState v3, Genesis, Meaning/Grammar compiler and language naturalness",
+    "human expert assessment or actual author study",
+    "Windows/macOS verification or external provider attestation"
+  ],
+  "historicalGateEvidence": "G0A policy v2/GateEvidence v3 remains blocked under obsolete human/remote readiness policy; not relabeled passed",
+  "implementationStatus": "implemented_and_independently_ai_reviewed; current full software runs recorded separately",
+  "acceptedAnnotatedSha256": {
+    "docs/adr/ADR-011-project-manifest-run-ledger-job-identity.md": "a1e2e9b0c82c434dba0c8aebf4ec96d4f574dfab26e2af4aaaeb122cf6a35e0a",
+    "docs/adr/ADR-012-project-package-commit-authority.md": "4c4b81f004994b404a5ac511aef4723a10954de84292f64a00adebdcca775edd",
+    "docs/adr/ADR-013-rng-compatibility-and-distribution-versioning.md": "8c70c0cbb2bd766f8ceb890c7bb03a2ebbd45837aa816e382c1e314d6085eab4",
+    "docs/PLATFORM_CONTRACT_PACK_V1.md": "3a1314e4bba7116b2c9498a5c72cb630e29184bdc33d841b305ba7036aa64629"
+  },
+  "implementationSha256": {
+    "crates/telysta-application/src/lib.rs": "8d0915ce842463479fbc6b4866bdb388d59ec6b1ae81ff1ec6180bf473e9bcc6",
+    "crates/telysta-application/tests/project_sessions.rs": "ba5b6e2d9e0b3a4f70b4f61dbd65266c6eea5bbe321671ce516f11766470179a",
+    "crates/telysta-application/Cargo.toml": "b29c45a5c0ba72254044106e5db39eb4e9408c72029187f1029745d8b280bd97",
+    "apps/desktop/src-tauri/src/main.rs": "76285a5b2a2b43f7afec6d057de25274455aa614dd4bac7f06d07a83b77ad158",
+    "apps/desktop/src-tauri/Cargo.toml": "273e075a1c5a35d39d5a13cf0471d9a7989e4b77f72e36ffdcfbd87b50aa0ac0",
+    "Cargo.toml": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+    "Cargo.lock": "95491ae50f209acb48df08bbebb8a05e18562400eac60561d2c5e91d7172a3bc",
+    "tests/core/test_application_boundary.py": "382a2e231d27a240217842a44392407f05ebcdf85212ff6ab77baac08fca4dc5"
+  },
+  "implementationReviews": [
+    {
+      "reviewer": "/root/ai_architecture_acceptance",
+      "verdict": "accept",
+      "blockingFindings": [],
+      "actualChecks": {
+        "applicationRust": 8,
+        "desktopRust": 2,
+        "pythonDependency": 2,
+        "nodeFrontend": 9,
+        "applicationClippy": "pass",
+        "workspaceFmt": "pass"
+      },
+      "scope": "v1 session/Blueprint boundary extraction; no target writer or G1 claim"
+    },
+    {
+      "reviewer": "/root/ai_migration_acceptance",
+      "verdict": "accept",
+      "blockingFindings": [],
+      "actualChecks": {
+        "applicationRust": 8,
+        "storageRust": 30
+      },
+      "scope": "Existing storage/lib.rs, storage/session.rs and core/project.rs unchanged; no new mutation entry."
+    }
+  ],
+  "acceptedAnnotatedBytesRecoverableFromCommit": "1212084f6cae1ec464ab789504c7fd8cd7c1fa35",
+  "followupSlices": [
+    {
+      "workPackage": "R1-01A",
+      "slice": "distinct_execution_identity_wrappers",
+      "date": "2026-10-16",
+      "baselineCommit": "a35f701e8d45d91a8c5641938d0bdcfb7dc6a299",
+      "reviewer": "/root/execution_identity_review",
+      "reviewerKind": "independent_ai_session",
+      "verdict": "accept",
+      "blockingFindings": [],
+      "sourceSha256": {
+        "crates/telysta-core/src/execution_identity.rs": "bcc3df4c073ffa8b0416b9524434b61467f76777756411e416f85a5bff504e70",
+        "crates/telysta-core/src/identity.rs": "b099d6e96cbcdbd423aaade76f05dbcb15ec9f9964cec924794e35138aee4bcd",
+        "crates/telysta-core/src/lib.rs": "ee14c3ba429a31d766bec6284879d8e410312e57a564572fbc3a1210ecf3283c",
+        "crates/telysta-core/tests/execution_identity.rs": "248acb4d17a4c2646bb81f45229f69930dbd8ed593c973e3d395b6c06206cd2a"
+      },
+      "actualReviewerChecks": {
+        "rustIdentity": 8,
+        "rustCompileFail": 5
+      },
+      "scope": "ADR-011 equivalent strong wrappers, existing local-value validator; legacy EntityKind/parser unchanged; no writer, parent relationship, OperationSpec/RunSpec, ledger, context or provenance assertion",
+      "unproven": [
+        "persisted target records and schema",
+        "ledger and parent relationship validation",
+        "language generation and historical mechanisms",
+        "cross-platform validation"
+      ],
+      "reviewedDocumentationSha256": {
+        "docs/adr/ADR-011-project-manifest-run-ledger-job-identity.md": "50c6520bf3f733773e9e5c7869dfea8d6f237decb0a5bc7673b23010b39f109e",
+        "docs/PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md": "09c641432b296d542eb4d391a37a2c12d6bcbca277e54f9a0912819e0ffb5b7a",
+        "docs/architecture/CURRENT.md": "c671a64d9ec75b4fb8e102d7647b48d6a1c5688713dad71c1f0dfec03d44a872",
+        "docs/PRODUCT_DEVELOPMENT_PLAN.md": "1df62e11f53951d4037275f7041cb3559bbadc742ba54f0103c331be6f21d24f",
+        "docs/ROADMAP.md": "77d47f915e0dd594844f07c4fa46f2c9a7588c0557220cefad203db9db59cca5",
+        "docs/LANGUAGE_SIMULATOR_PLAN.md": "3fd1d6f6a1bdca78bf2cb88dc6ec482fb223d1b94260389a85ae77f71c9ab605"
+      },
+      "documentationVerdict": "accept; no expanded implementation or provenance claim"
+    },
+    {
+      "workPackage": "R1-01A",
+      "slice": "immutable_operation_run_inputs",
+      "date": "2026-10-16",
+      "designStatus": "accepted_for_local_development",
+      "implementationStatus": "implemented_and_independently_ai_reviewed; full local software run recorded separately",
+      "proposalRecoverableFromCommit": "da834117597d098905ff876f0f947ab7e66232ce",
+      "reviewedProposalSha256": "0b38fdda99f356922c45cb088d116a60564647c5859b96690bee345d6e4897d8",
+      "reviewedProposalSection14Sha256": "bed8e72c6340af77883a9f714e6e791a177d06be55df3ef31575e7ecbf3e561f",
+      "acceptedAdrSha256": "f33bc8a7e6fabc9aa2b3131d729983fd5e5b589d7f3f8f5d7c93ce62986e70bb",
+      "fixtureSha256": "3987495ea77777b0ddf12efe6de8804821c89ea5bf7bfc721cb11a8e4b5711ce",
+      "designReviews": [
+        {
+          "reviewer": "/root/operation_input_contract_review",
+          "reviewerKind": "independent_ai_session",
+          "verdict": "accept_local_development_addendum",
+          "blockingFindings": [],
+          "actualChecks": "Read-only design analysis; independently recomputed canonical bodies and all six fixture hashes, checked parent RNG/path/NoRng/u64 wire; no production tests existed."
+        },
+        {
+          "reviewer": "/root/operation_input_provenance_review",
+          "reviewerKind": "independent_ai_session",
+          "verdict": "accept_local_development_addendum",
+          "blockingFindings": [],
+          "actualChecks": "Read-only provenance/legacy/time/lock contract comparison; no production tests run."
+        }
+      ],
+      "scope": "Closed immutable typed request/spec/run declarations and hashes; not registration, dependency resolution, execution/context, writer, migration or linguistic validity",
+      "implementationSha256": {
+        "crates/telysta-core/src/operation.rs": "3656eb93c1169d137eb2b714d6e37a4adf4c5695522f2ab338f0590feca9d529",
+        "crates/telysta-core/tests/operation_inputs.rs": "31f91b89f38523a24ddfd7060f7a44028ca73eb4fbcbb60ab4accdeda6c12adc",
+        "crates/telysta-core/src/lib.rs": "e1e36cac8f3e55ffb9c265ae704a15b44c829cae061d913817260f5a063c45c3",
+        "tests/fixtures/operation_input_known_answers_v1.json": "3987495ea77777b0ddf12efe6de8804821c89ea5bf7bfc721cb11a8e4b5711ce"
+      },
+      "implementationReviews": [
+        {
+          "reviewer": "/root/operation_input_contract_review",
+          "verdict": "accept_local_development_implementation",
+          "blockingFindings": [],
+          "actualChecks": {
+            "rustIntegration": 10,
+            "coreCompileFail": 7,
+            "coreClippy": "passed",
+            "workspaceFmt": "passed",
+            "independentPreserveOrderRawJsonProbes": 263,
+            "knownAnswerCases": 2
+          },
+          "scope": "Closed input/hash/parent validation only; independent temporary program outside repo used preserve_order; not resolver/registration/context/writer."
+        },
+        {
+          "reviewer": "/root/operation_input_provenance_review",
+          "verdict": "accept_local_development_implementation",
+          "blockingFindings": [],
+          "actualChecks": {
+            "rustIntegration": 10,
+            "operationCompileFail": 2,
+            "independentlyRecomputedDigests": 6
+          },
+          "scope": "Provenance/time/legacy input boundaries only; declarations do not authenticate approval or dependency availability."
+        }
+      ],
+      "finalDocumentationSha256": {
+        "docs/adr/ADR-011-project-manifest-run-ledger-job-identity.md": "f33bc8a7e6fabc9aa2b3131d729983fd5e5b589d7f3f8f5d7c93ce62986e70bb",
+        "docs/PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md": "67449f46a6126fdeb4769df37d8580c353b6a7c1c1786d3c7e2c191106022ad2",
+        "docs/architecture/CURRENT.md": "d899db9f85643700a3173801fa60ad4cb6e46f6161e566da077c59dce526d042",
+        "docs/PRODUCT_DEVELOPMENT_PLAN.md": "f8bc9da280a673a8b083a65c35ffcec453e31dabccdb59e06655d2d220f9a3a1",
+        "docs/ROADMAP.md": "67a8e8ba4c6f01b20fa51b00e1eaa3c24c44c06d76a425a7d48d34b23ce7aa74"
+      },
+      "clarifications": "P3 own supported schema vs referenced payload schema syntax; mutable Request declarations vs immutable Spec. No technical scope change."
+    },
+    {
+      "workPackage": "D3",
+      "slice": "finite_language_project_decision",
+      "date": "2026-11-03",
+      "designStatus": "accepted_for_local_development",
+      "implementationStatus": "finite core/storage/application/client implemented; independent and full validation in followup delivery entry and WORK_LOG",
+      "proposalPath": "docs/adr/ADR-015-finite-language-project-delivery.md",
+      "reviewedProposalSha256": "b9c4ea5a476eb2049b275879048f8cacc23668e040746274c7e6745a3fdc3b8d",
+      "acceptedAnnotatedSha256": "3dbbf2953b748d0ff65d780218f057a1f487c6e6f8333daa0f80f562316d90c0",
+      "annotationEdits": [
+        {
+          "before": "decision_status: proposed",
+          "after": "decision_status: accepted"
+        },
+        {
+          "before": "reviewers: []",
+          "after": "reviewers:\n  - ai:/root/d3_architecture_review\n  - ai:/root/d3_linguistic_review"
+        },
+        {
+          "before": "状态为 Proposed，独立 AI 接受后才开放正式写入。本文为 D3 提供有界、可实现的",
+          "after": "状态为 Accepted for AI-reviewed local development；writer 仍须独立代码与故障验证。本文为 D3 提供有界、可实现的"
+        }
+      ],
+      "proposalRecovery": "Reverse annotationEdits in reverse order on acceptedAnnotated bytes, then verify reviewedProposalSha256; no other changes belong to this acceptance",
+      "designReviews": [
+        {
+          "reviewer": "/root/d3_architecture_review",
+          "reviewerKind": "independent_ai_session",
+          "author": false,
+          "verdict": "accept_local_development_contract",
+          "closedFindings": [
+            "project-scoped idempotency/request hash",
+            "production raw draw budget/overflow",
+            "cross-format directory admission"
+          ],
+          "scope": "Read-only ADR, existing accepted contracts and storage boundary analysis; writer/fault/platform implementation not verified"
+        },
+        {
+          "reviewer": "/root/d3_linguistic_review",
+          "reviewerKind": "independent_ai_session",
+          "author": false,
+          "verdict": "accept_local_development_contract",
+          "closedFindings": [
+            "sample roles and source revision binding; preserve old text/analysis vs derived current result"
+          ],
+          "scope": "Read-only formal/diachronic finite identity/meaning/proof/history review; no human expertise or user study claim"
+        }
+      ],
+      "scope": "Finite profile only: typed root/history/ledger/state proof and sample roles, manifest graph/CAS/recovery. Does not accept arbitrary v3, all umbrella scope or old Gate pass."
+    },
+    {
+      "workPackage": "D3",
+      "slice": "finite_language_project_delivery",
+      "date": "2026-11-03",
+      "implementationStatus": "implemented_and_independently_ai_reviewed_local_linux; native IPC/cross-platform remain unverified",
+      "reviewedImplementationAdrSha256": "6baca01c361c39bd1a640b96a557303c89c5e4baad133354cdfab2d71d0bb79a",
+      "annotatedImplementationAdrSha256": "d419cb5cedb94fac3488189e84fb2c559d6e9c4baed187e49cdfac8a105ad6a0",
+      "implementationEditsFromOriginalAccepted": [
+        {
+          "before": "恢复先读 primary",
+          "after": "实施细化（2026-11-03）：首次创建用已同步 candidate inode 的原子 no-replace\n链接发布，不能覆盖准备期间出现的 foreign primary；后继替换的 CAS 保证限于遵守\n同一 lease 的 writer，不承诺抵抗无视锁的恶意并发编辑。发布目录已同步且 post 图\n重读验证通过后，语义提交结果已知；此后清理失败返回 committed receipt 加\n`cleanupWarning`，保留尚存的协调材料，不再冒称未知提交。若 record 已删除但最后\n清理同步失败，重开仍须从 primary 图与持久 ledger 确认；不能按新 key 重做意图。\n\n恢复先读 primary"
+        },
+        {
+          "before": "implementation_status: not-started",
+          "after": "implementation_status: implemented"
+        }
+      ],
+      "recovery": "Reverse implementationEditsFromOriginalAccepted in reverse order on current annotated ADR bytes to recover original accepted bytes; then reverse the preceding decision annotationEdits to recover original reviewed proposal. Verify each recorded SHA.",
+      "reviews": [
+        {
+          "reviewer": "/root/d3_architecture_review",
+          "reviewerKind": "independent_ai_session",
+          "author": false,
+          "verdict": "accept_local_linux_core_storage_and_implementation_semantics",
+          "reviewedSourceList": "target/d3-finite-project-2026-11-03/storage-review-fixed-sha256.txt",
+          "reviewedSourceListSha256": "3a330f8490a6a3d698cd4f94e1e991c8a457bf7abe63255477f02899199a2a75",
+          "actualChecks": {
+            "coreFinite": 16,
+            "storageFinite": 15,
+            "processExitCases": 24,
+            "cleanupErrorCases": 4,
+            "independentAuthorityRecomputation": "match"
+          },
+          "closedFindings": [
+            "generated execution IDs excluded from semantic request hash",
+            "closed source-binding and no public project deserialize bypass",
+            "oversized recovery preflight",
+            "atomic no-replace first publication",
+            "known commit preserved on cleanup error"
+          ]
+        },
+        {
+          "reviewer": "/root/d3_linguistic_review",
+          "reviewerKind": "independent_ai_session",
+          "author": false,
+          "verdict": "accept_finite_source_current_semantics_and_readable_manual",
+          "actualChecks": {
+            "coreFinite": 14,
+            "applicationFinite": 7,
+            "frontendFiniteAndPreview": 10
+          },
+          "closedFindings": [
+            "intermediate trace segment definitions included in materialization proof",
+            "MeaningRequest generation is not independent text analysis",
+            "saved chain does not display stale preview controls"
+          ],
+          "limits": "Finite profile only, not historical naturalness or human author study."
+        },
+        {
+          "reviewer": "/root/d3_boundary_final",
+          "reviewerKind": "independent_ai_session",
+          "author": false,
+          "verdict": "accept_application_client_local_boundary",
+          "actualChecks": {
+            "node": 21,
+            "applicationFinite": 7,
+            "independentVmCases": 4
+          },
+          "closedFindings": [
+            "uncertain prior write cannot become discardable on ordinary retry rejection",
+            "separate immutable localStorage keys preserve unrelated window intents"
+          ],
+          "reviewedSourceSha256": {
+            "crates/telysta-application/src/finite.rs": "59d1f45470de8b9d7ec0a13337711bdcd66b36b725720f6fd5f91206b1a98b5f",
+            "crates/telysta-application/tests/finite_application.rs": "4d84307253cc8b63e733fd59d2bbdd8606ba441dc2ef615aa0bddc4fdf26788c",
+            "apps/desktop/src-tauri/src/main.rs": "c057d09e54a8b4be1c11faa38056b257a605b3427058fa906bd2af52efd74e2b",
+            "apps/desktop/web/finite.js": "1c233653e03d9704c7029736f425d16ebfe9cad332a7c5c89c225d95ebcf89fc",
+            "apps/desktop/web/preview.js": "ec6c6ecb0c010c4399fe9b90ef4be60bdcac154cafa540e0cf9eece23f25026c",
+            "apps/desktop/tests/finite.test.cjs": "4bb375cd77a8750a0bce4b11c4683711c55f97c9e1730ab63098dc4ccbde738c"
+          },
+          "limits": "Source/VM/application only. No independent native IPC, real localStorage cross-process race or browser download run."
+        }
+      ],
+      "scope": "Shared finite kernel, formal root/history/materialization/ledger/sample graph and Linux local crash protocol; not arbitrary v3, migration, cross-platform/power-loss safety or native IPC verification.",
+      "localVerification": {
+        "rustWorkspaceIncludingDocTests": 180,
+        "node": 21,
+        "pythonPassed": 744,
+        "pythonStrictXfailed": 8,
+        "pythonExecuted": 752,
+        "fmt": "passed",
+        "clippyAllTargets": "passed",
+        "desktopLockedBuild": "passed",
+        "realRustBackedChromium": "passed create/sample/append/reopen/identical manual/spelling; not native IPC",
+        "logs": "target/d3-finite-project-2026-11-03/"
+      }
+    },
+    {
+      "workPackage": "D4",
+      "slice": "basic_speech_experiment_deferred",
+      "date": "2026-11-04",
+      "implementationStatus": "experiment implemented and independently reviewed; audio production deferred by explicit user priority; phonology/pronunciation remain mandatory",
+      "sourceSha256": {
+        "crates/telysta-core/src/speech.rs": "719c310ba1fc2197ce2d8261ec2b4a90dd0edb73ff67ba856ccffeef1f4952fd",
+        "crates/telysta-application/src/audio.rs": "1a045892bca99dad82bfe416ea27d5c490f66aa4875c0adb23e91481344a012b",
+        "crates/telysta-application/tests/audio.rs": "90e96c49612c0fd1eeaa5d862237a9bdc934685d8671e9b2cf4375286328c7d9",
+        "apps/desktop/src-tauri/src/main.rs": "2df8ed9ab24775b134b9cc9af1dd21d7d2dcf2cd6c157500f4aaeb6b3f0b9bf5",
+        "apps/desktop/src-tauri/tauri.conf.json": "491427570e7ea6ab1a1c3d058305418c5b74f37cda907b81b29ac88ed5fe71c6",
+        "apps/desktop/web/audio.js": "c8245ddabf4eb4874a74b39393c26f81125d193e7190d5b50a796b7adc18869c",
+        "apps/desktop/tests/audio.test.cjs": "eafcadb333b826dbfac413ff5df89ae2effc89c2f9215818d55fd556e25cc91e"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/d4_phonetics_review",
+          "author": false,
+          "verdict": "accept_bounded_source_and_acoustic_engineering_approximation",
+          "closedFindings": [
+            "voiced release-to-next-phone scheduling",
+            "DC offset and a/i/nasal engineering gain imbalance"
+          ],
+          "actualChecks": "Independent Rust example and WAV/plan parsing; final wav a81f1b758bdf3b037933bebb13affe4cd655323fc1aa172c2d941769a25d66a1, 57360 frames, mean 52.65, peak 23592."
+        },
+        {
+          "reviewer": "/root/d3_boundary_final",
+          "author": false,
+          "verdict": "accept_local_readonly_audio_boundary",
+          "actualChecks": {
+            "coreSpeech": 3,
+            "applicationAudio": 4,
+            "node": 24
+          },
+          "independentProbes": [
+            "exact WAV/hash/frame/silence and cross-process bytes",
+            "source identity/state/oldhead and unknown plan/renderer/PCM/budget refusal",
+            "entire project file set and hashes unchanged",
+            "actual three-module VM stale audio on edits/close/save and failure media cleanup"
+          ]
+        }
+      ],
+      "localChecks": {
+        "rustWorkspaceIncludingDocTests": 187,
+        "node": 24,
+        "fmt": "passed",
+        "clippyAllTargets": "passed",
+        "desktopLockedBuild": "passed",
+        "browser": "real Rust software playback/decoder and byte-exact WAV export passed",
+        "native": "window startup screenshot only; no IPC or native-media task",
+        "physicalAudio": "ALSA default device failed; no audible/intelligibility claim"
+      },
+      "limits": [
+        "No physical playback or human listening evidence",
+        "No naturalness/intelligibility measure",
+        "No phonology prosody/voice identity inferred from acoustic preset",
+        "Audio no longer blocks project main development per latest user instruction"
+      ],
+      "artifacts": "target/d4-audio/ and target/finite-project-browser/"
+    },
+    {
+      "workPackage": "D5-A",
+      "slice": "isolating_svo_profile_contract",
+      "date": "2026-11-04",
+      "designStatus": "accepted_for_local_development",
+      "implementationStatus": "implemented_and_locally_verified; independently reviewed with no reproduced defect in recorded finite scope",
+      "priorAdrSha256": "d419cb5cedb94fac3488189e84fb2c559d6e9c4baed187e49cdfac8a105ad6a0",
+      "reviewedProposalSha256": "d88ab87763ce5ba046847033fae6e668d35d8525ab7e70d25b7d17fd44f01a15",
+      "acceptedAnnotatedSha256": "e431d742700a6bf52842ddf46afab6e28665f5030c0b47f41c138041768530a3",
+      "annotationEdits": [
+        {
+          "before": "（Proposed，2026-11-04）",
+          "after": "（Accepted design / implementation in progress，2026-11-04）"
+        },
+        {
+          "before": "本节独立接受后才扩展 §1 的 profile 范围；不重新解释已有项目，不要求完成通用",
+          "after": "本节经独立架构与语言学 AI 接受，扩展 §1 的 profile 范围；不重新解释已有项目，不要求完成通用"
+        },
+        {
+          "before": "last_verified: 2026-11-03",
+          "after": "last_verified: 2026-11-04"
+        },
+        {
+          "before": "（Accepted design / implementation in progress，2026-11-04）",
+          "after": "（Accepted design / locally implemented，2026-11-04）"
+        }
+      ],
+      "appendedProposalSection": "\n## 10. D5-A 第二结构方案的有界扩展（Proposed，2026-11-04）\n\n本节独立接受后才扩展 §1 的 profile 范围；不重新解释已有项目，不要求完成通用\nRegistry/Blueprint/仿真平台。用户已将音频生产后置，语言发音仍是主体能力。\n\n- 新闭集 profile `telysta-isolating-svo.v1` 与原 `telysta-preview-agglutinative.v1`\n  共用 typed 音段、Lexeme、有限 Meaning、WordAnalysis 及音变内核。新建时明确选择，\n  root/profile 永久固定；旧项目不自动迁移或切换。它是创作方案，不是普遍类型定律。\n- 新句架严格为 `NP(S) [PST ta] [NEG nu] V [NP(O)]`，NP 为 `N [PL mu]`。\n  PL/PST 是独立词，不能把空格仅插进单个 WordAnalysis；SG/PRS 的零贡献附在相应\n  词根 word，不能生成空 word。复数/过去时根 word 不另带矛盾的 SG/PRS 零贡献。\n  该方案中无 mu 明确解读为 SG，无 ta 明确解读为 PRS，不当作数/时态未决。\n  配价、有生主语、Statement-only 与现有有限词义保持；不借此声称指称/自由翻译。\n- 新 profile 使用独立版本 RNG path `preview.isolating_svo_v1.lexicon`，相同的\n  有界洗牌/4096预算。旧 path、成功输出、Run/根对象与报告/说明/证明字节保持。\n  ancestor、utterance、lexeme/sample profile、报告、依赖锁和重放均取实际 profile，\n  不使用全局旧常量猜测。旧数据不迁移；不支持新 profile 的旧 reader 应明确拒绝。\n- 新完整范式仍覆盖32个NP槽、8个谓词短语槽和否定词，但 proof 使用独立\n  `telysta-finite-materialization-proof.v2` 的 `words[]` 保存真实词界；旧v1不改。\n  后继合法性逐槽、逐真实word验证每个阶段，不能将NP/VP拼成一个音变域。\n  `[ta,V]` 的范式不是句法不可分块：否定句的 nu 位于二者之间。\n  新外层 state-proof 也独立为 `telysta-finite-state-proof.v2`，不全局替换旧v1；\n  新构式见证覆盖主宾同时复数，旧v1见证集合不改。根/锁/证明三方profile必须一致。\n- 新分析器从实际文本、词形候选、标记顺序和句架重建 Meaning；支持2–7词，\n  允许合法词项同音，但两个不同合法 Meaning 仍报告歧义。拒绝重复/倒序标记、\n  错配价、缺失/多余词，不用目标 Meaning 帮忙分析。每个NP/VP仅贡献一次数/时态。\n- 词句、范式、拼写、当前音段读音与说明同源。词界取真实word，词素界不当词界；\n  词末 i 删除不能因下一独立 mu 而保留，元音间浊化不能跨 ta/nu/词根的词界。\n- 保存继续复用现有事务/单manifest/不可变图/lease/CAS/恢复；新 profile 的算法、\n  proof 和 RNG 依赖分别锁定，加载重算。除上述明确分版的 state-proof 外，\n  schema形状不变的对象保留已有外层版本，\n  新 profile/算法版本不伪装为旧 profile。未知/错配 profile、依赖和证明必须拒绝。\n\n验收：旧方案多seed的原始JSON/说明/proof及既有项目重开保持；新方案两种语序/\n形态结合度的实际正反任务、独立文本分析与音变词界；正式创建/保存/重开、样例/\n旧来源分析、当前词句读音与同版说明。音频不作为本片前置；作者与独立AI分开验证。\n",
+      "recovery": "Reverse annotationEdits in reverse order to recover proposal; remove appendedProposalSection, rstrip and append newline to recover prior accepted ADR, then follow the previous delivery entry recovery chain. Verify every recorded SHA.",
+      "reviews": [
+        {
+          "reviewer": "/root/d3_boundary_final",
+          "author": false,
+          "verdict": "accept_closed_second_profile_design_and_bounded_writer_scope",
+          "scope": "Actual word NP/VP paradigms, v2 proof/state proof, root/lock/proof binding, old bytes and existing storage guarantees. Not implementation acceptance."
+        },
+        {
+          "reviewer": "/root/d4_phonetics_review",
+          "author": false,
+          "verdict": "accept_linguistic_second_profile_design",
+          "scope": "SVO/free PL/PST, SG/PRS zero contributions, actual-word sound change, text analysis and pronunciation; not naturalness or implementation proof."
+        }
+      ],
+      "userPriority": "Audio production deferred; phonology, pronunciation and main language product remain mandatory.",
+      "implementationAnnotatedSha256": "a4c78ffcb3f7e8eb1e7212ff3833143d979d27080ea512a30df8710fd055ebfd",
+      "implementationReviews": [
+        {
+          "reviewer": "/root/d5a_linguistic_delivery",
+          "author": false,
+          "verdict": "no_reproduced_defect_in_finite_linguistic_scope",
+          "scope": [
+            "SVO independent text analyzer; actual free-particle words and single zero/number/tense contribution",
+            "41 actual-word paradigms, 96 witnesses, word-domain history and conservative spelling/current phones",
+            "Core 4+2 profile tests and 5+3 history/proof tests passed; independent 4224-Meaning sets in 3 states, 1388 invalid variants per state",
+            "Synthetic full merger: 12 legal surfaces ambiguous; 73 invalid variants rejected; invalid intermediate particle word fails atomically"
+          ],
+          "subjectSha256": {
+            "crates/telysta-core/src/preview/profile.rs": "8d4ffff2beb7049c73386c2774d27f3936deb368024265df8861c5d7bf6ff04d",
+            "crates/telysta-core/src/preview/grammar.rs": "1273b22a8224f8dd9dca7269a91a6402151454ea70fe33ebd311c1fdd96c96b0",
+            "crates/telysta-core/src/preview/history.rs": "72ef64be3e231af0c3fdcf22b580252b098e8172a0b7a0ed2bbd650e631fe735",
+            "crates/telysta-core/src/preview/proof.rs": "f79c2df29ef5fc1ef652bbe3d0d2806e8652e885436d20587d043312767279dd",
+            "crates/telysta-core/src/preview/mod.rs": "e113560b0b0b5be2a96f647cff08762e9471d3578fa6b01cfb04f86adf6aacf4",
+            "crates/telysta-core/tests/isolating_profile.rs": "179ba980fc47f0aeb6ebf6484af5171fb8b7598f58276ba5b8d2ec6ebd555a32",
+            "crates/telysta-core/tests/profile_compatibility.rs": "ae8adfa4b10f4b076cd9e574965cb748fb41dc25cdb13bc8081b00b9b5e04173",
+            "crates/telysta-core/tests/fixtures/profile_compatibility_v1.json": "46c2609b9d59a3f1ec942e06c2720c5ff1ea2b443ce7d20a4fa8ddf45334b9b6"
+          },
+          "incrementalReview": "Final grammar SHA includes independently confirmed equivalent clippy conditional only; no test rerun claimed by reviewer",
+          "limits": "Not naturalness, arbitrary seeds/rules/inputs, application/storage/UI, native IPC or human author acceptance"
+        },
+        {
+          "reviewer": "/root/d5a_persistence_delivery",
+          "author": false,
+          "verdict": "no_reproduced_defect_in_profile_persistence_boundary",
+          "scope": [
+            "root/lock/replayed-language/proof binding; immutable profile; source/current samples",
+            "52 scoped tests passed including storage matrix with 48 real process exits",
+            "Independent mixed graph/proof/dependency/profile-forgery and strict v3 boundary probes passed"
+          ],
+          "subjectSha256": {
+            "docs/README.md": "30f21cbe1df3a6a8c31c244ceaf5f4ccb3cbeada791f79f30f536e7c7c66ff58",
+            "docs/PRODUCT_DEVELOPMENT_PLAN.md": "b8e3e6af44a4b22f35bdd78102cc5e638504b2dc110c07931450cc51e32fd0f7",
+            "docs/adr/ADR-015-finite-language-project-delivery.md": "e431d742700a6bf52842ddf46afab6e28665f5030c0b47f41c138041768530a3",
+            "docs/AGENT_OPERATING_MODEL.md": "5641e7540a045c99b49e4d4de08980591aff070d18f9c280693bc4bceb1b62fe",
+            "crates/telysta-core/src/preview/profile.rs": "8d4ffff2beb7049c73386c2774d27f3936deb368024265df8861c5d7bf6ff04d",
+            "crates/telysta-core/src/preview/mod.rs": "e113560b0b0b5be2a96f647cff08762e9471d3578fa6b01cfb04f86adf6aacf4",
+            "crates/telysta-core/src/preview/proof.rs": "f79c2df29ef5fc1ef652bbe3d0d2806e8652e885436d20587d043312767279dd",
+            "crates/telysta-core/src/preview/history.rs": "72ef64be3e231af0c3fdcf22b580252b098e8172a0b7a0ed2bbd650e631fe735",
+            "crates/telysta-core/src/finite/model.rs": "1a3577b388426007cbdfbec6e8af94d3be975da102cd9619a3fe27871d9f20ab",
+            "crates/telysta-core/src/finite/transaction.rs": "8b5501e1fbca0db719cb85e1e92b149562306b74da7a2d8bb86686361f275dbb",
+            "crates/telysta-core/src/finite/samples.rs": "91e3d029858adf91607bd42cdf9ac120691624fe93e3f16e6bd10b45f098ba78",
+            "crates/telysta-application/src/preview.rs": "25ef7ce28889ca19710eff1170d035690f7e4b4da5ab85b8863013885d5398a5",
+            "crates/telysta-application/src/finite.rs": "59d1f45470de8b9d7ec0a13337711bdcd66b36b725720f6fd5f91206b1a98b5f",
+            "crates/telysta-storage/src/finite.rs": "4bbddd6506367796542e52a9db92368c29c706355ad7de68e336f40053372afa",
+            "crates/telysta-core/tests/profile_compatibility.rs": "ae8adfa4b10f4b076cd9e574965cb748fb41dc25cdb13bc8081b00b9b5e04173",
+            "crates/telysta-core/tests/fixtures/profile_compatibility_v1.json": "46c2609b9d59a3f1ec942e06c2720c5ff1ea2b443ce7d20a4fa8ddf45334b9b6",
+            "crates/telysta-core/tests/isolating_profile.rs": "179ba980fc47f0aeb6ebf6484af5171fb8b7598f58276ba5b8d2ec6ebd555a32",
+            "crates/telysta-core/tests/finite_project.rs": "fc1f163bff4565569af85183f7d8c5e5a828784e8295298c9fcfe135b6bda597",
+            "crates/telysta-application/tests/finite_application.rs": "21a377b0099f9146ad718a5dbd98e7c0a7fe70fbdea10a88e3756edd5ad978d7",
+            "crates/telysta-application/tests/language_preview.rs": "5b8f31a66537c58d47cceb9ee87abeb0f0df3c154fdaffe85905619c9096e171",
+            "crates/telysta-storage/src/finite/tests.rs": "97e4191ac3fae5112b93c9e1bf35400d499d10ddf29fbfba64108022acb82127",
+            "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db",
+            "apps/desktop/web/finite.js": "796200123b038b312faf77b14fbbcf2f3135333c395e94aa9da4f0236045d571",
+            "apps/desktop/web/preview.js": "c3e9671bf9c3d09df9bb1c9755e9c65e888bcb67fe10207e3223e0198ccec24e",
+            "apps/desktop/web/index.html": "5ffca15619c13ee26a6914f74d07bf59adf56b09d7456ea56ffffec996ad8b3c",
+            "apps/desktop/tests/finite.test.cjs": "2ce162a908750e4f1389a56b3228f85175143a81cd8464108a03f9e84dc55e21",
+            "apps/desktop/tests/preview.test.cjs": "47c2173fe1031a55d1a71d21f491b23dd9f07517cdb851ac3c9c4b8537d6aaa8",
+            "scripts/check_finite_project_browser.py": "32340efcb45d17a853336f0cac527fc38cf608e8cd357120c347d7d09e7af805",
+            "target/d5-profile-contrast/pre-d5-projects-open.json": "37ed66d0dd38bf917d020e066f9a7774936a59b4d854f0a0588361175a751094",
+            "crates/telysta-core/src/preview/grammar.rs": "1273b22a8224f8dd9dca7269a91a6402151454ea70fe33ebd311c1fdd96c96b0"
+          },
+          "reportSha256": "0b9ff5b2f3a34fe2b45d71c0dcec39d48c4f03e1aaaf8ae6196476c1c142e9eb",
+          "limits": "Finite profile implementation, Linux existing writer and UI trust boundary only; no universal historical-format compatibility, native IPC, human usability or Gate acceptance.",
+          "supplement": "14 UI tests and independent linked-UI trust-boundary probe passed; 3 old projects fully replay-validated, 49 file digests matched and unchanged. Browser author-run only; native IPC not reviewed."
+        }
+      ],
+      "verification": {
+        "rustWorkspace": 195,
+        "javascript": 26,
+        "oldBytes": "6 pre-change core report/manual/materialization SHA fixtures for seeds 0/42/u64MAX; three actual pre-D5 saved projects fully loaded/replayed, all existing files unchanged",
+        "storageProcessExits": 48,
+        "browser": "real Rust stdio; both profiles create/save/append/conservative spelling/reopen/identical manual; no audio run by default",
+        "fmt": "passed",
+        "clippyAllTargets": "passed",
+        "desktopLockedBuild": "passed",
+        "python": "compile/ruff/docs passed; hermetic pytest 744 passed + 8 existing strict xfailed; 752 executed; no new skips",
+        "statelessBrowser": "real Rust generation/roles/analysis/history/phonemic-spelling separation/replay/export/stale/responsive task passed"
+      },
+      "artifacts": "target/d5-profile-contrast/ and target/finite-project-browser/",
+      "limits": [
+        "No original archive fixture proves every old project/seed/version",
+        "Native Tauri IPC/download and non-Linux platform work remain unverified",
+        "Not human author acceptance, naturalness or actual social evolution",
+        "Audio production deferred; phonology and actual pronunciation remain required"
+      ],
+      "next": "D5-B saved-revision language branches and common ancestry; then canon impact, naming/scenes and local release. Whole product remains incomplete."
+    },
+    {
+      "workPackage": "D5-B",
+      "slice": "saved_revision_branch_design_and_domain_candidate",
+      "date": "2026-11-04",
+      "designStatus": "accepted_for_local_development",
+      "implementationStatus": "D5-B1 saved named branches integrated and independently reviewed; D5-B2 read-only three-way comparison remains incomplete",
+      "priorAdrSha256": "a4c78ffcb3f7e8eb1e7212ff3833143d979d27080ea512a30df8710fd055ebfd",
+      "firstSubmittedProposalSha256": "9b9b95788196c778c280732f6ed90f1ca50ada71fdea64ccffcfe99090f8320b",
+      "currentProposalSha256": "920f487effab1791338ce2438bc6bcfaf3a154ff0676572b8dbb8c1b825bbaba",
+      "appendedProposalSection": "\n## 11. D5-B 保存修订的命名分支（Proposed，2026-11-04）\n\n产品任务：从已保存的指定修订创建分支，分别继续音变/拼写；重开后比较同义词句、\n实际读音、规则对应与最近共同祖先。分支是同一 LanguageId/词项谱系的独立创作\n变体，以 BranchId 区分，不能把另一随机语言/profile称为后继。分支本身不模拟\n社群分裂、重分析或真实年代；独立语言身份、借词与接触仍属后续扩展。\n\n- 项目隐含主支 `main`。新增闭集命令 v2 `ForkBranch` / `SelectBranch`，以及\n  `expectedBranch` 的显式匹配。BranchId 为有界ASCII本地标识；显示名非空且有界，\n  不作身份。分支最多32条，不删除/重用ID、不重置或合并；主支不能重复创建。\n  全局 ProjectId、LanguageId、root/profile、依赖与原词项身份保持。\n- Fork 指定新ID/名称、来源BranchId及准确sourceHead；该head必须已存在且在来源\n  分支当前head的祖先链上，且不早于该分支自己的forkHead；更古老的分叉应选择\n  实际拥有该时期的祖支。记录不可变来源branch/forkHead，新分支初始head就是\n  该head并成为当前分支；不执行生成、不伪造修订、无新增RNG。来源支head不变。\n  Select 只选择已有分支，不能移动其head；选择本来当前的分支拒绝无效提交。\n- 每个实际语言修订仍恰有一个parent，sequence是项目内创建序号。新修订从当前\n  分支head的实际状态执行，不能从最后创建的修订猜父状态；只推进当前支head。\n  所有节点/ledger只追加；每个parent必须早已存在，根恰一次，禁止未来引用/环。\n  两branch共用某head时共用同一状态，最近共同祖先沿parent求得，不按label/seed猜。\n- 首次分支操作显式提升为 history v2 / ledger v2，history中保存完整branches与\n  activeBranch；旧修订、旧ledger项及其head/hash不改。每次load从根重放全部节点，\n  按ledger时序重建当前支、来源和各head，再与history分支表完整比较；所有支均\n  验证，不只当前支。state proof仍使用该profile原有版本与形状，绑定当前支head\n  的实际完整物化；inactive节点也逐个重算state hash。没有内容相同即合并词项。\n- 分支图的内容摘要使用独立 `telysta-finite-branches.v1` 域；BranchCommit receipt\n  绑定原/结果head、结果activeBranch、分支图摘要及不变样例根。fork/select不改变\n  音系/语法，不伪装LanguageCommit；所有执行ID/幂等key仍项目内全局唯一。\n  BranchState不引用ledger/manifest，避免自引用。v2的语言/样例操作也须明确匹配\n  expectedBranch；提升后的项目拒绝新的v1写请求，旧key准确重试仍先lookup返回\n  原receipt和当前项目，不因后来切换分支倒退或重复执行。\n- v1请求不新增null字段或改变原始hash；v2必须提供expectedBranch字符串，\n  missing/null/unknown variant拒绝。全局expectedAuthority与expectedHistory/CAS\n  保留，切换分支也算authority变化；两个窗口不能仅凭相同head覆盖彼此的选择。\n- 提升后的manifest显式 `telysta-finite-project.v2` 和authority域\n  `telysta-finite-project-authority.v2`，字段形状及唯一发布点不变，所有branch信息\n  经history root被覆盖。loader核对manifest/history/ledger的分支版本一致；旧v1\n  项目只读不提升。writer复用objects/固定lease/CAS/no-replace/恢复/清理已知结果，\n  pre v1→post v2是可恢复提交，v2不能降回v1。未知旧reader明确拒绝，不隐式迁移。\n- 样例仍为项目workspace，sourceHead唯一绑定实际旧状态；分支切换只重新派生\n  当前分析，不改原文/source/profile/旧分析，不自动成为canon。共有head的来源\n  不虚构branch专属历史。canon确认与修改影响仍由D5-C接入。\n- 客户端当前分支、创建来源与只属于该支的历史路径清楚可见；查询/手册标明\n  所选branch/head，跨支比较用同一个合法Meaning、实际typed pronunciation与\n  可追踪词项。导出包含分支/共同祖先证据。未确认写请求仍先本机保存并原key重试。\n\n验收：两profile分别从旧head分支→各自不同变化→切换/重开→共同祖先与规则/读音\n对照→继续保存；源支与原样例不改。覆盖过期authority/branch/head、同head不同支、\n伪造来源/未来parent/分支表/receipt、缺失inactive对象、旧key重试、旧v1字节与显式\n提升前后全部发布/恢复边界。原生IPC/平台验收仍单列，不以浏览器替代。\n\n工程参考：[Git glossary](https://git-scm.com/docs/gitglossary.html)的命名head/parent\n区分及[git-fsck](https://git-scm.com/docs/git-fsck)的可达对象完整性检查启发本节；\nTelysta采用自己的typed事务与语言重放，不调用Git当项目数据库，也不把分支当语言学模型。\n",
+      "recovery": "Reverse annotationEdits to recover reviewedProposalSha256; remove appendedProposalSection, rstrip and append newline to recover priorAdrSha256, then follow prior D5-A chain.",
+      "reviewAttempts": [
+        {
+          "reviewer": "/root/d5b_linguistic_design",
+          "author": false,
+          "status": "failed_usage_limit",
+          "verdict": null,
+          "observedMessage": "You have hit your usage limit; no review result produced. No acceptance inferred."
+        },
+        {
+          "reviewer": "/root/d5b_architecture_design",
+          "author": false,
+          "status": "no_verdict_available",
+          "verdict": null,
+          "observedMessage": "Spawned; no returned review conclusion, and no live child remains in current tool inventory. No acceptance inferred."
+        }
+      ],
+      "verification": {
+        "rustWorkspacePassed": 210,
+        "scopeNote": "Workspace before final layout-only manual adjustment; app9 reran after that fix; final fmt/clippy/build rechecked. Core/storage reviewed sources unchanged.",
+        "storageTestsPassed": 50,
+        "storageRealProcessExits": {
+          "existingRootAppend": 48,
+          "upgradeBranchAppendSelect": 72
+        },
+        "oldBytes": "24-state frozen v1 five-object/request/head/state fixture passed; actual old v1 formal manual SHA unchanged after catalog layout fix",
+        "javascriptPassed": 28,
+        "applicationAfterLayoutFix": 9,
+        "browser": "real Rust both-profile old-saved-root fork, independent voicing/spelling, switch/main head unchanged, reopen, samples unchanged, branch/source/LCA manual; narrow and desktop captures; no audio task",
+        "python": "compile/ruff/docs passed; hermetic full suite 744 passed +8 existing strict xfailed, 752 executed, no new skips",
+        "fmt": "passed",
+        "clippyAllTargets": "passed after final app/manual fix",
+        "desktopLockedBuild": "passed after final app/manual fix"
+      },
+      "artifacts": "target/d5-branches/",
+      "next": "D5-B2 read-only current/other/LCA same-Meaning and typed-lexeme/pronunciation/rule comparison; then D5-C canon/impact/naming/scenes and release.",
+      "subjectSha256": {
+        "crates/telysta-core/src/finite.rs": "0fb8ec923d0221f87800d9345dc96a95b09e39da1f043acdf98a6bba4996cffa",
+        "crates/telysta-core/src/finite/branches.rs": "71336ab5e19f2209e179716d62680bff729894282f1f1a9233cac1b6af18ffd9",
+        "crates/telysta-core/tests/finite_byte_compatibility.rs": "f97e5aa8ae1b53be0545f09e2b868c72ca92c4ddba65a375012949243bed5acb",
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db"
+      },
+      "reviewedProposalSha256": "920f487effab1791338ce2438bc6bcfaf3a154ff0676572b8dbb8c1b825bbaba",
+      "annotationEdits": [
+        {
+          "before": "## 11. D5-B 保存修订的命名分支（Proposed，2026-11-04）",
+          "after": "## 11. D5-B 保存修订的命名分支（Accepted design / implementation in progress，2026-11-04）"
+        }
+      ],
+      "acceptedAnnotatedSha256": "5a45546b7fedd06aabe6b527a750c76a7a57ee22f681b3a4d7ff23e1a72e5265",
+      "designReviews": [
+        {
+          "reviewer": "/root/d5b_architecture_retry",
+          "author": false,
+          "verdict": "accept_bounded_design_for_implementation",
+          "proposalSha256": "920f487effab1791338ce2438bc6bcfaf3a154ff0676572b8dbb8c1b825bbaba",
+          "tested": "7 pure branch tests passed; architecture additionally 1 frozen byte test passed",
+          "scope": "Global cross-schema idempotency keys, full ledger/parent replay, one-way v2 upgrade and existing publication guarantees. Not writer implementation acceptance."
+        },
+        {
+          "reviewer": "/root/d5b_linguistic_retry",
+          "author": false,
+          "verdict": "accept_bounded_design_for_implementation",
+          "proposalSha256": "920f487effab1791338ce2438bc6bcfaf3a154ff0676572b8dbb8c1b825bbaba",
+          "tested": "7 pure branch tests passed; architecture additionally 1 frozen byte test passed",
+          "scope": "Typed source lineage variants, actual saved source inheritance, LCA, old source samples, no claimed social evolution/naturalness. Not end-to-end implementation acceptance."
+        }
+      ],
+      "implementationReviews": [
+        {
+          "reviewer": "/root/d5b_architecture_retry",
+          "author": false,
+          "verdict": "accept_bounded_core_storage_candidate_no_findings",
+          "scope": "Full chronological request reconstruction and graph equality; global keys/branch scope; v2 version/domain binding, upgrade and recovery; old bytes",
+          "subjectSha256": {
+            "crates/telysta-core/src/finite.rs": "8ebb9a95ede0abca266f7b2257cb3a8ad4799dfcfae5e97c2a2f627d52a11eb0",
+            "crates/telysta-core/src/finite/model.rs": "040e86b0c77643c0f37be52c903caf1bb1881dfb628f27e1c3c0998ab239d4fc",
+            "crates/telysta-core/src/finite/transaction.rs": "5468fd4dff43681e80527f5a8a0f38a8a091877ed1612f2d627249fd36cf089b",
+            "crates/telysta-core/src/finite/branches.rs": "7bb38b036934c23f36c0b0e4c6a0facac0d9ef03d7df8faf10d56637ffa910bf",
+            "crates/telysta-core/src/finite/samples.rs": "91e3d029858adf91607bd42cdf9ac120691624fe93e3f16e6bd10b45f098ba78",
+            "crates/telysta-storage/src/finite.rs": "86640dfc181c6cfdda5c9ea2e8ddcfca614ec0e15c226ea44572342e1f9340ad",
+            "crates/telysta-core/tests/finite_branches.rs": "8a43a83d218d7906a9117d6f90023ae2180d55284d5f3520dea090e3f991c40b",
+            "crates/telysta-storage/src/finite/tests.rs": "b315d660231383258c43a7453a3f1149e3b40237c1632d6376d943d384e30852",
+            "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db"
+          },
+          "executed": "24-state frozen fixture, 4 branch integration cases, original 15 finite storage tests, new 2 tests including 72 real exits; independent two-profile mutation/CAS/retry/pre-post recovery probes with repo-lock dependencies",
+          "limits": "Not application/UI, arbitrary platforms, power loss/network filesystems or human usability"
+        },
+        {
+          "reviewer": "/root/d5b_linguistic_retry",
+          "author": false,
+          "verdict": "no_blocking_findings_in_implemented_linguistic_branch_scope",
+          "scope": "Actual source state, independent rules/spelling and typed word/sentence pronunciation, same lexeme lineage, preserved samples and separately derived current evaluation",
+          "subjectSha256": {
+            "crates/telysta-core/src/finite/transaction.rs": "5468fd4dff43681e80527f5a8a0f38a8a091877ed1612f2d627249fd36cf089b",
+            "crates/telysta-core/src/finite/branches.rs": "7bb38b036934c23f36c0b0e4c6a0facac0d9ef03d7df8faf10d56637ffa910bf",
+            "crates/telysta-core/src/finite/samples.rs": "91e3d029858adf91607bd42cdf9ac120691624fe93e3f16e6bd10b45f098ba78"
+          },
+          "executed": "7 unit + 4 branch integration tests; independent two-profile saved-source/fork/different-change/spelling/select/reopen probe",
+          "limits": "Not storage/application/UI, naturalness or social evolution"
+        },
+        {
+          "reviewer": "/root/d5b_architecture_retry",
+          "author": false,
+          "verdict": "accept_application_ui_candidate_no_open_findings",
+          "scope": "Read-only queries, branch context/version/manual, safe label rendering, actual activeBranch preconditions, current-path history/spelling, sticky pending/retry and projection failure receipts",
+          "subjectSha256": {
+            "crates/telysta-application/src/finite.rs": "98c35c392dcf1d219cc1b015243c91dc8165943033a419f2559dcfd1b02a9a78",
+            "apps/desktop/web/finite.js": "4d82b81bf14d1ec8fc8e8a9ff42d827daf484fb0dda8d889b9669b9c746fe59d",
+            "apps/desktop/web/index.html": "3d96654c6fc80f2c4ef14405fa58fd10d625b5d914dd6e29b7031d6a5813ba5f",
+            "crates/telysta-application/tests/finite_application.rs": "d11d525e9b4f786bc0cc75a7a25d47d74c6fcf5111b66dd7673c9a46a13b07d3",
+            "apps/desktop/tests/finite.test.cjs": "aa50440c2c8c9fbee8a4c2810be62a0aa6b3b4faffe032bb4ffe93d69075444e"
+          },
+          "executed": "9 app + 10 finite JS; 4 external UI probes; post-fix app manual test + 4 UI probes",
+          "closedFindings": [
+            "P3 manual sample headings incorrectly nested after branch catalog; workspace heading moved after catalog and before samples. Independently rechecked."
+          ],
+          "limits": "Real browser author-run only; native IPC/platform/human usability not covered; Rust renderer failure fallback read only"
+        }
+      ]
+    },
+    {
+      "workPackage": "D5-B",
+      "slice": "saved_branch_three_way_comparison",
+      "date": "2026-11-04",
+      "implementationStatus": "D5-B2 locally implemented and independently AI reviewed; native IPC, release platforms and real author tasks unverified",
+      "priorAdrSha256": "5a45546b7fedd06aabe6b527a750c76a7a57ee22f681b3a4d7ff23e1a72e5265",
+      "annotationEdits": [
+        {
+          "before": "## 11. D5-B 保存修订的命名分支（Accepted design / implementation in progress，2026-11-04）",
+          "after": "## 11. D5-B 保存修订的命名分支（Accepted / locally implemented，2026-11-04）"
+        }
+      ],
+      "acceptedAnnotatedSha256": "1ad8766169c473b1aad21c5b6ac75fbc2760aea767d9734d3d84f2f736099d25",
+      "recovery": "Reverse this slice annotationEdits to recover priorAdrSha256; then follow previous D5-B design and D5-A/base chains. No new persistence or writer design in this slice.",
+      "subjectSha256": {
+        "crates/telysta-application/src/finite.rs": "9ce28d09f5760f323436181627d7a3da68c20bbddfbe691e1af9132ee12348e1",
+        "crates/telysta-application/src/finite/comparison.rs": "0b8e9fb9f3172c71a5e1cace9579382b1f037e30cc46da1e194d7d0603ee8d56",
+        "crates/telysta-application/src/preview.rs": "4ee473e93bd0f5eefc9bbb77723810d435191d65780b559ac2dfc246d08d0101",
+        "crates/telysta-core/src/preview/history.rs": "2f2bbb3d845ac53c82bfd449f89fef46ac8eb0a627b60c35dcc57cc67bcf3504",
+        "crates/telysta-application/tests/finite_application.rs": "2cfac5951f7897aa32c58ed5d8cead12d76c76bfc63b67d793e15fa00678394e",
+        "apps/desktop/web/comparison.js": "7c7710e898ab4e2a5d77dcc162341c3048b615619df239fa136b24ba592275ee",
+        "apps/desktop/web/finite.js": "34dbfcfffd3f6b80523e361930c4ccd31d5b3aa55440bae17e9507f649e422d7",
+        "apps/desktop/web/preview.js": "a4a1af0ee7402e33e2083258b2d72b9177d48ee67618bccd7399f0db8244cf8f",
+        "apps/desktop/web/index.html": "398b51530caa554b1c7d1baee716015b63ce29322d5f9a8989f61e474d356607",
+        "apps/desktop/web/styles.css": "6b079c57d74fdf41ddbe8ca2fca7de8a4ea350732ca54c4d10b29dbf42b53469",
+        "apps/desktop/tests/comparison.test.cjs": "54ada78fd6f612d104344225e9a681c314ce4dedb3485d6ba6b4d04f1721c9a8",
+        "apps/desktop/tests/finite.test.cjs": "dff8c136b9eefebbaa34b42bf190e5c312b91f734cea2653d8700bc9993795dc",
+        "scripts/check_finite_project_browser.py": "aa6a88faa5e7f7a169f8ccc0b3e3800621b947d90871f9e245d54b814d5c9530",
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db"
+      },
+      "implementationReviews": [
+        {
+          "reviewer": "/root/d5b2_linguistic_review",
+          "author": false,
+          "verdict": "no_open_findings_bounded_linguistic_implementation",
+          "scope": "Typed root and complete sentence forms, actual phonology/spelling distinction, real non-root parent-chain LCA, separate independent surface reading, identity after mergers, safe complete evidence export",
+          "subjectSha256": {
+            "crates/telysta-application/src/finite.rs": "9ce28d09f5760f323436181627d7a3da68c20bbddfbe691e1af9132ee12348e1",
+            "crates/telysta-application/src/finite/comparison.rs": "0b8e9fb9f3172c71a5e1cace9579382b1f037e30cc46da1e194d7d0603ee8d56",
+            "crates/telysta-core/src/preview/history.rs": "2f2bbb3d845ac53c82bfd449f89fef46ac8eb0a627b60c35dcc57cc67bcf3504",
+            "crates/telysta-application/tests/finite_application.rs": "2cfac5951f7897aa32c58ed5d8cead12d76c76bfc63b67d793e15fa00678394e"
+          },
+          "executed": "application comparison 3/3, core preview_history 5/5; independent two-profile seed42 zero-rule/non-root LCA with shared SetSpelling and interleaved north/main/unrelated south creation order; loss/voice ordering mat vs mad under same mati spelling; repeated Person occurrences; seed14 merger identities/ambiguity/conservative reading; all project bytes unchanged; parsed full generated analysis export incl gap; final original export test 1/1",
+          "limits": "No UI, native IPC, author usability, expert certification, naturalness or social evolution acceptance"
+        },
+        {
+          "reviewer": "/root/d5b2_boundary_review",
+          "author": false,
+          "verdict": "no_open_findings_application_client_boundary",
+          "scope": "Closed read-only v2 request dispatch, one loaded authority-bound snapshot, untouched pending writes and branch selection, stale result/export suppression, complete safe Markdown and exact Blob export",
+          "subjectSha256": {
+            "crates/telysta-application/src/finite.rs": "9ce28d09f5760f323436181627d7a3da68c20bbddfbe691e1af9132ee12348e1",
+            "crates/telysta-application/src/finite/comparison.rs": "0b8e9fb9f3172c71a5e1cace9579382b1f037e30cc46da1e194d7d0603ee8d56",
+            "crates/telysta-application/src/preview.rs": "4ee473e93bd0f5eefc9bbb77723810d435191d65780b559ac2dfc246d08d0101",
+            "crates/telysta-application/tests/finite_application.rs": "2cfac5951f7897aa32c58ed5d8cead12d76c76bfc63b67d793e15fa00678394e",
+            "apps/desktop/web/comparison.js": "7c7710e898ab4e2a5d77dcc162341c3048b615619df239fa136b24ba592275ee",
+            "apps/desktop/web/finite.js": "34dbfcfffd3f6b80523e361930c4ccd31d5b3aa55440bae17e9507f649e422d7",
+            "apps/desktop/web/preview.js": "a4a1af0ee7402e33e2083258b2d72b9177d48ee67618bccd7399f0db8244cf8f",
+            "apps/desktop/web/index.html": "398b51530caa554b1c7d1baee716015b63ce29322d5f9a8989f61e474d356607",
+            "apps/desktop/web/styles.css": "6b079c57d74fdf41ddbe8ca2fca7de8a4ea350732ca54c4d10b29dbf42b53469",
+            "apps/desktop/tests/comparison.test.cjs": "54ada78fd6f612d104344225e9a681c314ce4dedb3485d6ba6b4d04f1721c9a8",
+            "apps/desktop/tests/finite.test.cjs": "dff8c136b9eefebbaa34b42bf190e5c312b91f734cea2653d8700bc9993795dc"
+          },
+          "executed": "final application12/12 and desktop JS33/33; independent RPC18 negatives, same-head stale authority, all-files unchanged, fence/JSON equivalence; integrated three-module UI10 late success/failure cases, real pending exact bytes, text safety and exact Blob export",
+          "closedFindings": [
+            "P2: generated sentence typed analysis absent from manual when independent reading was gap. Added each view sentence.analysis; original counterexample and parsed fences independently rechecked.",
+            "New regression assert compared pretty JSON strings with different struct/Value field ordering. Corrected to parse JSON and compare typed content; final original test passed."
+          ],
+          "limits": "Did not rerun storage crash matrix or independently execute real browser/native IPC/platform tests"
+        }
+      ],
+      "verification": {
+        "applicationPassed": 12,
+        "javascriptPassed": 33,
+        "python": "compile/ruff/docs passed; hermetic744 passed +8 existing strict xfailed,752 executed, no new skips",
+        "browser": "Final shipped page + real Rust stdio on both profiles; true LCA/head/wordphones, manifest/active branch unchanged, exact Markdown export and changed input/other invalidation; final390px/desktop captures viewed. No audio task.",
+        "fmt": "passed",
+        "clippyAllTargets": "passed",
+        "desktopLockedBuild": "passed",
+        "rustWorkspacePassed": 213,
+        "storagePassed": 50,
+        "storageRealProcessExits": 120,
+        "oldBytes": "24-state five-object/request/head/state fixture and six-case original profile fixture passed in final workspace"
+      },
+      "artifacts": "target/d5-branch-comparison/ and target/finite-project-browser/",
+      "next": "D5-C1 explicit source-bound author confirmation for preserved spellings/undecided meanings, then change impact preview, naming/scenes and release; audio production deferred, phonology required"
+    }
+  ]
+}

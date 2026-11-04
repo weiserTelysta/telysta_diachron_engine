@@ -8,7 +8,9 @@
 - Schema 记录 fixture：[`tests/fixtures/adr_011_schema_records_v1.json`](../tests/fixtures/adr_011_schema_records_v1.json)
 - 序列 fixture：[`tests/fixtures/adr_011_sequences_v1.json`](../tests/fixtures/adr_011_sequences_v1.json)
 
-本文只把 ADR-011 的评审条件变成可检查合同，不是 Accepted 持久化格式。Rust `EntityKind`、`ProjectHistory`、`ProjectFile`、storage writer、desktop checkpoint 和 Tauri 命令在 ADR-011 正式 Accepted 前不得依据本文修改。
+本文保留 ADR-011 的规划评审材料，不是生产持久化格式。当前不可变输入 v2
+唯一合同见 [ADR-011 §14](./adr/ADR-011-project-manifest-run-ledger-job-identity.md#14-r1-01a-不可变输入合同)；
+它拒绝本草案 spec v1/sentinel，不隐式迁移，不修改旧 history/storage/Tauri 命令。
 
 ## 1. 用户可见问题
 
@@ -44,7 +46,27 @@
 6. commit 使用 `OperationId + expected_history_hash`，并原子更新 history、RunLedger disposition 与 manifest head；
 7. legacy v1 迁移只创建 `LegacyImport + LegacyHistoryBoundary`，不得为旧 event 推断虚假的 Operation 或机制。
 
-规划期 Schema 的 `ProjectId` 与 `RunId` 直接复用当前 Rust `telysta-entity-id.v1` 的已接受 kind 和 local-value 语法；尚未进入生产 `EntityKind` 的 `OperationId`、`JobId` 与 `AttemptId` 只作为 ADR-011 提议 kind，并复用同一 1–96 字节小写 ASCII/数字/连字符 local-value 语法。Schema 或 fixture 不得被解释为已授权扩充 Rust `EntityKind`。
+规划期 Schema 的五类 ID 值已由 R1-01A 的独立 Rust 强类型封装交叉检查；
+字节语法与兼容边界统一见 [ADR-011 §4](./adr/ADR-011-project-manifest-run-ledger-job-identity.md#4-决策分离五类身份)。
+当前 `EntityId v1` 目录没有扩张，Operation/Job/Attempt 不进入其 parser。
+planning schema 的 proposed-kind 标签保留原评审上下文；值检查通过不代表整份
+记录 schema、父子关系、锁、hash 或 disposition 获得生产验证。
+
+2026-10-14 修订：采用固定输入 Operation；candidate/replicate 仅通过唯一
+`role + runKey` 派生流根，不能 override 父 parameter/model/seed/budget。
+sweep/替代模型改变输入时创建新 Operation。预算和完整 frontier 的唯一语义定义
+见 [ADR-013 §3.4](./adr/ADR-013-rng-compatibility-and-distribution-versioning.md#34-counter-overflow-与-resume)。
+schema validator 之外还须检查这些跨记录关系；当前 unit helpers 是 planning oracle，
+不能签发生产 validated context。rootSeed 已同步 ADR-013 的规范十进制字符串
+决定；新 v2 输入声明在 Rust 落实该编码，不表示旧 RunContext、Tauri command、
+frontier/cursor 或可执行上下文已升级。原 schema/Node/Rust 交叉检查保持规划范围。
+
+ProjectManifest 的 authority hash/profile/coverage 唯一见
+[ADR-012 §3.2](./adr/ADR-012-project-package-commit-authority.md#32-authority-hash-覆盖与规范字节已接受开发合同)。
+planning schema 已显式加入 stateSemanticHashes 与 dependency bundle root；
+state/history branch key 集必须相等。主 record bundle 的 hash 仍是格式 sentinel；
+[独立 known-answer review vectors](../tests/fixtures/project_authority_hash_review_v1.json)
+才有可重算规范字节，二者不得混用。工具只校验 manifest 局部关系，不验证可达图。
 
 ## 3. 与当前 v1 的迁移映射
 
@@ -73,6 +95,9 @@
 ### 4.3 Simulation
 
 一个 Simulation Operation 可以登记多个 Run。多个 Job 可以全部 `Completed`，但只有用户选择且通过验证的 Run 能提交；其余结果保留为未提交研究证据，不能自动成为语言历史。
+
+同一 Operation 下的这些 Run 继承相同输入；不同参数/模型/seed 的比较使用多个
+Operation，按 ADR-011 的固定输入决定处理。
 
 ### 4.4 Legacy import
 
@@ -128,4 +153,4 @@ fixture 的负例只登记期望判定和稳定错误码；R1 的 production imp
 | provenance 语言学边界 | 第 7 节 | Linguistic self-review complete |
 | v1 migration 可停止/回滚/不伪造 | 第 3–5 节 | Migration self-review complete |
 
-当前仍不能将 ADR-011 标记为 Accepted：缺少具名 code owner、独立 architecture reviewer 和 migration reviewer 的批准记录。进入该评审前允许继续完善 fixture、错误码和 GateEvidence；不得开始 R1-01A 的持久化实现。
+2026-10-16 ADR-011 已获三个独立 AI 会话的本地开发合同接受，人工等待按用户要求移除。评审来源与范围见 [AI 接受记录](./evidence/AI_LOCAL_DEVELOPMENT_V1.json)；planning schema 仍不是生产格式，后续 writer 必须版本化并实际验证。

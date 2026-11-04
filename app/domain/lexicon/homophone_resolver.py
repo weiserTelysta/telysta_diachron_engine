@@ -21,7 +21,7 @@ _SENIORITY_RATE: float = 0.0005
 class HomophoneResolver:
     """Detect and resolve homophone collisions using a 5-strategy priority queue.
 
-    Strategy selection is sensitive to morphological type (development.md §5.4):
+    Strategy selection is sensitive to morphological type (historical docs/development.md at Git e32601f §5.4):
       agglutinative → prefer affixation
       isolating     → prefer semantic_shift, then borrowing stub
       fusional      → prefer semantic_shift, then lexical_death

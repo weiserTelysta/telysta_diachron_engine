@@ -3,59 +3,39 @@ document_type: capability-plan
 decision_status: not-applicable
 implementation_status: in-progress
 normative_scope: target
-last_verified: 2026-07-19
+last_verified: 2026-11-03
 owner: unassigned
 reviewers: []
 ---
 
 # Telysta 专业语言模拟器实施总计划
 
-- 状态：`Accepted capability map；R0A/R0B/R3B gate graph 于 2026-07-16 修订`
-- 技术架构：Rust 原生生产核心已经 `Accepted`，见 [ADR-006](./adr/ADR-006-rust-native-core-python-research-bridge.md)
-- 语言学架构：社区驱动模拟仍为分阶段 `Proposed`，不是 WS-1 前置；其局部机制须由后续 ADR 与 G2/G3/G4/G5 证据接受、替代或否决，见 [ADR-005](./adr/ADR-005-community-driven-language-simulation.md)
-- 基线日期：2026-07-12；最近路线修订：2026-07-19
-- 当前工作包：`R0A-08 verification trust + R0A-09 current v1 authority + R0A-10 legacy evidence containment + R0B WS-1 领域证据；GEN-001.2 implementation blocked`
-- 目标：将现有研究原型逐步演进为可复现、可审计、可实际创作并可扩展至语言家族的语言历史模拟器
+- 定位：长期领域能力参考；不是当前执行计划或首版功能清单。
+- Rust 唯一生产权威见 [ADR-006](./adr/ADR-006-rust-native-core-python-research-bridge.md)。
+- 社区驱动模型仍为分阶段 Proposed；[ADR-005](./adr/ADR-005-community-driven-language-simulation.md)
+  提供研究背景，不是第一句语言的前置。
+- 2026-10-17 当前交付范围与顺序已收敛到[执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)。
 
 ## 1. 文档职责
 
-本文维护长期能力地图、领域边界、跨阶段依赖和 Gate 语义，不是当前执行 WBS、
-工作包状态或队列的权威来源：
+本文件保留领域概念、研究需求和旧工作包到目标能力的映射，不维护 Next、Ready
+或全局开工门。首次交付先做受限的 Rust 语言预览、句子与说明，再接音变、正式
+存储和基本读音。长期能力并不需要全部进入第一 profile 或 1.0。
 
-- [项目路线图](./ROADMAP.md)只汇总阶段状态、发布切片和当前 Next；
-- 本文记录目标系统、长期能力、领域边界与跨阶段完成标准；
-- [产品开发执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)是工作包 ID、依赖、R2A–R2F 映射、当前状态、Stop/Go、执行队列与 capacity 的唯一 canonical WBS；
-- [规则系统与语言质量计划](./RULE_QUALITY_PLAN.md)记录 RuleSpec 和质量指标细节；
-- [代码与模块清理计划](./CLEANUP_PLAN.md)规定模块删除和合并流程；
-- Accepted ADR 与已接受领域合同决定不可变语义、身份、writer、migration 和 replay；
-- 版本化 Gate policy 决定 requirement 与接受谓词，GateEvidence 是实际 Gate decision 的唯一机器事实。
-
-本文若重复列出 WBS 顺序，只构成便于阅读的镜像。镜像与 canonical WBS 不一致时，
-相关工作立即停止并同步修订，不得选择对当前实现最方便的一份。任何新功能必须归属
-长期能力地图与 canonical WBS；无法归属的功能先进入研究清单，不直接加入主流程。
+Accepted ADR/当前合同继续决定身份、writer、migration、replay 等语义。
+下文旧 R0–R7/Gate 约束只解释相应完整目标的验收，不能反向阻断无正式状态写入
+的 D1–D2；D3 的必要持久化决定仍需按执行计划收口并独立接受。
+历史证据不改成 passed；独立 AI 审阅不冒充人类专家、实证验证或作者使用证据。
 
 ### 1.1 交付方式
 
-模块工作包描述“系统最终需要什么”，但提交顺序采用 walking skeleton：先冻结产品/科学合同和 clean baseline，再让 Blueprint、最小真实数据、RegistryBundle、LanguageState v3、双向 Grammar/Meaning IR、GenesisArtifact、TaskPack、一个结构 ChangeSet、项目存储和 Tauri 作者闭环形成端到端路径。语言可使用后才扩大真实传播、家族与文学规模。
-
-里程碑顺序为：
-
-1. R0A 产品/平台合同、ADR 拓扑、仓库基线与 GateEvidence；
-2. R0B Meaning/Grammar、TaskPack、Canon、数据、evaluator 与低保真产品验证；
-3. R1 application service、Project/Operation/Run ledger shell、持久化 Job、版本化 API/query 与恢复外壳；
-4. R2 / WS-1 可执行微型语言与可审计结构变换；
-5. R3 Story Language Kit、Canon-first、Meaning Workbench、Scene Lab 与生产性扩充；
-6. R3B SpeechCommunity/Variation/ChangeProcess、实验与长历史存储合同；
-7. R4 / WS-2 创新、变体、传播失败、常规化与消融；
-8. R5 家族、接触、规律对应与重建；
-9. R6 单语言高级篇章/文学能力与家族后续集成；
-10. R7 Core Release，以及彼此独立的 Speech、Research、LLM/Extension 可选列车。
-
-WS-1 的验收对象不是独立模块数量，而是一次真实流程：用户输入 Blueprint 或 CanonSeed，Rust 编译多个 candidate，经独立 evaluator 后封存 GenesisArtifact；项目创建并重开；同一 Grammar IR 生成并分析一段短文本、输出 IGT；应用一个 typed structural change；随后从 UI 查看状态、语义 hash、事件、CanonSeed compatibility/impact preview 和来源解释。R2 不创建 AuthorCanonCorpus/CanonRelease；该 change 只证明事务与回放，不证明真实传播。
+当前工作只从[执行计划 §22](./PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列)领取。
+本文件不再镜像 R2A–R2F 的顺序或状态；相应历史任务在[Git 历史恢复入口](./governance/AUTHORITY_ORDER.md#历史正文恢复)。
 
 ## 2. 产品完成定义
 
-Telysta 的最终产品不是随机造词器，而是本地优先的语言历史模拟和创作工作台。完成后的系统应能：
+以下是长期愿景，不是当前 1.0 的全量前置。1.0 的有限完成定义见执行计划。
+目标系统是本地优先的语言历史模拟和创作工作台，逐步扩展至：
 
 1. 根据明确的审美、类型学和社会历史约束编译一门内部一致的祖语；
 2. 模拟使用、创新、社会扩散、音系重组、语法化、语义变化和类推；
@@ -76,7 +56,8 @@ Telysta 的最终产品不是随机造词器，而是本地优先的语言历史
 
 ## 3. 当前基线与主要缺口
 
-截至基线日期，已确认：
+以下是 2026-07 的 Python legacy 审计背景，不是当前 Rust 产品状态；
+实际能力只见 [CURRENT](./architecture/CURRENT.md)。当时已确认：
 
 - 相同 seed 的两次 Epoch 运行会产生不同状态哈希、词数和类型学；
 - 207 个创世词中有 30 个不满足项目自身音系合法性约束；
@@ -153,7 +134,7 @@ Rust 是正式项目状态和模拟结果的唯一事实来源。Python 旧引�
 
 ### 5.1 Project、Operation、Job 与 RngTree
 
-目标边界由 Proposed [ADR-011](./adr/ADR-011-project-manifest-run-ledger-job-identity.md) 决定，Accepted 前不能实施，也不能继续把语义输入、执行状态和文件路径混入一个 `RunContext`：
+目标身份边界由已接受的 [ADR-011](./adr/ADR-011-project-manifest-run-ledger-job-identity.md) 决定，具体追加条款与实现状态以 ADR 正文和 CURRENT 为准；不能把语义输入、执行状态和文件路径混入一个 `RunContext`：
 
 - `ProjectManifest` 保存项目身份、权威 history heads、schema 与 migration metadata；
 - `RunLedger` 保存不可变 `OperationRecord`；每次 Genesis、Authoring、Simulation、Migration、Retcon 或 Import 都有稳定 `OperationId`；
@@ -260,6 +241,11 @@ Grammar IR 必须由生成与分析共享，最小表达上述有限子集、sel
 
 解析索引、FST、搜索表和缓存由 grammar hash + compiler version 派生，不进入权威状态。
 
+2026-10-12 的四个 [Meaning review vectors](../tests/fixtures/meaning_review_vectors_v1.json)
+补充否定/量化 scope、commitment status 与中性报告问句；有限模型只提供非等价
+见证，不能以同一 scene 真值相同证明意义等价。当前检查只验证 planning oracle，
+生产 runner 仍未绑定；正式能力验收需实现 required/forbidden round trip。
+
 ### 5.10 TaskPack 与 ProofCarryingUtterance
 
 TaskCase 保存 scene facts、speaker/addressee、deictic anchor、speech act、scope graph、required meaning、optional nuance、forbidden reading、commitment status、discourse pre/postcondition、register/genre 与 equivalence policy。每个正式输出携带意义、构式、词素、gloss、音系、正字法、时代/方言、允许歧义与来源，形成可验证的 `ProofCarryingUtterance`。
@@ -267,7 +253,11 @@ TaskCase 保存 scene facts、speaker/addressee、deictic anchor、speech act、
 ### 5.10A Orthography 与 IGT Projection Authority
 
 正字法不是 IPA 展示别名，也不要求与音系双射。其权威拆分会改变持久化实体含义，
-因此在 ADR-014 修订或 replacement ADR Accepted 前不得实现 WS1-04A。推荐决策是：
+因此在 ADR-014 修订或 replacement ADR Accepted 前不得实现 WS1-04A。
+2026-10-12 的 [ADR-014 §4.4A](./adr/ADR-014-meaning-grammar-lexical-identity-realization-authority.md#44a-正字法身份与投影新增-proposed-决定)
+已提出 typed WordForm/occurrence + explicit orthographic base 的可评审决定，
+及 22 个可修订 [review vectors](../tests/fixtures/orthography_review_vectors_v1.json)。
+它们尚未冻结，也没有生产 runner 证据。拟定边界为：
 LanguageStructureState 拥有版本化字素表、Unicode normalization、边界策略、
 typed phonology↔orthography mapping 与词汇化拼写 override；CanonSeed spelling
 保持带来源和锁定策略的输入约束，作者接受后才成为相应 Canon/lexical authority。
@@ -488,205 +478,32 @@ hash 的 immutable effective manifest，禁止原地升级。
 |---|---|---|---|
 | SPH-001 | Source Semantic Parser | 源文本 → Discourse IR，LLM 可选 | 歧义可显示和人工修正 |
 | SPH-002 | Orthographic Realizer | 形态结果 → 正字法 | 拼写规则版本化 |
-| SPH-003 | PronunciationPlan v1 | morphology → phonology → typed allophony → utterance prosody → phones | R3 提供确定性、可审计发音计划；不承诺自然音频 |
+| SPH-003 | PronunciationPlan v1 | 当前 typed 形式 → profile 锁定的结构韵律/异音/话语韵律阶段程序 → phones；候选合同统一见 ADR-014 §4.6.1 | R3 提供确定性、可审计发音计划；不承诺自然音频 |
 | SPH-003A | SpeechRenderPlan / PhoneticPlan v2 | tempo、coarticulation、actor guidance、音频/TTS 映射 | R7 在 v1 上扩展渲染，不反向定义语言结构 |
-| SPH-004 | Deterministic TTS | 自定义音素映射与 WAV 输出 | 所有目标音素有定义输出 |
+| SPH-004 | Deterministic Speech Preview | STORY-10A 在 R3/G3 提供受限本地试听与 WAV；R7 扩展表现性 | typed phones/韵律与 renderer locks 决定输出，覆盖外显式拒绝；不使用外语拼写猜读，不宣称自然人声 |
 | SPH-005 | Neural Speech Option | 音系特征条件化语音 | 与确定性发音分开标注质量 |
 
-TTS 不能早于稳定的音系、韵律、形态音系和正字法模型。
+基础试听不能早于 STORY-10 的稳定发音计划。按用户 2026-10-12 的要求，STORY-10A
+受限试听是 R3/G3 必需交付；完整渲染仍在 R7，神经语音保持可选。R2 同步导出最小语言说明，
+R6 扩展完整 Language Bible。具体范围只在[执行计划](./PRODUCT_DEVELOPMENT_PLAN.md#13-2026-10-12-用户目标落实与路线复审)维护。
 
 ## 7. 阶段依赖
 
-```text
-R0A platform/repository/identity decisions → G0A → R1 / G1
-       │                                      Application / Job / query / storage
-       └──────────────┐
-                      │
-R0B WS-1 domain/evidence decisions → G0B
-                      │
-                  G1 + G0B
-                      ↓
-R2 / G2 WS-1：Meaning/Grammar → Genesis → create/reopen → structural change
-                      ↓
-R3 / G3 Story Kit：Canon → Meaning Workbench/Scene Lab → safe growth
-          ├──────────→ single-language advanced discourse/literature lane
-          └──────────→ R3B / G3B WS-2 model/experiment/storage readiness
-                                   ↓
-                              G3 + G3B
-                                   ↓
-R4 / G4 Mechanistic Change：variation → propagation/failure → conventionalization
-                                   ↓
-R5 / G5 Family：branch/contact → correspondence → reconstruction
-                                   ↓
-R6 / G6 family integration / expert audit / publish-grade Language Bible
+交付顺序只在执行计划维护。本能力地图的 PLT/FND/GEN/GRM 等 ID 用于查找领域
+需求，不构成“先完成所有模块再集成”的实施顺序。
 
-R7 / G7 Core Release；Speech、Research、LLM/Extension 为独立可选列车
+### 7.1 R2 内部门（历史映射）
 
-贯穿泳道：DAT + QLT + UX + I18N + PERF + CLEANUP
-RulePack：R3 Structural/Authoring rules → R4 Process rules → SDK/optional sandbox
-```
+旧 R2A–R2F 详细依赖已集中到[Git 历史恢复入口](./governance/AUTHORITY_ORDER.md#历史正文恢复)。
+新的 D1–D5 不冒充这些旧 Gate 已通过；纯内存预览与正式项目写入分别验收。
 
-- G0A 关闭后允许 `PLT-006` 用假确定性任务实现 application、Project/Operation/Run ledger 与 Job walking skeleton，并与 R0B 并行；任何持久化身份、resume 或 replay 语义必须先由 Accepted ADR 决定；
-- 只有 G1 与 G0B 同时关闭，才实现 LanguageState v3、Genesis、正式 reducer 和项目创建；
-- `GEN-001.2` 被拆为 R0B 决策与 WS-1 小纵切；`GEN-002` 后移到 R3B/R4，必须晚于可执行语言和 Story Kit；
-- 只有 G3 与 G3B 同时关闭，才实现 SpeechCommunity、Variation、UsageObservation 和 ChangeProcess 的生产 schema；
-- `RUL-001/002` 可在 R0/R1 设计；R3 只交付已稳定结构 effect 的 authoring rules，R4 才交付受 TheoryProfile/RngTree/ChangeProcess 约束的 process rules；
-- Quality、数据、UX 与科学证据是每个 Gate 的贯穿交付，不是发布前补测；
-- R3 交付确定性 `PronunciationPlan v1`；R7 的语音渲染/TTS 不参与定义语言结构、历史或使用性是否正确；
-- R3 后的单语言文学能力不等待 R5；只有家族史集成、重建审计和全量 Language Bible 依赖 R5。
+## 8. 已完成基线：历史索引
 
-### 7.1 R2 内部门（canonical WBS 镜像）
-
-本节镜像[产品开发执行计划 §8](./PRODUCT_DEVELOPMENT_PLAN.md#8-r2--ws-1可执行语言纵切)；
-工作包 ID、依赖和状态以该执行计划为唯一 canonical WBS。
-
-WS-1 不以一个大 PR 一次通过，按以下可停止、可回滚的内部门推进：
-
-1. `R2A`：复用 R1 已验证的 ProjectManifest/RunLedger shell，完成 Registry、State、
-   Meaning/Grammar 的 in-memory typed language；不得重新定义 Project/Operation/Run/Job；
-2. `R2B`：candidate compiler + independent evaluator，隔离 CandidateSelection、
-   sealed 和 negative evidence；
-3. `R2C`：typed structural ChangeSet + atomic reducer，先在内存中验证 precondition、
-   effect ordering、rollback 和 replay；
-4. `R2D`：append-only domain history + Genesis seal/create/reopen + dependency
-   bundle/ReplayCapability；只有 R2B 与 R2C 均通过后才能物化生产 Genesis root；
-5. `R2E`：Meaning Workbench + authoring round trip + typed gaps；
-6. `R2F`：Tauri vertical slice、cancel/crash/reopen、query projection 与 GateEvidence 收口。
-
-R2B 与 R2C 可以并行准备，但同一时刻最多一个包改变 schema、writer 或 replay。
-R2D 同时依赖 R2B 与 R2C，不得把 seal/create 提前到 typed ChangeSet 和 history
-boundary 之前。任一门失败都回到该 slice 的合同或实现，不允许以空状态、自由字符串
-语义、完整状态替换或 UI fallback 跨越后续门。
-
-产品主流程固定为：
-
-```text
-创建世界、语言目标或 CanonSeed
-→ 生成、验证并比较多个祖语候选
-→ 用 TaskPack 证明最小表达/分析并创建项目
-→ 在 Meaning Workbench 中检查 scene、指称、scope、语用义务与允许歧义
-→ 在 Scene Lab 中扩充词族、构式、名字与 Canon
-→ 建立社区、变体、地图和时间事件
-→ 模拟传播、失败、常规化、分支与接触
-→ 检查来源、同源集、规则对应、Canon 影响和质量诊断
-→ dry-run 用户规则并继续演化
-→ 导出词典、语法、IGT、谱系、能力/可用性证据和可选语音
-```
-
-Quick、Expert 和 Research 是同一状态与命令模型的不同视图，不能形成三套业务流程。
-
-## 8. 已完成基线：A-002 详细任务
-
-- 完成日期：2026-07-12
-- 实现位置：`app/core/rng.py`、`app/domain/storage/canonical.py`、`app/engine/golden.py`
-- 黄金 manifest：`tests/fixtures/golden/legacy_v1.json`
-- 执行入口：`scripts/baseline_report.py`
-- 验证证据：513 项测试通过；五个场景同 seed 三次、跨进程、顺序隔离和跨 seed 隔离通过
-- 已知结果：seed 888 的 genesis 仍有 22 个音系非法形式；Epoch 边界事件和 Branch 事件仍不完整，转入 A-003 固定为失败特征测试
-
-### A-003 完成证据
-
-- 完成日期：2026-07-13
-- 特征矩阵：`tests/storage/test_history_replay_features.py`
-- 事件账本：`docs/LEGACY_EVENT_COVERAGE.md`
-- 当前通过：音变词形/时代、手工注词、软删除
-- 严格 `xfail`：完整状态/DAG、Swadesh、类型学、辅助事件字段、借词、化石、复合和 Epoch 注词
-- 验证证据：516 项通过，8 项已登记 `xfail`；`xfail(strict=True)` 防止缺陷被静默掩盖
-- 决策：不在 Python 旧存储中进行全面修复；这些失败场景转为 Rust `StateTransaction`、事件 schema 和 reducer 的验收样本
-
-### A-004 完成证据
-
-- 完成日期：2026-07-13
-- 可重复报告：`scripts/module_inventory.py`
-- 测试：`tests/core/test_module_inventory.py`
-- 静态事实：87 个 `app` 模块；65 个从 CLI/Streamlit 可达；57 个被测试引用；22 个不在生产静态路径
-- 迁移决策：[模块迁移矩阵](./MODULE_MIGRATION_MATRIX.md)
-- 决策：不删除任何模块；所有静态不可达结果仍受动态引用、数据依赖和迁移门约束
-- 验证证据：519 项通过，8 项已登记 `xfail`
-
-### A002-01：Canonical ID Policy
-
-- 统一 `word_id`、node ID、rule ID、branch ID 为字符串；
-- 定义命名空间与稳定生成方式；
-- 为旧数字 ID 提供读取迁移；
-- 禁止哈希依赖对象插入顺序。
-
-完成标准：现有快照可规范化，JSON key 不再混合整数和字符串。
-
-### A002-02：Semantic Snapshot Schema
-
-- 明确哪些字段决定语言语义；
-- 排除 timestamp、绝对路径、日志和耗时；
-- 规范集合、映射、浮点数和枚举序列化；
-- schema 带版本。
-
-A-002 的 schema 是 `legacy canonical adapter`，用于固定旧引擎观察结果和定位差异，不等同于 Rust 新核心的最终 `LanguageState`。新 schema 必须在 TimeModel 和 ADR-005 Spike 后单独决策。
-
-完成标准：同一状态跨进程序列化字节一致。
-
-### A002-03：分域状态哈希
-
-输出：
-
-- lexicon hash；
-- DAG hash；
-- typology/grammar hash；
-- event hash；
-- full semantic hash。
-
-完成标准：报告能够定位差异来自哪个领域。
-
-### A002-04：RngTree 最小实现
-
-- 根 seed 只保存一次；
-- 通过稳定路径派生随机流；
-- 禁止生产代码调用模块级 `random` 或无 seed `Random()`；
-- NumPy RNG 使用对应派生 seed。
-
-本任务在 Python 旧引擎中只实现满足基线所需的最小兼容层；永久算法、路径规范和版本承诺在 Rust `FND-004` 中实现。不得为追求旧输出相等而冻结不合理的 `seed + era` 方案。
-
-完成标准：静态扫描和测试都能阻止未受控随机源。
-
-### A002-05：黄金场景 v1
-
-至少建立：
-
-1. 创世最小场景；
-2. Flat 10 era；
-3. Epoch 注词与复合；
-4. Branch 分叉；
-5. Mock LLM 开启；
-6. 同 seed 三次运行；
-7. 不同 seed 差异检查。
-
-黄金 fixture 记录输入、引擎版本、规则版本和分域哈希，不直接保存易碎的全部输出文本。
-
-### A002-06：确定性门
-
-必须满足：
-
-- 同配置、同 seed 连续三次 full semantic hash 相同；
-- 不同进程结果相同；
-- 测试顺序不影响结果；
-- 先运行其他 seed 不影响目标 seed；
-- 关闭或开启无关日志不影响结果；
-- 添加不消费现有随机流的新模块不改变旧结果。
-
-### A002-07：基线报告
-
-每个黄金场景输出：
-
-- 存活/死亡词；
-- 词类和语义域分布；
-- 平均音段和音节；
-- 同音密度；
-- 语法化和词素数量；
-- DAG 连通度；
-- 类型学状态；
-- 规则应用统计；
-- 硬约束错误。
-
-这些指标用于观察变化，不在 A-002 中强行修改语言学行为。
+旧 A-002/A-003/A-004 基础工作及测试数量不再在能力地图重复维护。
+原文可从 `e32601f70f0ddab5ea59bd637fc2360e7272d15e:docs/LANGUAGE_SIMULATOR_PLAN.md`
+恢复；实际实现、旧基线及迁移分别见 [CURRENT](./architecture/CURRENT.md)、
+[基线报告](./research/BASELINE_REPORT_2026-07-14.md)和[迁移矩阵](./MODULE_MIGRATION_MATRIX.md)。
+历史通过不代表当前语言生成、语音或完整产品可用。
 
 ## 9. 优化策略
 
@@ -738,6 +555,10 @@ A-002 的 schema 是 `legacy canonical adapter`，用于固定旧引擎观察结
 
 ## 10. 跨阶段质量门
 
+以下保留完整目标阶段的验收参考，不是当前 D1–D5 的默认开工依赖。
+未实现能力与旧 blocked 保持原状；只实现一个子集不得宣称整个 Gate 通过。
+当前任务的技术放行与分阶段声明由执行计划和对应 Accepted ADR 共同约束。
+
 每个 Gate 都绑定固定 fixture、TaskPack、反例、失败阈值、证据包和重新验证条件。以下编号与 [产品开发执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)一致。
 
 ### 10.1 GateEvidenceManifest
@@ -783,6 +604,21 @@ G0A 只允许进入不冻结 LanguageState v3 的 R1 平台纵切；它不证明
 
 G0B 不以 SpeechCommunity、Variation 或 ChangeProcess 为前置；这些属于 G3B。
 
+当前最小研究入口为 `.venv/bin/python -I scripts/linguistic_review.py --run`
+（Windows 使用 `.venv\Scripts\python.exe -I scripts\linguistic_review.py --run`）。
+不加 `--run` 只校验 registry，不执行测试。Draft registry/schema 位于
+`experiments/linguistic-execution/`；源码内固定的四个测试组校验 regression/Meaning
+材料、Concepticon 研究切片和五个正字法有限关系 facet，不接受 JSON 指定命令。
+报告带输入锁、运行前后 worktree fingerprint、逐组实际执行及 passedCalls 数和原始
+测试输出；每个选中项必须实际通过，skip/xfail/非严格 XPASS 都不能计为该研究组
+成功。仓库总门的八项严格 legacy xfail 另行保留。退出 0 仅表示所声明的研究
+检查成功，不表示任何 Gate 通过。50 个生产 case 仍为 future；DATA-N01 保留 G0B
+执行门，两项机制 claim 保留 G4，其余 G2。正字法组不执行其余 17 案、normalizer、
+parser、音变/replay 或生产领域 probe；所有报告 productionCasesExecuted=0、
+capabilityClaims=[]、Gate not evaluated。
+完整 versioned production adapter schema、Accepted authority 后冻结的反例和真实
+Rust 绑定仍未具备，不能以这个局部 harness 关闭整个 R0B-04A/G0B。
+
 ### G1：Platform Ready
 
 - Rust application service 是 Tauri/CLI 的唯一 use-case 边界；
@@ -808,6 +644,9 @@ G0B 不以 SpeechCommunity、Variation 或 ChangeProcess 为前置；这些属�
 - evaluator 分别报告 hard pass、under-generation、over-generation、forbidden-reading acceptance、ambiguity、gap correctness 与 construction coverage；
 - 所有 WS-1 TaskCase 产生 Proof-Carrying Utterance，不能表达时返回 typed ExpressionGap；主 profile 与结构非同构对照均通过相应边界；
 - 一个 feature-based structural ChangeSet 原子提交、失败回滚、回放和解释通过；
+- WS1-10 的 Markdown/HTML 最小语言说明可带走阅读；音系、拼写、范式、
+  构式、词汇词源、短文本/IGT、变化与限制绑定同一 language/orthography/
+  analysis/history locks。重开/删派生缓存重导出稳定，变化后的当前读音一致；
 - 生成 `LanguageCapabilityCertificate`；其中 `G-LANG` 只声明可执行、可分析的微型语言，`G-CHANGE` 只声明可审计的作者结构变换；两者均不得声明真实社会传播或产品易用。
 
 ### G3：Story Language Kit / Creator Usability
@@ -817,7 +656,9 @@ G0B 不以 SpeechCommunity、Variation 或 ChangeProcess 为前置；这些属�
 - Structural/Authoring RulePack v1 仅对已稳定结构 effect 提供 validate/dry-run/canon impact；用户批准后事务提交，已发布 Canon 不被静默改写；
 - 未参与开发的目标叙事作者不编辑 JSON/形式语义即可发现并解决一种真实歧义或义务，完成新场景、恢复错误并安全扩充语言；
 - `CanonAlphaJourney.g3` 与 ReleaseClaimManifest 已预注册；确认性样本与形成性样本隔离，安全硬门和比例门在观察结果前冻结；
-- 词典、语法、IGT、正字法、音节/重音、`PronunciationPlan v1` 和来源来自同一分析；R7 只增加音频渲染；
+- 词典、语法、IGT、正字法、音节/重音、`PronunciationPlan v1` 和来源来自同一分析；
+  STORY-10A 基础本地试听/WAV 是 G3 必需交付，绑定 plan/renderer/许可与覆盖表；
+  不支持的音段或韵律显式拒绝，保守拼写读取当前读音；R7 扩展表现性渲染；
 - 生成独立的 `ProductUsabilityEvidenceBundle` 与 `CreativeEvaluationRecord`，不能用 LanguageCapabilityCertificate 代替。
 
 ### G3B：WS-2 Model Contract Ready
@@ -874,7 +715,7 @@ G0B、G2、G3B、G4、G5 和 G7 各进行一次相应专业角色的阶段外部
 | UI 复制不稳定 API | EngineTransport 和 schema 先版本化 |
 | 文学规模导致词汇爆炸 | 使用 lexeme family、sense、coverage 和需求队列 |
 | LLM 污染符号真值 | LLM 只提议和解析，事务验证器最终裁决 |
-| TTS 掩盖错误发音 | R3 确定性 PronunciationPlan 先于 R7 音频渲染与神经语音 |
+| TTS 掩盖错误发音 | 从实际 typed 音段建立 PronunciationPlan，再渲染；D4 有限基础合成，神经语音留作后续 |
 | Canon/语料自证模型 | CorpusRole、sampling/split lock、sealed evaluator 与 held-out validation 隔离 |
 | 参数不可辨识却宣称机制 | parameter recovery、equifinality、替代模型与 uncertainty coverage 作为 G4 前置证据 |
 | Rust 重构失控 | 领域纵切、迁移 manifest、限时双轨和 stop/go gate |
@@ -884,24 +725,71 @@ G0B、G2、G3B、G4、G5 和 G7 各进行一次相应专业角色的阶段外部
 
 ## 12. 计划维护
 
-本文不得独立改变工作包 ID、R2A–R2F 映射、当前状态或执行顺序。任何 canonical
-WBS 变化先修改 `PRODUCT_DEVELOPMENT_PLAN.md`，并在同一变更中更新本文镜像。
-`scripts/docs_check.py` 必须检查 R2 镜像、G0A policy requirement 集合、ADR 状态和
-capability/release claim 的一致性；动态 Gate 状态、测试数量、subject hash 和运行
-环境不得手写复制到本文。
+仅在对应领域范围/合同发生变化时更新本文。不维护当前队列、人工容量、测试数量
+或动态运行 hash；这些分别由执行计划、WORK_LOG 和真实验证材料承担。
+长远研究内容不自动成为下一片的阻断要求，改变持久化或回放仍须独立接受 ADR。
 
-每个工作包进入开发前必须补充：
+### 12.1 旧 Python 设计中保留的研究问题
 
-- owner；
-- reviewer 及所需专业角色；
-- effort range、容量假设、WIP limit 与 timebox；
-- 输入和输出 schema；
-- 依赖；
-- 不变量；
-- 测试与黄金场景；
-- 数据迁移影响；
-- 性能预算；
-- 文档更新位置；
-- GateEvidence 类型、证据路径、阈值、允许声明与过期条件。
+原 `development.md` 的 Phase 和 ADR-001–003 已退出当前路线。仍有价值的问题
+并入本能力地图：分域形态与 feature presence、多特征融合/零实现、规则次序和
+合法性、可配置 repair、可容忍的同音、派生/复合/借词适配、历史残留与变体。
+频率、重音、功能负荷和范例效应作为可检验的研究假说，不直接变成通用因果规则。
+这些内容分别归入 GRM/LEX/EVO/RUL；保留研究问题不表示旧算法正确或已获生产授权。
 
-完成后记录提交或 PR、测试数量、语义哈希变化、迁移结果和已知限制。任何改变核心模拟理论、持久化身份或 replay 语义的决定必须先新增或替代 ADR；没有 owner、容量、证据责任与降范围规则的工作包不得进入 Ready。
+不继承旧文的必然类型学轮回、固定频率阈值、按规则数量决定 FST、文化标签决定
+结构、“完全规则是假语言”或功能永恒守恒等断言。具体后端、数据和模型按实际
+任务测量与证据选择。外部语义图只辅助对齐，不替代内部义项；LLM 不作合法性裁判。
+原文及旧源码注释中的章节号可从[历史恢复入口](./governance/AUTHORITY_ORDER.md#历史正文恢复)查阅。
+
+
+### 12.2 本地资料核对与产品约束（2026-11-03）
+
+本轮实际范围：[律史前月读短文](../references/律史前月读教程.txt)全文 41 行；
+[普通语言学教程](../references/E0303普通语言学教程.pdf)完整视觉核验 PDF 页
+8、104–110、121–122、203–209、218–220、270–272；
+[REON 教程](../references/REON-4213.11%5B天文语%5D教程1.06版本.pdf)页 1–7 完整
+视觉核验，8–10 仅提取浏览。扫描教材的空文本提取不视作已读；没有读完全部书或
+全部 references。详细页索引、hash 与审阅方法保留在本地 target/reference-digest-2026-11-03/。
+
+| 核心信息与推论边界 | 本项目采用的要求 | 分类与阶段 |
+|---|---|---|
+| 符号/意义联系不能靠字母自动推断；具体教程可人为规定字母、重复、大小写的含义 | 词项/义项身份与拼写分开，保留作者确认的形式与未决意义；不通用 lowercase 或擅自润色 canon | 软件硬约束；D3/D5，具体符号语义属创作偏好 |
+| 共时系统与历时事件回答不同问题，历史来源不等于当前分词 | 保存当前语言分析与历史链的不同来源；说明区分继承的形态分析与词源，重分析有独立模型才声称实现 | 产品可审计性硬约束；D3/说明 |
+| 音变涉及特定条件、阶段和发生范围，不是无期限反复替换 | 规则绑定所作用的 revision/阶段与输入输出；变化结束后加入的新词不被历史规则追溯改变，除非另有显式作者操作 | 模拟时序硬约束；D3，教材历史例不直接执行 |
+| 形态透明性可能随历史丧失，不能要求所有词都始终一眼可拆 | D2 只继承已有分析；后续重分析/词汇化需另做模型和反例，不用历史切分自动冒充使用者当前语法 | 研究提示/待验证假说；后续领域扩展 |
+| REON 自标非官方 IPA，读法还有语篇条件；世界内前身叙述不提供音变证据 | D4 只从确认的 typed pronunciation plan 发音；缺音值/条件不支持须报告缺口。世界内故事与可重放语言学变化分开 | 软件输入硬约束；资料特定设计属创作偏好 |
+| 教程的规则、模块、范式和实例互相解释；自由润色不等于逐词素注释 | 手册串起同版规则/范式/实例，区分 IGT、作者释义与文学译文；D5 第二 profile 有结构差异并以新任务验证，不以差异宣称更自然 | 资料表达方式与产品验收；D3–D5 |
+
+短文“22 词”与字母列表及废止标记不一致，主句/修饰句判别亦自承不明确；保留为
+资料争议，不修成已确认语法。老教材的历史观点不自动成为所有语言的定律；本轮
+没有从教程导入运行时词典、字体、训练集或经验概率，也未取得再分发许可。
+
+D2 另核对 [IPA 官方音标表说明](https://www.internationalphoneticassociation.org/content/full-ipa-chart/ipa-pulmonic-consonants)
+与 [Broś 等（2021）的 Gran Canaria 弱化研究](https://doi.org/10.1017/S0952675721000038)
+摘要、引言、梯度/类别讨论与结论：该研究观察特定方言的语音梯度及对立保持，不能
+支持“V_V 必然离散浊化”的通用定律。D2 的离散规则仍是创作选择，不是该论文的
+拟合或复现；本轮未载入语料或声学参数。官方图表/字体也未复制进产品。
+
+
+### 12.3 基本语音的工程边界（2026-11-04）
+
+[Klatt 1980 原论文](https://www.fon.hum.uva.nl/david/ma_ssp/doc/Klatt-1980-JAS000971.pdf)
+与 [Praat 官方 KlattGrid 说明](https://praat.org/manual/KlattGrid.html)支持声源、共振器及
+时变参数的分工，不支持把每个音段替成一个蜂鸣频率。D4 采用原创有限源滤波近似：
+周期声源、摩擦/释放噪声、鼻音近似、词内过渡；没有复制论文附录或外部合成器代码/
+音段表。F0、元音共振峰、时长、词间70ms停顿、振幅平衡都是版本固定的工程 preset，
+不是架空语言的实测值、自然语言定律、音位时长或真实口音。
+
+实际 plan 只来自指定保存修订的 `Utterance.words().segments()`。零/删空词素不响，
+音变删去的 /i/ 不补回；词素界不暂停，保守拼写不改变声音。声音不写语言状态或消耗
+语言 RNG。软件播放/PCM 检查不证明自然度、辨音率或物理设备成功出声；本地基础
+音频、神经声码器研究和实际作者反馈分开记录。
+
+[eSpeak NG 官方 CLI](https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/src/espeak-ng.1.ronn)
+的 `[[...]]` 是引擎音素 mnemonic；`--ipa`为输出选项，不能当作通用 IPA 输入器。
+[字典](https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/docs/dictionary.md)与
+[voice](https://raw.githubusercontent.com/espeak-ng/espeak-ng/master/docs/voices.md)还会影响
+分隔、重音和时长。未来可选适配须锁引擎、数据、voice 和逐音段映射，不能让系统
+英语 voice 猜读拼写。[官方许可](https://github.com/espeak-ng/espeak-ng#license-information)
+明示 GPL v3 or later；当前没有安装或打包该引擎，也不据外进程调用推断分发合规。

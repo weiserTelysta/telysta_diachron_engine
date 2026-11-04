@@ -1,111 +1,110 @@
-# Telysta Diachron Engine 文档索引
+---
+document_type: index
+decision_status: not-applicable
+implementation_status: implemented
+normative_scope: current
+last_verified: 2026-11-04
+---
 
-本目录同时保存当前状态、执行计划、架构决策、合同、研究证据和历史资料。
-阅读顺序与冲突裁决规则见[文档权威与阅读顺序](./governance/AUTHORITY_ORDER.md)。
+# Telysta 文档入口
 
-## 开始这里
+Telysta 是面向严肃世界观创作的本地架空语言工作台。日常只需要下面四个入口：
 
-1. [当前状态](./STATUS.md)：当前 Gate、允许/禁止声明和下一执行顺序。
-2. [产品开发执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)：R0A/R0B–R7 WBS、依赖、Stop/Go 和当前执行队列。
-3. [项目路线图](./ROADMAP.md)：当前目标、阶段顺序和验收标准。
-4. [专业语言模拟器实施总计划](./LANGUAGE_SIMULATOR_PLAN.md)：完整能力地图与 G0A/G0B/G1–G7 质量门。
-5. [Current Architecture](./architecture/CURRENT.md)：当前代码实际实现。
-6. [Target Architecture](./architecture/TARGET.md)：尚受 Gate/ADR 约束的目标架构。
-7. [Migration Map](./architecture/MIGRATION.md)：current 到 target 的安全切换顺序。
-8. [Agent Operating Model](./AGENT_OPERATING_MODEL.md)：Agent 权威边界、工作闭环和停止条件。
+| 要了解什么 | 阅读入口 |
+|---|---|
+| 产品目标、交付范围、下一步 | [产品计划](./PRODUCT_DEVELOPMENT_PLAN.md) |
+| 代码实际做到了什么 | [当前架构](./architecture/CURRENT.md) |
+| 如何本地启动和验证 | [开发指南](./DEVELOPMENT_SETUP.md) |
+| 最近改动、检查结果和断点 | [工作记录](./WORK_LOG.md) |
 
-## 治理、执行证据与开发
+换系统接续请先读 [当前断点](./WORK_LOG.md#跨系统续作断点2026-11-04) 和
+[环境恢复步骤](./DEVELOPMENT_SETUP.md#跨系统恢复)。
 
-- [文档治理策略](./governance/DOCUMENT_POLICY.md)
-- [文档权威与阅读顺序](./governance/AUTHORITY_ORDER.md)
-- [ADR Index](./governance/ADR_INDEX.md)
-- [计划优化记录（2026-07-16）](./PLAN_OPTIMIZATION_2026-07-16.md)
-- [审计修正执行计划（2026-07-18）](./AUDIT_CORRECTION_PLAN_2026-07-18.md)：把 P0/P1 缺陷映射到现有 WBS、Gate、负例、迁移与清理放行条件。
-- [审计缺陷控制台账（2026-07-18）](./AUDIT_DEFECT_LEDGER_2026-07-18.md)：P0/P1 的工作包、fixture、Gate、责任与关闭证据。
-- [G0A GateEvidence（2026-07-17）](./G0A_GATE_EVIDENCE_2026-07-17.json)：当前决策为 `blocked`；该存量 v1/v2 记录尚不满足 Proposed v3 合同。
-- [G0A policy v2](./G0A_POLICY_V2.json)：当前应审查的 Proposed G0A requirement、terminal evidence 与 delivery-readiness policy；尚未获得独立接受。
-- [G0A policy v2 schema](./G0A_POLICY_V2.schema.json)：上述 Proposed policy 的封闭结构与精确 R0A/R1 工作包集合。
-- [GateEvidence v3 治理模型](./governance/GATE_EVIDENCE_MODEL_V3.md)：当前应审查的 Proposed policy lock、subject/attestation、delivery readiness 与远端 provenance 合同。
-- [GateEvidenceManifest v3 schema](./GATE_EVIDENCE_MANIFEST_V3.schema.json)：上述 Proposed v3 证据结构；现有证据尚未形成有效 v3 attestation。
-- [G0A 独立评审与 Clean Baseline 交接](./governance/G0A_REVIEW_AND_BASELINE_HANDOFF.md)：可复现清单、评审职责与 subject/attestation 提交顺序。
-- [GateEvidence v2 治理模型](./governance/GATE_EVIDENCE_MODEL_V2.md)：v3 迁移前的 subject/attestation 合同与历史实现说明，不再足以支持当前 G0A pass。
-- [GateEvidenceManifest v2 schema](./GATE_EVIDENCE_MANIFEST_V2.schema.json)：现有证据的迁移输入 schema，不再是当前 G0A 的通过性 schema。
-- [G0A policy v1](./G0A_POLICY_V1.json)：已被 v2 合同取代的迁移输入；不得为当前决定恢复旧 pass。
-- [GateEvidenceManifest v1 schema](./GATE_EVIDENCE_MANIFEST_V1.schema.json)：历史迁移输入，不再用于新决定。
-- [ADR-011 planning schema](./ADR_011_SCHEMA_DRAFT_V1.json)：仅用于评审和 fixture，不是生产格式。
-- [ADR-011 接受证据合同草案](./PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md)
-- [R0A Platform Contract Pack v1](./PLATFORM_CONTRACT_PACK_V1.md)
-- [重构前基线报告](./BASELINE_REPORT_2026-07-14.md)
-- [开发环境与质量检查](./DEVELOPMENT_SETUP.md)
-- [Rust Desktop Shell Spike](./RUST_DESKTOP_SPIKE.md)
-- [Agent Skill Allowlist](./SKILL_ALLOWLIST.md)
+Rust 词句、文本分析、typed 音变、语言说明与有限正式项目已接入本地客户端。
+档案支持创建、重开、继续变化、拼写策略及来源/当前样例。
+已有 SOV 黏着型与 SVO 分析型两种版本化创作方案，词句读音、分析与说明同源。
+已可从保存修订创建/切换分支，各自继续音变与拼写并重开；同一意义可三方对照
+当前支、比较支与最近共同祖先的词句/读音、词项和规则，并导出同版证据。
+下一步是作者材料的显式 canon 确认与修改影响预览。音系和实际词句读音仍是必需能力。
+按用户最新要求，音频合成/试听/WAV 后置；已有基础合成试验保留，不阻塞主体开发。
+原生桌面 IPC/下载与目标平台体验仍需实机核验；当前保存保证限已测 Linux 本地范围。
+基础设施按产品任务建设，对应关系见
+[计划 §7.1](./PRODUCT_DEVELOPMENT_PLAN.md#71-基础设施由产品任务驱动)。
+运行方式见 [桌面说明](../apps/desktop/README.md)。早期
+[作者流程原型](../experiments/meaning-workbench/README.md)只保留为研究材料。
 
-## 当前合同与迁移基线
+其余材料按需展开。合同和版本文件由代码、测试或迁移使用，不能因不常阅读而删除；
+研究报告没有当前队列的权威。旧路线图/开发说明已合并，全文可从
+[Git 历史恢复](./governance/AUTHORITY_ORDER.md#历史正文恢复)。
+
+<details>
+<summary>领域合同：修改格式、存储或算法时阅读</summary>
 
 - [Foundation Model v1](./FOUNDATION_MODEL_V1.md)
-- [Time Model v2 Migration](./TIME_MODEL_V2_MIGRATION.md)
-- [Canonical LanguageState v2 / v1 migration baseline](./LANGUAGE_STATE_V1.md)
-- [Data Governance v1](./DATA_GOVERNANCE_V1.md)
-- [Determinism Contract v1](./DETERMINISM_CONTRACT_V1.md)
-- [Project Runtime and Transactions v1](./PROJECT_RUNTIME_V1.md)
-- [Project Storage v1](./PROJECT_STORAGE_V1.md)
-- [Project Session and Desktop Commands v1](./PROJECT_SESSION_V1.md)
-- [LanguageBlueprint v2](./LANGUAGE_BLUEPRINT_V2.md)
-- [LanguageBlueprint v1（已废弃）](./LANGUAGE_BLUEPRINT_V1.md)
-- [Legacy Canonical State v1](./CANONICAL_STATE_V1.md)
-- [Legacy 事件覆盖账本](./LEGACY_EVENT_COVERAGE.md)
-- [模块迁移矩阵](./MODULE_MIGRATION_MATRIX.md)
+- [LanguageState v2 与 v1 迁移](./LANGUAGE_STATE_V1.md)
+- [Time Model v2 迁移](./TIME_MODEL_V2_MIGRATION.md)
+- [确定性与随机流](./DETERMINISM_CONTRACT_V1.md)
+- [项目事务](./PROJECT_RUNTIME_V1.md)
+- [项目存储与恢复](./PROJECT_STORAGE_V1.md)
+- [项目会话与桌面命令](./PROJECT_SESSION_V1.md)
+- [Blueprint v2](./LANGUAGE_BLUEPRINT_V2.md)
+- [数据与许可](./DATA_GOVERNANCE_V1.md)
+- [平台目标合同](./PLATFORM_CONTRACT_PACK_V1.md)
+- [Operation/Job 接受合同](./PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md)
+- [ADR-011 规划 schema（非生产格式）](./ADR_011_SCHEMA_DRAFT_V1.json)
+- [旧 Blueprint v1 迁移入口](./LANGUAGE_BLUEPRINT_V1.md)
+- [旧 Canonical State](./CANONICAL_STATE_V1.md)
+- [Legacy 事件覆盖](./LEGACY_EVENT_COVERAGE.md)
 
-## 架构决策
+</details>
 
-- [ADR-004：Tauri + Python Sidecar（已替代）](./adr/ADR-004-tauri-python-sidecar.md)
-- [ADR-005：社区驱动的语言模拟](./adr/ADR-005-community-driven-language-simulation.md)
-- [ADR-006：Rust 原生生产核心](./adr/ADR-006-rust-native-core-python-research-bridge.md)
-- [ADR-007：LanguageState v3 与 Change IR](./adr/ADR-007-language-state-v3-change-event-ir.md)
+<details>
+<summary>架构决定：Accepted 与 Proposed 分开阅读</summary>
+
+- [ADR 索引与状态](./governance/ADR_INDEX.md)
+- [ADR-004：旧 sidecar，已替代](./adr/ADR-004-tauri-python-sidecar.md)
+- [ADR-005：社群模拟研究方向](./adr/ADR-005-community-driven-language-simulation.md)
+- [ADR-006：Rust 唯一生产核心](./adr/ADR-006-rust-native-core-python-research-bridge.md)
+- [ADR-007：State v3 总提案](./adr/ADR-007-language-state-v3-change-event-ir.md)
 - [ADR-008：RegistryBundle](./adr/ADR-008-registry-bundle-domain-registries.md)
-- [ADR-009：Atomic ChangeSet](./adr/ADR-009-atomic-change-set-and-usage-observations.md)
-- [ADR-010：GenesisArtifact 信任边界](./adr/ADR-010-genesis-artifact-trust-boundary.md)
-- [ADR-011：Project/Operation/Run/Job identity](./adr/ADR-011-project-manifest-run-ledger-job-identity.md)
-- [ADR-012：Project package commit authority](./adr/ADR-012-project-package-commit-authority.md)
-- [ADR-013：RNG compatibility](./adr/ADR-013-rng-compatibility-and-distribution-versioning.md)
-- [ADR-014：Meaning–Grammar–Lexical Identity/Class–Realization Authority](./adr/ADR-014-meaning-grammar-lexical-identity-realization-authority.md)
+- [ADR-009：原子 ChangeSet](./adr/ADR-009-atomic-change-set-and-usage-observations.md)
+- [ADR-010：Genesis 信任边界](./adr/ADR-010-genesis-artifact-trust-boundary.md)
+- [ADR-011：项目、操作与任务身份](./adr/ADR-011-project-manifest-run-ledger-job-identity.md)
+- [ADR-012：唯一发布点](./adr/ADR-012-project-package-commit-authority.md)
+- [ADR-013：RNG 兼容](./adr/ADR-013-rng-compatibility-and-distribution-versioning.md)
+- [ADR-014：意义、语法、词形与实现](./adr/ADR-014-meaning-grammar-lexical-identity-realization-authority.md)
+- [ADR-015：有限语言的正式保存与两种结构方案（有界实现）](./adr/ADR-015-finite-language-project-delivery.md)
 
-## 研究、质量与历史资料
+</details>
 
-- [语言生成与历时模拟路线严格评审](./RESEARCH_ROUTE_REVIEW_2026-07-14.md)
-- [语言学与架构审计（2026-07-18）](./LINGUISTIC_AND_ARCHITECTURE_AUDIT_2026-07-18.md)：当前成果、系统性语言学缺陷、架构根因、理论依据与 Stop/Go。
-- [代码与模块清理计划](./CLEANUP_PLAN.md)
-- [规则系统与语言质量计划](./RULE_QUALITY_PLAN.md)
-- [开发文档（Legacy / Non-authoritative）](./development.md)
+<details>
+<summary>长期设计、研究和未关闭缺陷</summary>
 
-`PLAN_OPTIMIZATION_2026-07-16.md` 只保存一次计划修订的理由和同步清单。被采纳的内容必须回写前三份主计划；在同步完成前，不得只依据该记录启动持久化 schema、回放或插件边界实现。
+- [长期领域能力地图](./LANGUAGE_SIMULATOR_PLAN.md)
+- [目标架构](./architecture/TARGET.md) / [迁移边界](./architecture/MIGRATION.md)
+- [规则与语言质量](./RULE_QUALITY_PLAN.md)
+- [缺陷台账](./AUDIT_DEFECT_LEDGER_2026-07-18.md)
+- [历史审计修正与 fixture 合同](./AUDIT_CORRECTION_PLAN_2026-07-18.md)
+- [模块迁移矩阵](./MODULE_MIGRATION_MATRIX.md) / [代码清理规则](./CLEANUP_PLAN.md)
+- [2026-07-14 路线研究](./research/RESEARCH_ROUTE_REVIEW_2026-07-14.md)
+- [2026-07-18 语言学与架构审计](./research/LINGUISTIC_AND_ARCHITECTURE_AUDIT_2026-07-18.md)
+- [2026-07-14 基线报告](./research/BASELINE_REPORT_2026-07-14.md)
 
-## 文档状态约定
+</details>
 
-文档逐步拆分 `decision status`、`implementation status` 与 `normative scope`；定义见
-[文档治理策略](./governance/DOCUMENT_POLICY.md)。旧文档原有状态行在迁移完成前继续有效，
-但不得把 `Accepted` 误读为“全部实现”，也不得把 `Implemented` 误读为架构决定已批准。
+<details>
+<summary>协作规则、开发审阅与历史 Gate 证据</summary>
 
-如果本文档与代码行为不一致，应先记录差异，再决定修复代码还是更新决策；不得静默修改文档来掩盖实现偏差。
+- [文档权威、维护规则与历史恢复](./governance/AUTHORITY_ORDER.md)
+- [Agent 工作方式](./AGENT_OPERATING_MODEL.md) / [Skill allowlist](./SKILL_ALLOWLIST.md)
+- [AI 开发接受记录](./evidence/AI_LOCAL_DEVELOPMENT_V1.json)
+- [生成状态](./STATUS.md)：历史 G0A 当前决策为 `blocked`，不作为本地预览统一开工门。
+- [旧 GateEvidence v3 记录](./G0A_GATE_EVIDENCE_2026-07-17.json)
+- [Policy v2](./G0A_POLICY_V2.json) / [其 schema](./G0A_POLICY_V2.schema.json)
+- [GateEvidence v3 合同](./governance/GATE_EVIDENCE_MODEL_V3.md) / [其 schema](./GATE_EVIDENCE_MANIFEST_V3.schema.json)
+- [旧基线交接协议](./governance/G0A_REVIEW_AND_BASELINE_HANDOFF.md)
+- [历史 GateEvidence v2 合同](./governance/GATE_EVIDENCE_MODEL_V2.md) / [其 schema](./GATE_EVIDENCE_MANIFEST_V2.schema.json)
+- [历史 Policy v1](./G0A_POLICY_V1.json) / [历史 GateEvidence v1 schema](./GATE_EVIDENCE_MANIFEST_V1.schema.json)
+- [已停用 CI 示例](./archive/ci-workflow-2026-10-16.yml)，仅供历史查阅，不能远端执行。
 
-## 当前执行焦点
-
-截至 2026-07-18，项目仍处于“产品化地基”阶段。当前由 R0A 与 R0B 并行收口：R0A 修复计划、仓库与平台合同并关闭 G0A，R0B 按审计修正计划冻结 WS-1 的领域证据并关闭 G0B。当前不优先扩充规则数量，先完成：
-
-- 建立可复现的黄金场景和状态哈希，作为清理与客户端迁移的安全网；
-- 已为历史回放缺陷建立稳定的特征测试和事件覆盖账本；
-- 已完成模块可达性、迁移矩阵与去留清单；
-- 已完成 Rust workspace、Tauri command/event 边界和 demo 恢复技术 Spike；
-- 已完成稳定实体 ID、TimeModel、采用曲线和过程排序合同；
-- 已完成可验证的 `LanguageState` v2 与精确时间模型绑定；
-- 已完成最小数据来源治理、manifest 与证据引用；
-- 已完成 Rust 语义 hash 与路径派生 RNG；
-- 已补齐 R0A 平台合同包、Project Package 单发布点 ADR-012 与 RNG compatibility ADR-013 的评审材料，并用 Rust known-answer 测试冻结当前 RNG 输出；三者在独立批准前仍不授权生产实现；
-- 已完成项目数据锁、`RunContext`、版本化项目事件与 `StateTransaction` v1；它是当前存储合同，不是长期多 Operation/Job 目标，后者等待 ADR-011 Accepted；
-- 已完成原子项目存储、迁移、索引完整性、并发写入保护，以及 Tauri 的正式项目打开、会话读取、刷新和关闭；创建与写入命令等待 Genesis 编译器，不能以空状态替代。
-- 已完成 `LanguageBlueprint v2` 合同修复：Intent 与 Feature 分离，UI 与 Rust 引擎共享注册表验证，并明确区分结构有效与编译器可用；
-- 已建立 Agent 操作合同、Skill allowlist 和重构前基线；开发者本机另有可选的个人
-  `telysta-agent` v0.1.0 插件及三个待前向测试 Skill，它们不属于仓库可复现的产品能力；
-- 当前 Next 是关闭 G0A 后进入 R1 平台 walking skeleton，同时继续完成 G0B；只有 G1 与 G0B 都关闭后，才进入 WS-1 的生产领域实现。`GEN-001.2`、SpeechCommunity 与 PopulationVariation 不能绕过对应 Gate 和 Accepted ADR。
-
-`A-001` 开发环境与 CI、`A-002` 黄金场景与状态哈希、`A-003` 历史回放特征测试、`A-004` 模块清单与迁移矩阵、`A-005` Rust Core Shell Spike、`B-001` Foundation Model、`B-001.1` Foundation Repair、`B-002` Canonical LanguageState Schema、`DAT-001` 最小数据治理与 manifest、`B-003` 确定性合同、`B-004` 项目运行与事务合同、`B-005` 时间模型精确绑定、`FND-008` 原子项目存储与迁移、`FND-008.1` 存储完整性与并发收口、`GEN-001.1` LanguageBlueprint v2 合同修复已经完成。`PLT-002` 创建/写入仍等待 VerifiedGenesisArtifact；当前执行队列以产品开发执行计划为准，G0A/G0B/G3B 的修订理由见计划优化记录。
+</details>

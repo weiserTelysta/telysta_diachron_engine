@@ -1,3 +1,11 @@
+---
+document_type: migration-plan
+decision_status: not-applicable
+implementation_status: implemented
+normative_scope: migration
+last_verified: 2026-10-25
+---
+
 # 模块迁移矩阵
 
 - 状态：`A-004 completed baseline`
@@ -5,7 +13,7 @@
 - 静态报告 schema：`telysta.module-inventory.v1`
 - 生成命令：`.\.venv\Scripts\python.exe scripts\module_inventory.py --format markdown`
 
-> **历史基线说明（2026-07-16）：** 本矩阵保存 A-004 时点的 Python 可达性和迁移证据。`A-005 前`、旧 Phase 或旧工作包编号只说明当时的决策门，不是当前 Next；现在每个迁移工作包必须先满足 G0A/G0B、rolling-wave Ready 条件及对应 Accepted ADR。表中的 Python 类和函数只能作为行为证据，不能成为 Rust 生产架构。
+> **历史基线说明（2026-07-16）：** 本矩阵保存 A-004 时点的 Python 可达性和迁移证据。`A-005 前`、旧 Phase 或旧工作包编号只说明当时的决策门，不是当前 Next；当前顺序以执行计划为准；D1–D2 非权威预览不等待完整 G0A/G0B，正式持久化迁移仍须满足对应 Accepted ADR 与安全验证。表中的 Python 类和函数只能作为行为证据，不能成为 Rust 生产架构。
 
 ## 审计证据与限制
 
@@ -39,7 +47,7 @@
 
 ## 所有权与迁移规则
 
-本矩阵建立时，仓库没有记录可核实的人类 owner，因此没有虚构负责人。A-005 已完成；现在每个后续 Rust 工作包进入 `Ready` 前仍必须在任务卡中补充：负责人、输入/输出 schema、对应矩阵行、迁移输入样本、黄金场景、删除门和回退策略。
+迁移记录保留实际 AI 作者/独立审阅者、输入/输出 schema、对应矩阵行、迁移样本、测试、删除门和回退策略；不等待人类 owner 或专家到位。
 
 迁移时遵循以下顺序：
 
@@ -48,9 +56,12 @@
 3. 用相同输入比较语义报告，而不是要求复刻已知错误；
 4. Rust 路径成为权威后停止对应 Python 生产调用；
 5. Python 代码转为 `Legacy Reference`、`Research Only` 或按门槛删除；
-6. 更新本矩阵、[路线图](./ROADMAP.md)和清理计划。
+6. 更新本矩阵、[路线图](./PRODUCT_DEVELOPMENT_PLAN.md)和清理计划。
 
-## A-005 前冻结项（历史基线，约束仍适用于未迁移领域）
+## A-005 前冻结项（历史基线）
+
+下列冻结项针对旧 Python 生产路径，不阻断执行计划中的 Rust 语言预览与 Tauri 功能；
+删除保护、禁止机械翻译缺陷及禁止双写仍适用于未迁移领域。
 
 - 不新增大批音变、语法化规则或 UI 页面；
 - 不删除静态不可达模块；

@@ -10,12 +10,14 @@ use std::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{Emitter, Manager};
+use telysta_application::{
+    inspect_blueprint, ProjectApplication, ProjectRuntimeError, ProjectSession,
+};
 use telysta_core::{
-    blueprint::{BlueprintError, BlueprintValidationReport, FeatureRegistry, LanguageBlueprint},
+    blueprint::{BlueprintError, BlueprintValidationReport, LanguageBlueprint},
     CancelResult, CommandResponse, DemoCheckpoint, DemoEngine, DemoProgress, DemoRun,
     DemoRunStatus, EngineEvent, EngineInfo,
 };
-use telysta_storage::{ProjectRuntime, ProjectRuntimeError, ProjectSession};
 
 const DESKTOP_CHECKPOINT_SCHEMA: &str = "telysta-desktop-demo-checkpoint.v1";
 
@@ -60,7 +62,7 @@ struct DesktopState {
     checkpoint_base: Arc<PathBuf>,
     checkpoint_write_lock: Arc<Mutex<()>>,
     active_workers: Arc<Mutex<BTreeSet<String>>>,
-    project_runtime: Arc<Mutex<ProjectRuntime>>,
+    projects: Arc<Mutex<ProjectApplication>>,
 }
 
 struct WorkerLease {
@@ -83,7 +85,7 @@ impl DesktopState {
             checkpoint_base: Arc::new(checkpoint_base),
             checkpoint_write_lock: Arc::new(Mutex::new(())),
             active_workers: Arc::new(Mutex::new(BTreeSet::new())),
-            project_runtime: Arc::new(Mutex::new(ProjectRuntime::default())),
+            projects: Arc::new(Mutex::new(ProjectApplication::default())),
         })
     }
 
@@ -147,48 +149,48 @@ impl DesktopState {
     }
 
     fn open_project(&self, project_root: String) -> Result<ProjectSession, ProjectRuntimeError> {
-        self.project_runtime
+        self.projects
             .lock()
             .map_err(|_| ProjectRuntimeError::Storage {
-                message: "project runtime lock poisoned".to_owned(),
+                message: "project application lock poisoned".to_owned(),
             })?
-            .open_existing(PathBuf::from(project_root))
+            .open_project(PathBuf::from(project_root))
     }
 
     fn project_session(
         &self,
         project_id: &telysta_core::identity::EntityId,
     ) -> Result<ProjectSession, ProjectRuntimeError> {
-        self.project_runtime
+        self.projects
             .lock()
             .map_err(|_| ProjectRuntimeError::Storage {
-                message: "project runtime lock poisoned".to_owned(),
+                message: "project application lock poisoned".to_owned(),
             })?
-            .session(project_id)
+            .get_project_session(project_id)
     }
 
     fn refresh_project(
         &self,
         project_id: &telysta_core::identity::EntityId,
     ) -> Result<ProjectSession, ProjectRuntimeError> {
-        self.project_runtime
+        self.projects
             .lock()
             .map_err(|_| ProjectRuntimeError::Storage {
-                message: "project runtime lock poisoned".to_owned(),
+                message: "project application lock poisoned".to_owned(),
             })?
-            .refresh(project_id)
+            .refresh_project(project_id)
     }
 
     fn close_project(
         &self,
         project_id: &telysta_core::identity::EntityId,
     ) -> Result<ProjectSession, ProjectRuntimeError> {
-        self.project_runtime
+        self.projects
             .lock()
             .map_err(|_| ProjectRuntimeError::Storage {
-                message: "project runtime lock poisoned".to_owned(),
+                message: "project application lock poisoned".to_owned(),
             })?
-            .close(project_id)
+            .close_project(project_id)
     }
 
     fn claim_worker(&self, run_id: &str) -> Result<Option<WorkerLease>, String> {
@@ -302,11 +304,67 @@ fn close_project(
 
 #[tauri::command]
 fn validate_blueprint(
-    blueprint: LanguageBlueprint,
+    blueprint: Option<LanguageBlueprint>,
+    blueprint_json: Option<String>,
 ) -> Result<CommandResponse<BlueprintValidationReport>, BlueprintError> {
-    blueprint
-        .validation_report(&FeatureRegistry::builtin_phonology_v1())
-        .map(|report| CommandResponse::new("validate_blueprint", report))
+    inspect_blueprint(blueprint, blueprint_json)
+}
+
+#[tauri::command]
+async fn preview_language(
+    request_json: String,
+) -> Result<
+    CommandResponse<telysta_application::preview::PreviewReport>,
+    telysta_application::preview::PreviewError,
+> {
+    tauri::async_runtime::spawn_blocking(move || {
+        telysta_application::preview::preview_language(&request_json)
+    })
+    .await
+    .map_err(|error| telysta_application::preview::PreviewError {
+        code: "preview_worker_failed",
+        message: error.to_string(),
+    })?
+}
+
+#[tauri::command]
+async fn finite_project(
+    request_json: String,
+) -> Result<
+    CommandResponse<telysta_application::finite::FiniteProjectResponse>,
+    telysta_application::finite::FiniteApplicationError,
+> {
+    tauri::async_runtime::spawn_blocking(move || {
+        telysta_application::finite::finite_project(&request_json)
+    })
+    .await
+    // A worker can fail after publishing. Keep pending intent and recover;
+    // never tell the client to issue a fresh semantic request after a panic.
+    .map_err(
+        |error| telysta_application::finite::FiniteApplicationError {
+            code: "commit_outcome_unknown",
+            message: error.to_string(),
+        },
+    )?
+}
+
+#[tauri::command]
+async fn render_speech(
+    request_json: String,
+) -> Result<
+    CommandResponse<telysta_application::audio::AudioReport>,
+    telysta_application::finite::FiniteApplicationError,
+> {
+    tauri::async_runtime::spawn_blocking(move || {
+        telysta_application::audio::render_speech(&request_json)
+    })
+    .await
+    .map_err(
+        |error| telysta_application::finite::FiniteApplicationError {
+            code: "speech_worker_failed",
+            message: error.to_string(),
+        },
+    )?
 }
 
 fn spawn_demo_worker(
@@ -448,7 +506,10 @@ fn main() {
             get_project_session,
             refresh_project,
             close_project,
-            validate_blueprint
+            validate_blueprint,
+            preview_language,
+            finite_project,
+            render_speech
         ])
         .run(tauri::generate_context!())
         .expect("error while running Telysta desktop application");
@@ -476,7 +537,7 @@ mod tests {
             checkpoint_base: Arc::new(PathBuf::from("unused-in-test")),
             checkpoint_write_lock: Arc::new(Mutex::new(())),
             active_workers: Arc::new(Mutex::new(BTreeSet::new())),
-            project_runtime: Arc::new(Mutex::new(ProjectRuntime::default())),
+            projects: Arc::new(Mutex::new(ProjectApplication::default())),
         };
 
         let lease = state.claim_worker("run-id").expect("claim");
@@ -490,63 +551,5 @@ mod tests {
             .claim_worker("run-id")
             .expect("claim after release")
             .is_some());
-    }
-
-    #[test]
-    fn blueprint_command_uses_the_built_in_registry_and_reports_capability() {
-        let blueprint: LanguageBlueprint = serde_json::from_value(serde_json::json!({
-            "schemaVersion": "telysta-language-blueprint.v2",
-            "blueprintId": "telysta:blueprint:desktop-command-test",
-            "displayName": "Desktop command test",
-            "historyScope": {
-                "originYear": 0,
-                "horizonYears": 1200,
-                "branching": "allowed",
-                "contact": "allowed"
-            },
-            "generationPolicy": {
-                "candidateCount": 4,
-                "selection": "pareto_frontier"
-            },
-            "evidence": {
-                "telysta:evidence:desktop-preference": {
-                    "id": "telysta:evidence:desktop-preference",
-                    "class": "creativePreference",
-                    "note": "Desktop integration test preference.",
-                    "citation": null,
-                    "dataReferences": []
-                }
-            },
-            "intents": {
-                "telysta:intent:desktop-inventory": {
-                    "id": "telysta:intent:desktop-inventory",
-                    "featureId": "telysta:feature:consonant-inventory-size",
-                    "desiredValue": {
-                        "kind": "integer_range",
-                        "minimum": 18,
-                        "maximum": 28
-                    },
-                    "control": {
-                        "kind": "preferred",
-                        "strengthBasisPoints": 6500
-                    },
-                    "priorityBasisPoints": 6500,
-                    "evidenceIds": ["telysta:evidence:desktop-preference"],
-                    "explanation": "Prefer a medium consonant inventory."
-                }
-            }
-        }))
-        .expect("valid v2 blueprint");
-
-        let response = validate_blueprint(blueprint).expect("validation response");
-        assert_eq!(response.command, "validate_blueprint");
-        assert_eq!(
-            response.data.feature_registry_version,
-            telysta_core::blueprint::BUILTIN_PHONOLOGY_REGISTRY_VERSION
-        );
-        assert!(!response.data.ready_for_compilation);
-        assert!(response.data.diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == telysta_core::blueprint::BlueprintDiagnosticCode::CompilerUnavailable
-        }));
     }
 }

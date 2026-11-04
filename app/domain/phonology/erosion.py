@@ -15,7 +15,7 @@ class ErosionModel:
 
     Replaces the single-variable _freq_to_rate function from Phase 0/1.
 
-    Linguistic basis (development.md §2.5.2):
+    Linguistic basis (historical docs/development.md at Git e32601f §2.5.2):
       - High-frequency words in unstressed/final position → rapid erosion
       - High-frequency words with initial/penultimate stress → erosion resistance
         (may undergo fortition instead of lenition)
