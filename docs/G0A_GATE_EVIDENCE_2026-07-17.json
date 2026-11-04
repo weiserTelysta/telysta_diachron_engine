@@ -4,63 +4,22 @@
   "gateId": "G0A",
   "gateName": "Platform Contract Ready",
   "decision": "blocked",
-  "decisionDate": "2026-07-19",
+  "decisionDate": "2026-10-16",
   "source": {
-    "subjectCommit": "599f50d3b952178bcb841afa86edd3886cef1024",
-    "subjectTree": "2a3e1bd4fd33e21edf36fcd6e75d33f0635fd02c",
-    "worktreeDirty": true,
-    "worktreeStatusEntryCount": 35,
+    "subjectCommit": "02a0338a794025aceeee460077f1aa1e673eb8f5",
+    "subjectTree": "5c6707c5f2bc181b92b0c12b8dbb4df7db804ee0",
+    "worktreeDirty": false,
+    "worktreeStatusEntryCount": 0,
     "worktreeFingerprintSchema": "telysta-git-worktree-fingerprint.v2",
-    "worktreeInventorySha256": "8745e30bad3153de0f1fa4bc184c30d1ab0bd5a1578e6cde05ec5816fdcf100c",
+    "worktreeInventorySha256": "4120786705e4c495e89db4216c4991d59ec838a8d7940405ed8bc786b1c6fa13",
     "excludedGeneratedPaths": [
       "docs/G0A_GATE_EVIDENCE_2026-07-17.json",
       "docs/STATUS.md"
     ],
-    "verificationRuns": [
-      {
-        "runId": "gate-run:e7f36f74d9d8e9652b14e1b9cc42c2d8",
-        "subjectCommit": "599f50d3b952178bcb841afa86edd3886cef1024",
-        "subjectTree": "2a3e1bd4fd33e21edf36fcd6e75d33f0635fd02c",
-        "platformFamily": "windows",
-        "startedAt": "2026-07-19T05:21:11Z",
-        "finishedAt": "2026-07-19T05:22:10Z",
-        "result": "pass",
-        "protocols": [
-          ".\\.venv\\Scripts\\python.exe -I scripts\\check.py",
-          ".\\.venv\\Scripts\\python.exe -I scripts\\pytest_runner.py tests\\core\\test_adr_011_contract.py -q",
-          "cargo +1.88.0 fmt --all --check",
-          "cargo +1.88.0 test --workspace --locked",
-          "cargo +1.88.0 test -p telysta-core --test adr_011_schema_records --locked",
-          "cargo +1.88.0 test -p telysta-core --test rng_known_answers --locked",
-          "cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings",
-          "cargo +1.88.0 build -p telysta-desktop --locked",
-          "node --check apps/desktop/web/app.js"
-        ],
-        "environment": {
-          "os": "Windows-11-10.0.26200-SP0",
-          "architecture": "AMD64",
-          "toolchain": {
-            "python": "3.14.5",
-            "rustc": "rustc 1.88.0 (6b00bc388 2025-06-23)",
-            "cargo": "cargo 1.88.0 (873a06493 2025-05-10)",
-            "node": "v24.16.0"
-          },
-          "lockFileSha256": {
-            "Cargo.lock": "fab920b9408aa28210ce846d167618d793aca2db194c040c6bd5264f46cc59c0",
-            "poetry.lock": "633156df7b6afe0bbe54e2c0ae7163f6600166e83db03f75bc3fed128fd8a6b4"
-          }
-        },
-        "remoteProvenance": null
-      }
-    ]
+    "verificationRuns": []
   },
   "claims": {
-    "allowed": [
-      "ADR-011 planning evidence is executable and ready for independent review",
-      "R0A-03 platform and R0A-04 RNG compatibility evidence are ready for independent review",
-      "the current Rust RNG behavior matches the recorded v1 known-answer vectors",
-      "the recorded dirty worktree passes the recorded Python and Rust verification commands"
-    ],
+    "allowed": [],
     "forbidden": [
       "G0A has passed",
       "ADR-011 is Accepted",
@@ -82,7 +41,7 @@
       "evidenceId": "evidence:cbc1156e1326a5e25e9d57da9d3a3570",
       "kind": "ArchitectureContractEvidence",
       "path": "docs/GATE_EVIDENCE_MANIFEST_V2.schema.json",
-      "sha256": "0a4f19bf4d074648dbb3ba0ae28ea04c143c99a94ef9b5584720552d31d1661f",
+      "sha256": "5abd0c3ccc6d41e3839a79493a3344332c9df369004faa4d1971ef9c5ab3e6c0",
       "result": "pass"
     },
     {
@@ -103,56 +62,56 @@
       "evidenceId": "evidence:1e9a85b06cd2183f3901b9027db03abf",
       "kind": "ArchitectureDecisionEvidence",
       "path": "docs/adr/ADR-011-project-manifest-run-ledger-job-identity.md",
-      "sha256": "cadbfa4425126724bfc57078e1de27646b9163860239ecefb26f94bf17809507",
+      "sha256": "f803bb4c6cd22174a81c3b7807aa54b267e18a2c0f9449e26281952ad9148696",
       "result": "pending"
     },
     {
       "evidenceId": "evidence:de364c83837d9be329d9c6fac6c839be",
       "kind": "ArchitectureContractEvidence",
       "path": "docs/ADR_011_SCHEMA_DRAFT_V1.json",
-      "sha256": "0ae74b95de361eb49b9c996b2a57c86c86ab2c0574a07739eb52a522cb794435",
+      "sha256": "619e1012eab18a5281bbbe4e3c98b6daf12f262f9cc51208f24e04b7581efdb9",
       "result": "pass"
     },
     {
       "evidenceId": "evidence:de1b0d630d716722a6ccb653e3ecb826",
       "kind": "ArchitectureContractEvidence",
       "path": "docs/PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md",
-      "sha256": "2e2fae10abb5b923ce5ff7d42e3639f401ce049fcde3c47e9bec33e2007fa799",
+      "sha256": "67449f46a6126fdeb4769df37d8580c353b6a7c1c1786d3c7e2c191106022ad2",
       "result": "pending"
     },
     {
       "evidenceId": "evidence:acfd4e7c53bc15ff751fa170ef58f57c",
       "kind": "ArchitectureContractEvidence",
       "path": "tests/fixtures/adr_011_sequences_v1.json",
-      "sha256": "bc52f3c6ad0af41d006488d5c3ae603710127be973e435e36aaa0336ae295629",
+      "sha256": "b060c16a6e7acb370004e8ff86f4346ca9ae9f03179d6dfc42b67d66d81273c0",
       "result": "pass"
     },
     {
       "evidenceId": "evidence:d9d22c2431808c38fb12502f736457f7",
       "kind": "ArchitectureContractEvidence",
       "path": "tests/fixtures/adr_011_schema_records_v1.json",
-      "sha256": "b7d5d23a9e6144608cc531ff802a058e1f8305dd23009f4f1bfacb765fb400b5",
+      "sha256": "43294c21841e4bc4e0b2e412db0dea35f0a7c659a7a97e6c3a43a21aa2c1b15f",
       "result": "pass"
     },
     {
       "evidenceId": "evidence:6ac60e19a14c9d6d0aa528a6222c4f2e",
       "kind": "ArchitectureContractEvidence",
       "path": "docs/PLATFORM_CONTRACT_PACK_V1.md",
-      "sha256": "73c4f5e900011f33ee837329336a2e48e135888ab2d21ed475b80e6664dbc7c8",
+      "sha256": "3a1314e4bba7116b2c9498a5c72cb630e29184bdc33d841b305ba7036aa64629",
       "result": "pending"
     },
     {
       "evidenceId": "evidence:9dea6d4574d0b93f52fa11ee7ba09e54",
       "kind": "ArchitectureDecisionEvidence",
       "path": "docs/adr/ADR-012-project-package-commit-authority.md",
-      "sha256": "263f51694a6c3da4b0c297bf6d41ef9e2c72bab23ae7c8d7402fb07fdea96d05",
+      "sha256": "4c4b81f004994b404a5ac511aef4723a10954de84292f64a00adebdcca775edd",
       "result": "pending"
     },
     {
       "evidenceId": "evidence:9fd37d0af47316e5d25f6b2d5af416c6",
       "kind": "ArchitectureDecisionEvidence",
       "path": "docs/adr/ADR-013-rng-compatibility-and-distribution-versioning.md",
-      "sha256": "956c61f96d6d44dd470c680f2dc77839a2e0cc37fe0ccec4e1195eeae5e9244a",
+      "sha256": "8c70c0cbb2bd766f8ceb890c7bb03a2ebbd45837aa816e382c1e314d6085eab4",
       "result": "pending"
     },
     {
@@ -166,100 +125,91 @@
       "evidenceId": "evidence:c7b6d2f5d7510942293f58cf103ea9bf",
       "kind": "SoftwareVerificationEvidence",
       "path": "apps/desktop/web/app.js",
-      "sha256": "957f288df4d69abbdd02c2b15eb0620bc7d41874612c309dd7859560bf9bbaf2",
-      "result": "pass",
+      "sha256": "132f9f8aaecd31ff89c0fb236723f2347bbf51280698d31adfbb7a7792285081",
+      "result": "pending",
       "protocol": "node --check apps/desktop/web/app.js",
-      "details": "desktop JavaScript syntax passed",
-      "verificationMode": "direct",
-      "executedCommand": "node --check apps/desktop/web/app.js"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:865c474e749ca573ef0965bd7fccde2d",
       "kind": "SoftwareVerificationEvidence",
       "path": "scripts/check.py",
       "sha256": "dab9d59229d02df6f2a48edc792d513693a67d6f1a38b6f30dae1287be30875f",
-      "result": "pass",
+      "result": "pending",
       "protocol": ".\\.venv\\Scripts\\python.exe -I scripts\\check.py",
-      "details": "required Python and documentation gate passed",
-      "verificationMode": "direct",
-      "executedCommand": "C:\\Users\\weiser\\Desktop\\Codes\\language\\telysta_diachron_engine\\.venv\\Scripts\\python.exe -I scripts/check.py"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:4f6ba705e33852e273a7dcb83b5bf37e",
       "kind": "SoftwareVerificationEvidence",
       "path": "tests/core/test_adr_011_contract.py",
-      "sha256": "5d22ecd343e86556645f532143714785ee5d0b746259b491544bb9b529b9e8bc",
-      "result": "pass",
+      "sha256": "077033d13933e0187b2e449ad81fe4478143a534bfacee2c921fd5a48436bb36",
+      "result": "pending",
       "protocol": ".\\.venv\\Scripts\\python.exe -I scripts\\pytest_runner.py tests\\core\\test_adr_011_contract.py -q",
-      "details": "targeted ADR-011 Python contract passed through the hermetic runner",
-      "verificationMode": "direct",
-      "executedCommand": "C:\\Users\\weiser\\Desktop\\Codes\\language\\telysta_diachron_engine\\.venv\\Scripts\\python.exe -I scripts/pytest_runner.py tests\\core\\test_adr_011_contract.py -q"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:068d43468da41b57daad5a5b64543fb9",
       "kind": "SoftwareVerificationEvidence",
       "path": "Cargo.toml",
-      "sha256": "c4e770c7c71994b04597fbb7d2b47cfbd14e7e5f5e27fb2e76473137ca74d60d",
-      "result": "pass",
+      "sha256": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+      "result": "pending",
       "protocol": "cargo +1.88.0 fmt --all --check",
-      "details": "no formatting differences",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 fmt --all --check"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:cf06cb178c887bf8c178671a86e7895b",
       "kind": "SoftwareVerificationEvidence",
       "path": "Cargo.toml",
-      "sha256": "c4e770c7c71994b04597fbb7d2b47cfbd14e7e5f5e27fb2e76473137ca74d60d",
-      "result": "pass",
+      "sha256": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+      "result": "pending",
       "protocol": "cargo +1.88.0 test --workspace --locked",
-      "details": "Rust workspace tests passed",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 test --workspace --locked"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:3be156baa440e0dcc978804a2731a08d",
       "kind": "SoftwareVerificationEvidence",
       "path": "crates/telysta-core/tests/adr_011_schema_records.rs",
-      "sha256": "f904cef2358458d4d03562ed93ddaa7fb8d5dae47160856786ad04ade6e8fc08",
-      "result": "pass",
+      "sha256": "3b5170d2f686bddbe3f941e53db858be9c460f6a81eccc0d10f1fb19e37a832f",
+      "result": "pending",
       "protocol": "cargo +1.88.0 test -p telysta-core --test adr_011_schema_records --locked",
-      "details": "targeted ADR-011 Rust contract passed directly",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 test -p telysta-core --test adr_011_schema_records --locked"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:43b009dcdfc99785433f2a449eaf2c68",
       "kind": "SoftwareVerificationEvidence",
       "path": "crates/telysta-core/tests/rng_known_answers.rs",
       "sha256": "c8fb60d29b5ed65866a1b14360b3e96f971101c975a98f9dac25830b7d002c49",
-      "result": "pass",
+      "result": "pending",
       "protocol": "cargo +1.88.0 test -p telysta-core --test rng_known_answers --locked",
-      "details": "targeted Rust RNG known answers passed directly",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 test -p telysta-core --test rng_known_answers --locked"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:bbeb19192b1d2f6d56756b1b50f9a9ef",
       "kind": "SoftwareVerificationEvidence",
       "path": "Cargo.toml",
-      "sha256": "c4e770c7c71994b04597fbb7d2b47cfbd14e7e5f5e27fb2e76473137ca74d60d",
-      "result": "pass",
+      "sha256": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+      "result": "pending",
       "protocol": "cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings",
-      "details": "zero warnings",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:78c601865f5c07d2115ad640e195df1f",
       "kind": "SoftwareVerificationEvidence",
       "path": "apps/desktop/src-tauri/Cargo.toml",
-      "sha256": "6e1ada2e88aa95ad227552107ccf000ea3734fa872d9485d743f7c23346b98d3",
-      "result": "pass",
+      "sha256": "273e075a1c5a35d39d5a13cf0471d9a7989e4b77f72e36ffdcfbd87b50aa0ac0",
+      "result": "pending",
       "protocol": "cargo +1.88.0 build -p telysta-desktop --locked",
-      "details": "desktop application compiled with the exact workspace MSRV",
-      "verificationMode": "direct",
-      "executedCommand": "cargo +1.88.0 build -p telysta-desktop --locked"
+      "details": "verification must be rerun for the recorded worktree fingerprint",
+      "verificationMode": "not_run"
     },
     {
       "evidenceId": "evidence:a70a6cf2e4b41a464e57fd48eec12474",
@@ -286,7 +236,7 @@
       "evidenceId": "evidence:b85d8c01a502f3ea2f00f9a030e0cdbf",
       "kind": "ArchitectureContractEvidence",
       "path": "docs/governance/GATE_EVIDENCE_MODEL_V3.md",
-      "sha256": "8a5c5e8f2446c07222b0b3eb6c60e3355c8ce890c08079fad797ae2652b9d7c6",
+      "sha256": "98ec6a9f052cb1625bfef52b76738117b4b43a56b14d6a7aac1a2a9e0279ce7d",
       "result": "pending"
     }
   ],
@@ -340,8 +290,8 @@
     {
       "id": "R0A-05",
       "name": "reviewed clean-checkout repository baseline",
-      "status": "failed",
-      "reason": "the generated-evidence inputs contain 35 modified or untracked entries; HEAD does not contain the reviewed Rust/Tauri/doc baseline",
+      "status": "ready_for_independent_review",
+      "reason": "the worktree is clean; independent clean-checkout reproduction is still required",
       "evidenceRefs": [],
       "terminalEvidence": {
         "evidenceId": "evidence:5a31af4f67019c72b69c3c5a8d17bfe2",
