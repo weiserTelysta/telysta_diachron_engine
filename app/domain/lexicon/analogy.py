@@ -15,7 +15,7 @@ class AnalogyPropagator:
     When a word acquires a new affix (suffix or prefix) through grammaticalization,
     analogical pressure can cause the same pattern to spread to other words that
     share a similar phonological profile, measured by shared phonological features
-    (using Phoneme.matches() per development.md rule 10 — no string comparisons).
+    (using Phoneme.matches() per historical docs/development.md at Git e32601f rule 10 — no string comparisons).
 
     Similarity metric:
         Two words are phonologically similar if they share >= similarity_threshold

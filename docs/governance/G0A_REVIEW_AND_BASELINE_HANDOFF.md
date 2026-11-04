@@ -3,17 +3,25 @@ document_type: runbook
 decision_status: not-applicable
 implementation_status: implemented
 normative_scope: migration
-last_verified: 2026-07-19
+last_verified: 2026-10-12
 ---
 
 # G0A 独立评审与 Clean Baseline 交接
+
+## 2026-10-16 开发模式变更
+
+用户明确取消人工/专家等待，改用独立 AI；本文件的旧具名人类、人力容量及
+远端 attestation 前置不再是本地开发的阻断条件。当前接受来源见
+[AI 记录](../evidence/AI_LOCAL_DEVELOPMENT_V1.json)与 [Agent 模型 §3.1](../AGENT_OPERATING_MODEL.md#31-用户授权的-ai-本地开发审阅2026-10-16)。
+下面保留历史流程与 clean subject 分离纪律；不能据此要求重新等待人类，亦不
+代表旧政策已通过。schema/迁移/lease/CAS/确定性与软件门继续实际执行。
 
 ## 目的与边界
 
 本交接包把 G0A 的待审合同、工作树纳入范围和提交顺序变成可复核流程。它不接受 ADR，
 不指定或冒充人员，不创建 Git 提交，也不改变 Gate 决定。现存
-[G0A GateEvidence](../G0A_GATE_EVIDENCE_2026-07-17.json) 仍是 v1/v2 路径产生的
-`blocked` 迁移输入，尚不满足 Proposed v3 合同；在有效 v3 evidence 明确为 `passed`
+[G0A GateEvidence](../G0A_GATE_EVIDENCE_2026-07-17.json) 已是 v3 的本地
+`blocked` 候选，尚未形成可信 attestation；在有效 v3 evidence 明确为 `passed`
 之前，G0A fail closed，R1 持久化 walking skeleton 继续冻结。
 
 ## 一次性生成交接清单

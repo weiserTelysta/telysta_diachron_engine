@@ -9,6 +9,9 @@ use std::{error::Error, fmt};
 use sha2::{Digest, Sha256};
 
 pub const RNG_TREE_SCHEMA: &str = "telysta-rng-tree.v1";
+pub const RAW_DISTRIBUTION_SCHEMA: &str = "telysta-rng-next-u64.v1";
+pub const UNIFORM_DISTRIBUTION_SCHEMA: &str = "telysta-rng-uniform-u64.v1";
+const MAX_SAFE_DRAW_BUDGET: u64 = (1u64 << 53) - 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RngPath(Vec<String>);
@@ -63,6 +66,23 @@ impl RngTree {
             counter: 0,
         }
     }
+
+    /// Starts a declared stream at counter zero with an execution budget.
+    /// Legacy primitive behavior and successful sample bytes stay unchanged.
+    pub fn budgeted_stream(
+        &self,
+        path: &RngPath,
+        max_raw_draws: u64,
+    ) -> Result<BudgetedRng, RngError> {
+        if max_raw_draws > MAX_SAFE_DRAW_BUDGET {
+            return Err(RngError::InvalidBudget);
+        }
+        Ok(BudgetedRng {
+            inner: self.stream(path),
+            max_raw_draws,
+            consumed: 0,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,15 +103,44 @@ impl DeterministicRng {
     }
 
     pub fn uniform(&mut self, upper_exclusive: u64) -> Result<u64, RngError> {
-        if upper_exclusive == 0 {
-            return Err(RngError::ZeroUpperBound);
+        sample_uniform(upper_exclusive, || Ok(self.next_u64()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetedRng {
+    inner: DeterministicRng,
+    max_raw_draws: u64,
+    consumed: u64,
+}
+impl BudgetedRng {
+    pub fn consumed_raw_draws(&self) -> u64 {
+        self.consumed
+    }
+    pub fn next_u64(&mut self) -> Result<u64, RngError> {
+        if self.consumed >= self.max_raw_draws || self.inner.counter == u64::MAX {
+            return Err(RngError::StreamExhausted);
         }
-        let accepted_upper = u64::MAX - u64::MAX % upper_exclusive;
-        loop {
-            let value = self.next_u64();
-            if value < accepted_upper {
-                return Ok(value % upper_exclusive);
-            }
+        self.consumed += 1;
+        Ok(self.inner.next_u64())
+    }
+    pub fn uniform(&mut self, upper_exclusive: u64) -> Result<u64, RngError> {
+        sample_uniform(upper_exclusive, || self.next_u64())
+    }
+}
+
+fn sample_uniform(
+    upper_exclusive: u64,
+    mut draw: impl FnMut() -> Result<u64, RngError>,
+) -> Result<u64, RngError> {
+    if upper_exclusive == 0 {
+        return Err(RngError::ZeroUpperBound);
+    }
+    let accepted_upper = u64::MAX - u64::MAX % upper_exclusive;
+    loop {
+        let value = draw()?;
+        if value < accepted_upper {
+            return Ok(value % upper_exclusive);
         }
     }
 }
@@ -100,6 +149,8 @@ impl DeterministicRng {
 pub enum RngError {
     InvalidPath(String),
     ZeroUpperBound,
+    InvalidBudget,
+    StreamExhausted,
 }
 
 impl fmt::Display for RngError {
@@ -112,6 +163,10 @@ impl fmt::Display for RngError {
             Self::ZeroUpperBound => {
                 formatter.write_str("RNG upper bound must be greater than zero")
             }
+            Self::InvalidBudget => {
+                formatter.write_str("RNG budget exceeds the supported safe integer domain")
+            }
+            Self::StreamExhausted => formatter.write_str("rng_stream_exhausted"),
         }
     }
 }
@@ -164,5 +219,31 @@ mod tests {
             RngTree::new(1).stream(&path).uniform(0),
             Err(RngError::ZeroUpperBound)
         ));
+    }
+
+    #[test]
+    fn execution_budget_counts_rejected_draws_and_refuses_wrap() {
+        let path = RngPath::parse("test.execution-budget").unwrap();
+        let upper = (1u64 << 63) + 1;
+        let seed = (0..100)
+            .find(|seed| RngTree::new(*seed).stream(&path).next_u64() >= upper)
+            .unwrap();
+        let mut bounded = RngTree::new(seed).budgeted_stream(&path, 1).unwrap();
+        assert_eq!(bounded.uniform(upper), Err(RngError::StreamExhausted));
+        assert_eq!(bounded.consumed_raw_draws(), 1);
+        assert_eq!(bounded.next_u64(), Err(RngError::StreamExhausted));
+        assert_eq!(bounded.consumed_raw_draws(), 1);
+        let mut bounded = RngTree::new(0).budgeted_stream(&path, 2).unwrap();
+        bounded.inner.counter = u64::MAX;
+        assert_eq!(bounded.next_u64(), Err(RngError::StreamExhausted));
+        assert_eq!(bounded.consumed_raw_draws(), 0);
+        assert_eq!(bounded.inner.counter, u64::MAX);
+        let mut empty = RngTree::new(0).budgeted_stream(&path, 0).unwrap();
+        assert_eq!(empty.uniform(0), Err(RngError::ZeroUpperBound));
+        assert_eq!(empty.next_u64(), Err(RngError::StreamExhausted));
+        assert_eq!(
+            RngTree::new(0).budgeted_stream(&path, MAX_SAFE_DRAW_BUDGET + 1),
+            Err(RngError::InvalidBudget)
+        );
     }
 }

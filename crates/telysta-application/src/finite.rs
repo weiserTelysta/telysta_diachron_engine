@@ -1,0 +1,617 @@
+//! Bounded raw-JSON use cases for formal finite projects. Paths belong to the
+//! application envelope; semantic requests and hashes never contain them.
+use crate::preview::{report_from_language, PreviewReport, SentenceReport};
+use serde::{Deserialize, Serialize};
+use std::{fmt, fs, io::ErrorKind};
+use telysta_core::{
+    execution_identity::ProjectId,
+    finite::{
+        BranchId, BranchRecord, CurrentSampleEvaluation, FiniteAuthorityHash, FiniteError,
+        FiniteProject, FiniteRequest, FiniteStateSemanticHash, HistoryHead, LanguageId,
+        LedgerEntry, LedgerResult, Revision, RootSpec, SampleEvaluation, SampleInput, SampleRecord,
+    },
+    preview::{Meaning, PreviewLanguage},
+    CommandResponse,
+};
+use telysta_storage::finite::{
+    FiniteProjectStore, FiniteStorageError, LoadedFiniteProject, RecoveryOutcome,
+};
+mod comparison;
+pub use comparison::BranchComparison;
+
+pub const REQUEST_SCHEMA: &str = "telysta-finite-project-request.v1";
+pub const REQUEST_SCHEMA_V2: &str = "telysta-finite-project-request.v2";
+pub const RESPONSE_SCHEMA: &str = "telysta-finite-project-response.v1";
+pub const RESPONSE_SCHEMA_V2: &str = "telysta-finite-project-response.v2";
+pub const RESPONSE_SCHEMA_V3: &str = "telysta-finite-project-response.v3";
+pub const MAX_REQUEST_BYTES: usize = 128 * 1024;
+const PREVIEW_MANUAL_PREFIX: &str = "# 语言预览说明\n\n非权威内存预览；尚未保存为项目。\n\n";
+
+fn required_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    Option::<T>::deserialize(d)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Request {
+    schema_version: String,
+    action: Action,
+    #[serde(deserialize_with = "required_option")]
+    query: Option<Query>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Action {
+    Open {
+        project_root: String,
+    },
+    Recover {
+        project_root: String,
+    },
+    Submit {
+        project_root: String,
+        request: Box<FiniteRequest>,
+    },
+    CompareBranches {
+        project_root: String,
+        expected_authority: FiniteAuthorityHash,
+        other_branch: BranchId,
+        meaning: Meaning,
+    },
+}
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Query {
+    meaning: Meaning,
+    #[serde(deserialize_with = "required_option")]
+    analyze_text: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiniteApplicationError {
+    pub code: &'static str,
+    pub message: String,
+}
+impl FiniteApplicationError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+impl fmt::Display for FiniteApplicationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+impl std::error::Error for FiniteApplicationError {}
+impl From<FiniteStorageError> for FiniteApplicationError {
+    fn from(error: FiniteStorageError) -> Self {
+        let code = match &error {
+            FiniteStorageError::WriteConflict => "write_conflict",
+            FiniteStorageError::WriteLocked => "write_locked",
+            FiniteStorageError::RecoveryRequired(_) => "recovery_required",
+            FiniteStorageError::NotPublished(_) => "not_published",
+            FiniteStorageError::CommitOutcomeUnknown(_) => "commit_outcome_unknown",
+            FiniteStorageError::UnsupportedPlatform => "unsupported_platform",
+            FiniteStorageError::Core(FiniteError::IdempotencyConflict) => "idempotency_conflict",
+            FiniteStorageError::Core(FiniteError::OperationConflict) => "operation_conflict",
+            FiniteStorageError::Core(
+                FiniteError::ExpectedHeadMismatch | FiniteError::PrefixMismatch,
+            ) => "write_conflict",
+            FiniteStorageError::Core(FiniteError::RngStreamExhausted) => "rng_stream_exhausted",
+            FiniteStorageError::Io(_) => "io_error",
+            FiniteStorageError::Invalid(_) | FiniteStorageError::Core(_) => "invalid_project",
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FiniteRecoveryStatus {
+    NoPendingPublication,
+    NotPublished,
+    Committed,
+}
+impl From<RecoveryOutcome> for FiniteRecoveryStatus {
+    fn from(outcome: RecoveryOutcome) -> Self {
+        match outcome {
+            RecoveryOutcome::NoPendingPublication => Self::NoPendingPublication,
+            RecoveryOutcome::NotPublished => Self::NotPublished,
+            RecoveryOutcome::Committed => Self::Committed,
+        }
+    }
+}
+
+/// Disposable sentence display generated by the validated source/current kernel.
+/// A gap has no sentence display; this never changes its authoritative verdict.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SampleDisplay {
+    pub sample_id: String,
+    pub source: Option<SentenceReport>,
+    pub current: Option<SentenceReport>,
+}
+
+/// Recovery can succeed with no primary project: either no publication is
+/// pending, or a prepared first creation was not published. Neither invents an
+/// authority. Open/submit always return non-null identity/head/root fields.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FiniteProjectResponse {
+    pub schema_version: &'static str,
+    pub project_id: Option<ProjectId>,
+    pub language_id: Option<LanguageId>,
+    pub history_head: Option<HistoryHead>,
+    pub state_semantic_hash: Option<FiniteStateSemanticHash>,
+    pub authority_hash: Option<FiniteAuthorityHash>,
+    pub root_spec: Option<RootSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_context: Option<BranchContext>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<BranchComparison>,
+    pub revisions: Vec<Revision>,
+    pub ledger: Vec<LedgerEntry>,
+    pub samples: Vec<SampleRecord>,
+    pub current_samples: Vec<CurrentSampleEvaluation>,
+    pub sample_displays: Vec<SampleDisplay>,
+    pub original_result: Option<LedgerResult>,
+    pub replayed: bool,
+    pub cleanup_warning: Option<String>,
+    pub recovery: Option<FiniteRecoveryStatus>,
+    pub projection_error: Option<FiniteApplicationError>,
+    pub preview: Option<PreviewReport>,
+    pub manual_markdown: Option<String>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchContext {
+    pub active_branch: BranchId,
+    pub branches: Vec<BranchRecord>,
+    pub current_path: Vec<HistoryHead>,
+}
+fn branch_context(project: &FiniteProject) -> Option<BranchContext> {
+    project.is_branched().then(|| BranchContext {
+        active_branch: project.active_branch(),
+        branches: project.branches(),
+        current_path: project
+            .branch_path(&project.active_branch())
+            .expect("validated branch ancestry"),
+    })
+}
+impl FiniteProjectResponse {
+    fn empty_recovery(status: FiniteRecoveryStatus) -> Self {
+        Self {
+            schema_version: RESPONSE_SCHEMA,
+            project_id: None,
+            language_id: None,
+            history_head: None,
+            state_semantic_hash: None,
+            authority_hash: None,
+            root_spec: None,
+            branch_context: None,
+            comparison: None,
+            revisions: vec![],
+            ledger: vec![],
+            samples: vec![],
+            current_samples: vec![],
+            sample_displays: vec![],
+            original_result: None,
+            replayed: false,
+            cleanup_warning: None,
+            recovery: Some(status),
+            projection_error: None,
+            preview: None,
+            manual_markdown: None,
+        }
+    }
+}
+
+/// This is the JSON boundary used by local CLI and desktop IPC. All parsing and
+/// action/query compatibility checks happen before a storage method is called.
+pub fn finite_project(
+    request_json: &str,
+) -> Result<CommandResponse<FiniteProjectResponse>, FiniteApplicationError> {
+    if request_json.len() > MAX_REQUEST_BYTES {
+        return Err(FiniteApplicationError::new(
+            "input_too_long",
+            "finite project request exceeds 128 KiB",
+        ));
+    }
+    let request: Request = serde_json::from_str(request_json)
+        .map_err(|e| FiniteApplicationError::new("invalid_request", e.to_string()))?;
+    let comparing = matches!(request.action, Action::CompareBranches { .. });
+    if !matches!(
+        (request.schema_version.as_str(), comparing),
+        (REQUEST_SCHEMA, false) | (REQUEST_SCHEMA_V2, true)
+    ) {
+        return Err(FiniteApplicationError::new(
+            "unsupported_schema",
+            "unsupported finite project request schema",
+        ));
+    }
+    if request.query.is_some() && !matches!(request.action, Action::Open { .. }) {
+        return Err(FiniteApplicationError::new(
+            "invalid_request",
+            "submit and recover require query:null; query with a separate open after the receipt",
+        ));
+    }
+    let data = match request.action {
+        Action::CompareBranches {
+            project_root,
+            expected_authority,
+            other_branch,
+            meaning,
+        } => {
+            let loaded = FiniteProjectStore::new(project_root)?.load()?;
+            if loaded.authority != expected_authority {
+                return Err(FiniteApplicationError::new(
+                    "stale_project",
+                    "本地档案已更新，请重新打开后对照。",
+                ));
+            }
+            let comparison = comparison::build(&loaded, &other_branch, meaning)?;
+            let mut data = response(&loaded, None, None, false, None, None)?;
+            data.schema_version = RESPONSE_SCHEMA_V3;
+            data.comparison = Some(comparison);
+            data
+        }
+        Action::Open { project_root } => {
+            let store = FiniteProjectStore::new(project_root)?;
+            response(&store.load()?, request.query, None, false, None, None)?
+        }
+        Action::Submit {
+            project_root,
+            request,
+        } => {
+            // Validate the typed request before even creating a target directory.
+            request
+                .validate()
+                .map_err(|e| FiniteApplicationError::new("invalid_request", e.to_string()))?;
+            let saved = FiniteProjectStore::new(project_root)?.submit(*request)?;
+            // The candidate has been reloaded and accepted by storage. Any later
+            // coordination cleanup warning accompanies its known-success receipt.
+            match response(
+                &saved.loaded,
+                None,
+                Some(saved.original_result.clone()),
+                saved.replayed,
+                saved.cleanup_warning.clone(),
+                None,
+            ) {
+                Ok(data) => data,
+                Err(error) => receipt_without_projection(
+                    &saved.loaded,
+                    Some(saved.original_result),
+                    saved.replayed,
+                    saved.cleanup_warning,
+                    None,
+                    error,
+                ),
+            }
+        }
+        Action::Recover { project_root } => {
+            let store = FiniteProjectStore::new(project_root)?;
+            let outcome = store.recover()?;
+            let no_project = match fs::symlink_metadata(store.root().join("project.json")) {
+                Ok(_) => false,
+                Err(e)
+                    if e.kind() == ErrorKind::NotFound && outcome != RecoveryOutcome::Committed =>
+                {
+                    true
+                }
+                Err(e) => return Err(FiniteApplicationError::new("io_error", e.to_string())),
+            };
+            if no_project {
+                FiniteProjectResponse::empty_recovery(outcome.into())
+            } else {
+                let loaded = store.load()?;
+                let status = Some(outcome.into());
+                match response(&loaded, None, None, false, None, status) {
+                    Ok(data) => data,
+                    Err(error) => {
+                        receipt_without_projection(&loaded, None, false, None, status, error)
+                    }
+                }
+            }
+        }
+    };
+    Ok(CommandResponse::new("finite_project", data))
+}
+
+fn response(
+    loaded: &LoadedFiniteProject,
+    query: Option<Query>,
+    original_result: Option<LedgerResult>,
+    replayed: bool,
+    cleanup_warning: Option<String>,
+    recovery: Option<FiniteRecoveryStatus>,
+) -> Result<FiniteProjectResponse, FiniteApplicationError> {
+    let project = &loaded.project;
+    let mut preview = query
+        .map(|query| {
+            let first = project.revisions().first().expect("validated root");
+            let ancestor = project
+                .language_at(&first.head)
+                .expect("validated root state");
+            report_from_language(
+                project.language(),
+                ancestor,
+                project.root_spec().seed(),
+                query.meaning,
+                query.analyze_text,
+                true,
+            )
+            .map_err(|e| FiniteApplicationError::new(e.code, e.message))
+        })
+        .transpose()?;
+    let current_samples = project
+        .current_samples()
+        .map_err(|e| FiniteApplicationError::new("invalid_project", e.to_string()))?;
+    let sample_displays = sample_displays(project, &current_samples)?;
+    let base_manual = match &preview {
+        Some(report) => report.manual_markdown.clone(),
+        None => project
+            .language()
+            .manual(&[])
+            .map_err(|e| FiniteApplicationError::new("invalid_project", e.to_string()))?,
+    };
+    let manual_markdown = formal_manual(
+        project,
+        &loaded.authority,
+        &current_samples,
+        &sample_displays,
+        &base_manual,
+    )?;
+    if let Some(report) = &mut preview {
+        report.manual_markdown = manual_markdown.clone();
+    }
+    Ok(FiniteProjectResponse {
+        schema_version: if project.is_branched() {
+            RESPONSE_SCHEMA_V2
+        } else {
+            RESPONSE_SCHEMA
+        },
+        project_id: Some(project.project_id().clone()),
+        language_id: Some(project.language_id().clone()),
+        history_head: Some(project.head().clone()),
+        state_semantic_hash: Some(project.state_hash().clone()),
+        authority_hash: Some(loaded.authority.clone()),
+        root_spec: Some(project.root_spec().clone()),
+        branch_context: branch_context(project),
+        comparison: None,
+        revisions: project.revisions().to_vec(),
+        ledger: project.ledger().to_vec(),
+        samples: project.samples().to_vec(),
+        current_samples,
+        sample_displays,
+        original_result,
+        replayed,
+        cleanup_warning,
+        recovery,
+        projection_error: None,
+        preview,
+        manual_markdown: Some(manual_markdown),
+    })
+}
+
+fn sentence_display(
+    input: &SampleInput,
+    language: &PreviewLanguage,
+    evaluation: &SampleEvaluation,
+) -> Result<Option<SentenceReport>, FiniteApplicationError> {
+    match evaluation {
+        SampleEvaluation::Gap { .. } => Ok(None),
+        SampleEvaluation::Accepted { evidence_json } => {
+            let utterance = match input {
+                SampleInput::MeaningRequest { meaning } => language.realize(meaning),
+                SampleInput::SurfaceText { text } => language.analyze(text),
+            }
+            .map_err(|e| FiniteApplicationError::new("invalid_project", e.to_string()))?;
+            if serde_json::to_string(&utterance).expect("Utterance projection") != *evidence_json {
+                return Err(FiniteApplicationError::new(
+                    "invalid_project",
+                    "sample display differs from the validated evaluator result",
+                ));
+            }
+            Ok(Some(utterance.into()))
+        }
+    }
+}
+fn sample_displays(
+    project: &FiniteProject,
+    current: &[CurrentSampleEvaluation],
+) -> Result<Vec<SampleDisplay>, FiniteApplicationError> {
+    if project.samples().len() != current.len() {
+        return Err(FiniteApplicationError::new(
+            "invalid_project",
+            "sample display/evaluation count mismatch",
+        ));
+    }
+    project
+        .samples()
+        .iter()
+        .zip(current)
+        .map(|(sample, derived)| {
+            let source = project.language_at(&sample.source_head).ok_or_else(|| {
+                FiniteApplicationError::new("invalid_project", "sample source revision unavailable")
+            })?;
+            Ok(SampleDisplay {
+                sample_id: sample.id.clone(),
+                source: sentence_display(&sample.input, source, &sample.original_evaluation)?,
+                current: sentence_display(&sample.input, project.language(), &derived.evaluation)?,
+            })
+        })
+        .collect()
+}
+
+// A rendering defect after a confirmed publication must never erase its receipt.
+fn receipt_without_projection(
+    loaded: &LoadedFiniteProject,
+    original_result: Option<LedgerResult>,
+    replayed: bool,
+    cleanup_warning: Option<String>,
+    recovery: Option<FiniteRecoveryStatus>,
+    error: FiniteApplicationError,
+) -> FiniteProjectResponse {
+    let project = &loaded.project;
+    FiniteProjectResponse {
+        schema_version: if project.is_branched() {
+            RESPONSE_SCHEMA_V2
+        } else {
+            RESPONSE_SCHEMA
+        },
+        project_id: Some(project.project_id().clone()),
+        language_id: Some(project.language_id().clone()),
+        history_head: Some(project.head().clone()),
+        state_semantic_hash: Some(project.state_hash().clone()),
+        authority_hash: Some(loaded.authority.clone()),
+        root_spec: Some(project.root_spec().clone()),
+        branch_context: branch_context(project),
+        comparison: None,
+        revisions: project.revisions().to_vec(),
+        ledger: project.ledger().to_vec(),
+        samples: project.samples().to_vec(),
+        current_samples: vec![],
+        sample_displays: vec![],
+        original_result,
+        replayed,
+        cleanup_warning,
+        recovery,
+        projection_error: Some(error),
+        preview: None,
+        manual_markdown: None,
+    }
+}
+
+// Every user-authored field is fenced with a delimiter longer than every run of
+// backticks in its content. Annotation and source text cannot become headings,
+// HTML, links or a fabricated authoritative statement in the exported manual.
+fn code_block(text: &str, language: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(3.max(longest + 1));
+    format!("{fence}{language}\n{text}\n{fence}\n\n")
+}
+fn readable_sentence(sentence: &SentenceReport) -> String {
+    code_block(
+        &format!(
+            "表面句：{}\n读音：/{}/\n词素分段：{}\n释义：{}",
+            sentence.surface, sentence.phonemic, sentence.segmentation, sentence.gloss
+        ),
+        "text",
+    )
+}
+fn evaluation_text(evaluation: &SampleEvaluation) -> String {
+    match evaluation {
+        SampleEvaluation::Accepted { evidence_json } => {
+            // This is display formatting of a projection already regenerated by
+            // core; parsing it never creates a language or changes its verdict.
+            let value: serde_json::Value =
+                serde_json::from_str(evidence_json).expect("validated evaluator JSON");
+            format!(
+                "Accepted\n{}",
+                serde_json::to_string_pretty(&value).expect("JSON display")
+            )
+        }
+        SampleEvaluation::Gap { code } => format!("Gap: {code:?}"),
+    }
+}
+fn formal_manual(
+    project: &FiniteProject,
+    authority: &FiniteAuthorityHash,
+    current: &[CurrentSampleEvaluation],
+    displays: &[SampleDisplay],
+    base: &str,
+) -> Result<String, FiniteApplicationError> {
+    let body = base.strip_prefix(PREVIEW_MANUAL_PREFIX).ok_or_else(|| {
+        FiniteApplicationError::new(
+            "unsupported_manual_schema",
+            "the frozen kernel manual prefix changed",
+        )
+    })?;
+    let mut out = format!("# 有限语言项目说明\n\n本说明来自已加载并完整重放验证的有限项目。\n\n项目：`{}`\n\n语言：`{}`\n\n语言历史 head：`{}`\n\n语言语义状态：`{}`\n\n项目 authority：`{authority}`\n\n{body}",project.project_id(),project.language_id().as_str(),project.head(),project.state_hash());
+    if project.is_branched() {
+        out.push_str("## 已保存的命名分支\n\n同一词项谱系的创作变体；创建顺序不代表真实年代。\n\n");
+        for branch in project.branches() {
+            let ancestor = project
+                .common_ancestor(&project.active_branch(), branch.id())
+                .map_err(|e| FiniteApplicationError::new("invalid_project", e.to_string()))?;
+            out.push_str(&code_block(&format!("分支：{}\n显示名：{}\n当前选中：{}\n来源分支：{}\n分叉 head：{}\n当前 head：{}\n与选中支的最近共同祖先：{}",
+                branch.id().as_str(), branch.label(), branch.id() == &project.active_branch(),
+                branch.source_branch().map(BranchId::as_str).unwrap_or("祖语根"),
+                branch.fork_head(), branch.head(), ancestor), "text"));
+        }
+    }
+    out.push_str("\n## Workspace 样例（非语言权威）\n\n原文、Meaning 请求、annotation、来源修订旧分析与当前派生重验证各自保留；annotation 不能消除歧义或扩大此 profile 的意义范围。样例不自动成为 AuthorCanon。\n\n");
+    if project.samples().is_empty() {
+        out.push_str("当前没有 workspace 样例。\n");
+    }
+    for (index, ((sample, derived), display)) in project
+        .samples()
+        .iter()
+        .zip(current)
+        .zip(displays)
+        .enumerate()
+    {
+        out.push_str(&format!("### 样例 {}\n\n**样例 ID**\n\n", index + 1));
+        out.push_str(&code_block(&sample.id, "text"));
+        out.push_str(&format!(
+            "来源语言：`{}`；来源 head：`{}`；profile：`{}`；依赖：`{}`。\n\n",
+            sample.source_language.as_str(),
+            sample.source_head,
+            sample.source_profile,
+            sample.source_dependencies
+        ));
+        match &sample.input {
+            SampleInput::SurfaceText { text } => {
+                out.push_str("**来源原文（原 UTF-8；未替换为当前表达）**\n\n");
+                out.push_str(&code_block(text, "text"));
+            }
+            SampleInput::MeaningRequest { meaning } => {
+                out.push_str("**来源 Meaning 请求（typed；已经验证支持）**\n\n");
+                out.push_str(&code_block(
+                    &serde_json::to_string_pretty(meaning).expect("Meaning projection"),
+                    "json",
+                ));
+            }
+        }
+        out.push_str("**Annotation（非权威作者文字）**\n\n");
+        out.push_str(&code_block(&sample.annotation, "text"));
+        let (source_label, current_label) = match sample.input {
+            SampleInput::MeaningRequest { .. } => (
+                "来源修订生成结果（不证明表面唯一可分析）",
+                "当前派生生成结果（不证明表面唯一可分析）",
+            ),
+            SampleInput::SurfaceText { .. } => {
+                ("来源修订原文独立分析（不可改写）", "当前派生原文独立分析")
+            }
+        };
+        out.push_str(&format!("**{source_label}**\n\n"));
+        if let Some(sentence) = &display.source {
+            out.push_str(&readable_sentence(sentence));
+        }
+        out.push_str(&code_block(
+            &evaluation_text(&sample.original_evaluation),
+            "text",
+        ));
+        out.push_str(&format!(
+            "**{current_label}**（head：`{}`）\n\n",
+            derived.current_head
+        ));
+        if let Some(sentence) = &display.current {
+            out.push_str(&readable_sentence(sentence));
+        }
+        out.push_str(&code_block(&evaluation_text(&derived.evaluation), "text"));
+    }
+    Ok(out)
+}

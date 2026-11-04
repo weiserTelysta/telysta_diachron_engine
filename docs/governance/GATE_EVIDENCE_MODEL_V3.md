@@ -3,12 +3,22 @@ document_type: governance-policy
 decision_status: proposed
 implementation_status: in-progress
 normative_scope: migration
-last_verified: 2026-07-19
+last_verified: 2026-10-14
 owner: unassigned
 reviewers: []
 ---
 
 # GateEvidence v3：闭合 Policy、Delivery Readiness 与远端 Provenance
+
+2026-10-16 执行范围变更：用户要求仅本地运行与验证，GitHub 只保存代码。
+下文远端条款保留为旧 Proposed 合同背景，不授权再次启用远端任务。须独立
+评审本地 clean subject、可重验运行记录与评审同意的替代合同；现有 schema/
+policy 先保持原版本，生成器仍拒绝签发 passed，不能直接删掉 predicate 放行。
+
+本地软件诊断使用独立版本的 sidecar，入口与限制统一见
+[开发环境：本地原始日志记录](../DEVELOPMENT_SETUP.md#本地原始日志记录)。它只记录
+现有命令的输出与输入绑定，不改变本文的 Gate schema、policy 或决定接受状态，
+不能填写成 remoteProvenance、受信执行证明或 terminal acceptance evidence。
 
 > **实施边界：** 本文件、[G0A policy v2](../G0A_POLICY_V2.json)、
 > [policy schema](../G0A_POLICY_V2.schema.json) 与
@@ -16,6 +26,10 @@ reviewers: []
 > 目前仍是 Proposed 合同切片。生成器、验证器与测试已有本地迁移实现候选，但当前
 > GateEvidence 与派生 STATUS 尚未形成有效 v3 attestation，也未完成独立评审。不得据此
 > 声称 policy v2 已接受、GateEvidence v3 已验证、G0A 已通过或 R1 可以启动。
+
+2026-10-16 后续用户决定：人工/专家等待由独立 AI 替代，旧 v3 的人类/远端
+前置不再是本地研发统一开工门。当前授权统一见 [Agent 模型 §3.1](../AGENT_OPERATING_MODEL.md#31-用户授权的-ai-本地开发审阅2026-10-16)；
+旧 v3 结果保留，不改称 passed。实现仍实际测试并按已接受技术 ADR 分片。
 
 ## 1. 目标
 
@@ -111,10 +125,15 @@ passed 只允许证明 clean committed subject。验证应在不可变 clean che
 验证、最终 fingerprint、evidence 准备与发布期间持有单 verifier lease。仅在发布前再比较
 一次 dirty worktree 不能替代不可变 subject 和 lease。
 
+lease 属于当前检出：使用 `git rev-parse --git-path` 解析实际 metadata 路径，
+兼容 `.git` 为文件的 linked worktree；同一检出的并发发布仍拒绝，独立检出不共享
+可变输出或锁。该兼容修复不放宽 clean subject、信任验证或正式 attestation 条件。
+
 passed 至少需要 Windows 与 Linux 两个成功 verification run。每个 run 必须绑定同一
 subject commit/tree、真实环境、协议列表、lock hashes，以及 provider、repository、
-workflow、run ID、job ID、URL 和 artifact digest。当前仓库只有本地 Windows 候选记录；
-Linux/fresh-checkout 远端运行和受信 provenance 尚未产生，因此 G0A 必须保持 blocked。
+workflow、run ID、job ID、URL 和 artifact digest。本地 Linux 完整门结果见
+[执行记录](../WORK_LOG.md)；Windows/Linux fresh-checkout 远端运行和受信
+provenance 尚未产生，因此 G0A 必须保持 blocked。
 
 ## 7. Fail-closed 启动与发布
 
@@ -129,6 +148,12 @@ Linux/fresh-checkout 远端运行和受信 provenance 尚未产生，因此 G0A 
 
 v3 schema 的 conditional 只提供结构防线。生成器仍必须验证 evidence 引用、hash、终端
 predicate、时间、账户独立性、subject/attestation diff、lease 和远端 provenance。
+
+2026-10-14 实现边界修正：当前只能检查声明的结构、hash 与本地条件，尚无
+认证账户同意、provider 结果及独立 terminal payload 的受信验证器。
+`validate_passed_decision` 因而明确拒绝所有 passed 签发，直到该验证能力经独立
+评审后实现；不提供 CLI/JSON 放行开关。单元测试中的 synthetic account/provider
+仅隔离验证结构谓词，不产生真实可信批准。blocked 候选与本地软件检查继续可运行。
 
 ## 8. ReleaseClaim 边界
 

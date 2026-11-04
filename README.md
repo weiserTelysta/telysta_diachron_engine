@@ -4,7 +4,13 @@
 
 Telysta Diachron Engine is an early-stage, local-first and auditable simulator for
 **constructed languages and diachronic language evolution**. The repository is currently
-building its product foundation; it does not yet generate a complete usable language.
+developing a bounded creative language profile: generate and analyze sentences, trace
+author-selected sound changes, save/reopen local projects, export a language manual,
+and synthesize basic offline speech/WAV. General language design, a second structural
+profile, branching and canon-aware editing remain in development.
+
+Start with the [desktop workbench](./apps/desktop/README.md) or the
+[current product queue](./docs/PRODUCT_DEVELOPMENT_PLAN.md).
 
 It is designed for serious worldbuilding workflows where language is not a static wordlist but a historical system evolving through eras, branches, and structural drift.
 
@@ -42,8 +48,8 @@ product capabilities:
 - `data/` — linguistic datasets, pathways, and presets
 - `docs/` — development architecture and design documentation
 - `tests/` — unit and integration tests
-- `main.py` — CLI entry point
-- `streamlit_app.py` — web UI entry point
+- `main.py` — legacy research CLI
+- `streamlit_app.py` — legacy research UI
 
 ## Quickstart
 
@@ -69,7 +75,10 @@ Install the pinned Rust toolchain:
 rustup toolchain install 1.88.0 --component rustfmt --component clippy
 ```
 
-### Run CLI
+### Run the legacy research CLI
+
+Python output is research material, not an official Rust project. Known replay information
+loss is tracked in the [legacy coverage ledger](./docs/LEGACY_EVENT_COVERAGE.md).
 
 ```bash
 python main.py
@@ -84,6 +93,7 @@ cargo +1.88.0 test --workspace --locked
 cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.88.0 build -p telysta-desktop --locked
 node --check apps/desktop/web/app.js
+node --test apps/desktop/tests/app.test.cjs
 ```
 
 The Python command covers the legacy/research baseline and documentation governance. It is
@@ -91,10 +101,11 @@ not a replacement for the Rust and desktop gates.
 
 Linux desktop builds also require the Tauri system packages documented in
 [the development setup guide](./docs/DEVELOPMENT_SETUP.md). The exact 1.88.0
-Windows checks pass locally; Linux and fresh-checkout CI evidence is still
-pending, so this does not mean G0A has passed.
+Windows checks have a prior local record; the current Linux workspace checks are recorded
+in the [work log](./docs/WORK_LOG.md). Verification runs locally; GitHub stores code only.
+Clean-checkout, accepted decisions and independent evidence remain incomplete, so G0A stays blocked.
 
-### Run Streamlit UI
+### Run the legacy research UI
 
 ```bash
 python -m streamlit run streamlit_app.py
@@ -119,12 +130,10 @@ Planning and architecture documents:
 - [Product Development Execution Plan](./docs/PRODUCT_DEVELOPMENT_PLAN.md)
 - [Professional Language Simulator Implementation Plan](./docs/LANGUAGE_SIMULATOR_PLAN.md)
 - [Development Setup and Quality Checks](./docs/DEVELOPMENT_SETUP.md)
-- [Current Roadmap](./docs/ROADMAP.md)
 - [Rust-native Core + Python Research Bridge ADR](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md)
 - [Community-driven Simulation Architecture](./docs/adr/ADR-005-community-driven-language-simulation.md)
 - [Cleanup Plan](./docs/CLEANUP_PLAN.md)
 - [Rule and Language Quality Plan](./docs/RULE_QUALITY_PLAN.md)
-- [Development Document](./docs/development.md)
 
 ## License
 

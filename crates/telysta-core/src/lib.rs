@@ -6,10 +6,15 @@
 
 pub mod blueprint;
 pub mod data;
+pub mod execution_identity;
+pub mod finite;
 pub mod hash;
 pub mod identity;
+pub mod operation;
+pub mod preview;
 pub mod project;
 pub mod rng;
+pub mod speech;
 pub mod state;
 pub mod time;
 

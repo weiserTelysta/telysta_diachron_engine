@@ -7,13 +7,17 @@ import json
 import shutil
 import subprocess
 import sys
-import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 compatibility.
+    import tomli as tomllib
 
 import scripts.generate_gate_evidence as gate_evidence
 from scripts.generate_gate_evidence import (
@@ -67,13 +71,169 @@ def _repository(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def test_execution_lock_hashes_use_workspace_bytes_not_head(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    for relative in gate_evidence.LOCK_FILES:
+        (root / relative).write_bytes(b"committed lock\n")
+    _git(root, "add", "Cargo.lock", "poetry.lock")
+    _git(root, "commit", "-m", "add input locks")
+    (root / "poetry.lock").write_bytes(b"actual uncommitted input\n")
+
+    assert gate_evidence._lock_file_hashes(root) == {
+        "Cargo.lock": hashlib.sha256(b"committed lock\n").hexdigest(),
+        "poetry.lock": hashlib.sha256(b"actual uncommitted input\n").hexdigest(),
+    }
+
+
+def test_execution_lock_missing_from_workspace_does_not_fall_back_to_head(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    for relative in gate_evidence.LOCK_FILES:
+        (root / relative).write_bytes(b"committed lock\n")
+    _git(root, "add", "Cargo.lock", "poetry.lock")
+    _git(root, "commit", "-m", "add input locks")
+    (root / "poetry.lock").unlink()
+
+    with pytest.raises(FileNotFoundError, match="poetry.lock"):
+        gate_evidence._lock_file_hashes(root)
+
+
+@pytest.mark.parametrize("failure", [None, "final-docs", "publication", "source-change"])
+def test_local_capture_includes_final_docs_and_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str | None,
+) -> None:
+    root = _repository(tmp_path)
+    (root / ".gitignore").write_text("target/\n", encoding="utf-8")
+    for relative in gate_evidence.LOCK_FILES:
+        (root / relative).write_bytes(b"test lock\n")
+    (root / "scripts").mkdir()
+    (root / "scripts/docs_check.py").write_text(
+        "raise SystemExit(7)\n" if failure == "final-docs" else "print('final-docs-output')\n",
+        encoding="utf-8",
+    )
+    _git(root, "add", ".gitignore", "Cargo.lock", "poetry.lock", "scripts")
+    _git(root, "commit", "-m", "add local verifier inputs")
+    evidence_path, status_path = _write_gate_outputs(root, _evidence())
+    commands = ((gate_evidence.PYTHON_GATE_PROTOCOL,
+                 lambda _: [sys.executable, "-I", "-c", "print('primary-output')"], "test command"),)
+    monkeypatch.setattr(gate_evidence, "VERIFICATION_COMMANDS", commands)
+
+    def passing_commands(root_arg, candidate, recorder):
+        environment = {key: "test" for key in gate_evidence.VERIFICATION_ENVIRONMENT_FIELDS}
+        environment.update(
+            lockFileSha256=gate_evidence._lock_file_hashes(root_arg),
+            pythonLockStatus="match", pythonLockMismatches=[], rustVersionMeetsWorkspace=True,
+            pythonInstalledDistributionsSha256="e" * 64, pythonExecutable=sys.executable,
+            requiredRustVersion=gate_evidence.REQUIRED_RUST_VERSION,
+            rustcVersion="rustc 1.88.0 (test)", cargoVersion="cargo 1.88.0 (test)",
+        )
+        recorder.environment(environment)
+        assert gate_evidence._run_command(root_arg, commands[0][0], commands[0][1](root_arg), recorder).returncode == 0
+        _append_test_run(candidate, result="pass")
+        if failure == "source-change":
+            (root_arg / "README.md").write_text("changed while running\n", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(gate_evidence, "verify_commands", passing_commands)
+    if failure == "publication":
+        real_write = gate_evidence.write_generated_outputs
+        calls = 0
+        def write(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise OSError("test final publication failure")
+            return real_write(*args, **kwargs)
+        monkeypatch.setattr(gate_evidence, "write_generated_outputs", write)
+    result = gate_evidence.generate(
+        root, evidence_path.relative_to(root), status_path.relative_to(root),
+        verify=True, record_local=True,
+    )
+    bundle_path, = (root / "target/local-verification").glob("run-*")
+    bundle = json.loads((bundle_path / "manifest.json").read_text(encoding="utf-8"))
+    assert result == (0 if failure is None else (7 if failure == "final-docs" else 1))
+    assert bundle["result"] == ("passed" if failure is None else "failed")
+    assert len(bundle["commands"]) == 2
+    assert (bundle_path / "00.log").read_bytes().strip() == b"primary-output"
+    assert bundle["commands"][-1]["protocol"] == gate_evidence.FINAL_DOCS_CHECK_PROTOCOL
+    persisted = json.loads(evidence_path.read_text(encoding="utf-8"))
+    assert persisted["decision"] == "blocked"
+    if failure is None:
+        assert (bundle_path / "01.log").read_bytes().strip() == b"final-docs-output"
+        assert gate_evidence.check_bundle(
+            bundle_path, gate_evidence._local_command_plan(root), gate_evidence._local_source_snapshot(root),
+            root, gate_evidence.VERIFICATION_ENVIRONMENT_FIELDS,
+        )["result"] == "passed"
+        for field, invalid in (
+            ("pythonInstalledDistributionsSha256", "not-a-sha256"),
+            ("pythonInstalledDistributionsSha256", "e" * 64 + "\n"),
+            ("rustcVersion", "rustc 1.99.0"), ("cargoVersion", "cargo 1.99.0"),
+            ("requiredRustVersion", "1.99.0"), ("pythonExecutable", "/wrong/python"),
+        ):
+            altered = json.loads(json.dumps(bundle))
+            altered["environment"][field] = invalid
+            (bundle_path / "manifest.json").write_text(json.dumps(altered), encoding="utf-8")
+            with pytest.raises(ValueError):
+                gate_evidence._check_local_bundle(root, bundle_path)
+
+
+def test_local_capture_rejects_dirty_source_without_creating_bundle(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    for relative in gate_evidence.LOCK_FILES:
+        (root / relative).write_bytes(b"uncommitted lock\n")
+    assert gate_evidence.generate(root, verify=True, record_local=True) == 1
+    assert not (root / "target/local-verification").exists()
+
+
+@pytest.mark.parametrize("failure", ["ctor", "plan", "dirty"])
+def test_local_capture_creation_failure_cannot_preserve_old_pass(tmp_path, monkeypatch, failure) -> None:
+    root = _repository(tmp_path)
+    for relative in gate_evidence.LOCK_FILES:
+        (root / relative).write_bytes(b"test lock\n")
+    _git(root, "add", "Cargo.lock", "poetry.lock")
+    _git(root, "commit", "-m", "add locks")
+    evidence_path, status_path = _write_gate_outputs(root, _passing_evidence())
+    if failure == "dirty":
+        (root / "README.md").write_text("uncommitted change\n", encoding="utf-8")
+    observed = []
+    def fail_creation(*args):
+        observed.append(json.loads(evidence_path.read_text(encoding="utf-8"))["decision"])
+        raise OSError("test capture creation failure")
+    monkeypatch.setattr(gate_evidence, "LocalRunRecorder", fail_creation)
+    monkeypatch.setattr(gate_evidence, "_local_command_plan", fail_creation if failure == "plan" else lambda _: [])
+    def unexpected_commands(*args):
+        pytest.fail("verification commands must not run after capture setup fails")
+    monkeypatch.setattr(gate_evidence, "verify_commands", unexpected_commands)
+    assert gate_evidence.generate(
+        root, evidence_path.relative_to(root), status_path.relative_to(root),
+        verify=True, record_local=True,
+    ) == 1
+    assert observed == ([] if failure == "dirty" else ["blocked"])
+    persisted = json.loads(evidence_path.read_text(encoding="utf-8"))
+    assert persisted["decision"] == "blocked"
+    assert "G0A has passed" in persisted["claims"]["forbidden"]
+
+
 @pytest.fixture
 def ignore_gate_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unit fixtures below test structural predicates with synthetic accounts
+    # and provider records. They cannot establish external attestation trust.
     monkeypatch.setattr(gate_evidence, "_gate_policy_issues", lambda evidence, root: [])
+    monkeypatch.setattr(gate_evidence, "_trusted_attestation_issues", lambda evidence, root: [])
 
 
 def _fixture_sha256(seed: str) -> str:
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()
+
+
+def test_structured_claims_cannot_replace_external_attestation_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Isolate the external trust boundary; this fixture has every required
+    # structural field but supplies no authenticated accounts/provider results
+    # or independently validated terminal payloads.
+    monkeypatch.setattr(gate_evidence, "_gate_policy_issues", lambda evidence, root: [])
+    with pytest.raises(ValueError, match="external attestation verification is unavailable"):
+        validate_passed_decision(_passing_evidence(), verify_current_workspace=False)
 
 
 def _account(account_id: str, *, role: str) -> dict[str, str]:
@@ -801,6 +961,44 @@ def test_verification_rejects_non_repository_python(
     assert run["protocols"] == [gate_evidence.PYTHON_GATE_PROTOCOL]
 
 
+def test_repository_python_preserves_virtual_environment_launcher(tmp_path: Path) -> None:
+    subprocess.run(
+        [sys.executable, "-I", "-m", "venv", "--without-pip", str(tmp_path / ".venv")],
+        check=True, capture_output=True,
+    )
+    executable = gate_evidence.repository_python(tmp_path)
+    completed = subprocess.run(
+        [str(executable), "-I", "-c", "import sys; print(sys.prefix)"],
+        check=True, capture_output=True, text=True,
+    )
+    assert Path(completed.stdout.strip()).resolve() == (tmp_path / ".venv").resolve()
+
+
+def test_base_python_cannot_impersonate_symlinked_repository_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    subprocess.run(
+        [sys.executable, "-I", "-m", "venv", "--without-pip", str(tmp_path / ".venv")],
+        check=True, capture_output=True,
+    )
+    executable = gate_evidence.repository_python(tmp_path)
+    monkeypatch.setattr(sys, "executable", str(executable))
+    monkeypatch.setattr(sys, "prefix", sys.base_prefix)
+    with pytest.raises(RuntimeError, match="repository interpreter"):
+        gate_evidence._validate_repository_python(tmp_path)
+
+
+def test_targeted_python_verification_uses_native_path_separators(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(gate_evidence, "repository_python", lambda root: tmp_path / "python")
+    factory = next(
+        factory for protocol, factory, _ in gate_evidence.VERIFICATION_COMMANDS
+        if protocol == gate_evidence.TARGETED_PYTHON_PROTOCOL
+    )
+    assert factory(tmp_path)[-2] == str(Path("tests") / "core" / "test_adr_011_contract.py")
+
+
 def test_verify_persists_blocked_checkpoint_before_preflight(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -943,6 +1141,10 @@ def test_blocked_status_never_presents_historical_pass_as_current() -> None:
     assert "last_verified: not-verified" in rendered
     assert "| G0A | `blocked` | clean (0 entries) | not-verified |" in rendered
     assert "2026-07-17T04:30:00Z" not in rendered
+    assert "## 旧政策下一决策（历史记录）" in rendered
+    assert "## 下一决策\n" not in rendered
+    assert "PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列" in rendered
+    assert evidence["nextDecision"] in rendered
 
 
 def test_output_tear_keeps_blocked_authority_and_rolls_back_pass(
@@ -1402,9 +1604,18 @@ def test_failure_run_ids_do_not_collide_within_one_second(
     assert len(run_ids) == len(set(run_ids)) == 2
 
 
-def test_gate_policy_rejects_proposed_architecture_decisions() -> None:
+def test_gate_policy_rejects_proposed_architecture_decisions(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    adr_directory = root / "docs/adr"
+    adr_directory.mkdir()
+    for name in (
+        "ADR-011-project-manifest-run-ledger-job-identity.md",
+        "ADR-012-project-package-commit-authority.md",
+        "ADR-013-rng-compatibility-and-distribution-versioning.md",
+    ):
+        (adr_directory / name).write_text("---\ndecision_status: proposed\n---\n", encoding="utf-8")
     evidence = json.loads((gate_evidence.ROOT / gate_evidence.DEFAULT_EVIDENCE_PATH).read_text(encoding="utf-8"))
-    issues = _gate_policy_issues(evidence, root=gate_evidence.ROOT)
+    issues = _gate_policy_issues(evidence, root=root)
     assert any("ADR-011" in issue and "got proposed" in issue for issue in issues)
     assert any("ADR-012" in issue and "got proposed" in issue for issue in issues)
     assert any("ADR-013" in issue and "got proposed" in issue for issue in issues)
@@ -1497,6 +1708,31 @@ def test_verifier_lease_rejects_concurrent_publication_without_mutation(
     assert result == 1
     assert evidence_path.read_bytes() == original_evidence
     assert status_path.read_bytes() == original_status
+
+
+def test_verifier_lease_resolves_linked_worktree_git_file_and_keeps_outputs_unchanged(
+    tmp_path: Path,
+) -> None:
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    root = _repository(repository)
+    linked = tmp_path / "linked"
+    _git(root, "worktree", "add", "--detach", str(linked), "HEAD")
+    assert (linked / ".git").is_file()
+    evidence_path, status_path = _write_gate_outputs(linked, _evidence())
+    before = evidence_path.read_bytes(), status_path.read_bytes()
+    git_path = subprocess.check_output(
+        ["git", "rev-parse", "--git-path", gate_evidence.VERIFIER_LEASE_PATH.name], cwd=linked, text=True,
+    ).strip()
+    lock = Path(git_path)
+    if not lock.is_absolute():
+        lock = linked / lock
+    with gate_evidence.verifier_lease(linked):
+        assert lock.is_file()
+        assert gate_evidence.generate(linked) == 1
+        assert before == (evidence_path.read_bytes(), status_path.read_bytes())
+    assert not lock.exists()
+    assert (linked / ".git").is_file()
 
 
 def test_malformed_evidence_is_preserved_and_stale_status_is_removed(
@@ -1680,6 +1916,10 @@ def test_gate_module_import_is_safe_before_toolchain_preflight(
     shutil.copyfile(
         gate_evidence.ROOT / "scripts" / "generate_gate_evidence.py",
         copied_generator,
+    )
+    shutil.copyfile(
+        gate_evidence.ROOT / "scripts" / "local_verification.py",
+        scripts / "local_verification.py",
     )
     if toolchain_text is not None:
         (tmp_path / "rust-toolchain.toml").write_text(

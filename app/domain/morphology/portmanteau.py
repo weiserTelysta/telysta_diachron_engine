@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 class PortmanteauMorpheme:
     """A fused morpheme that encodes multiple grammatical features in one surface form.
 
-    This implements the Feature Fusion concept from development.md §2.2:
+    This implements the Feature Fusion concept from historical docs/development.md at Git e32601f §2.2:
     two adjacent agglutinative suffixes A+B, when frequently co-occurring
     and phonologically eroded, merge into a single opaque ending that
     encodes the full feature bundle of both A and B simultaneously.
@@ -25,7 +25,7 @@ class PortmanteauMorpheme:
 class PortmanteauRegistry:
     """Stores and retrieves PortmanteauMorpheme entries.
 
-    Fusion trigger (development.md §2.2):
+    Fusion trigger (historical docs/development.md at Git e32601f §2.2):
     When two morpheme keys A and B co-occur in the same planning step
     repeatedly (cooccurrence_threshold times), and their combined surface
     form either matches an existing morpheme (homophones) or has been
@@ -88,7 +88,7 @@ class PortmanteauRegistry:
     ) -> PortmanteauMorpheme | None:
         """Attempt to fuse two morphemes if conditions are met.
 
-        Conditions (development.md §2.2):
+        Conditions (historical docs/development.md at Git e32601f §2.2):
         1. Co-occurrence count >= cooccurrence_threshold
         2. Combined IPA conflicts with an existing morpheme value (homophone trigger)
            OR the combined form can be phonologically simplified (when ipa_a ends with

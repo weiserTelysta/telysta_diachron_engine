@@ -1,20 +1,27 @@
 ---
 document_type: adr
-decision_status: proposed
-implementation_status: not-started
+decision_status: accepted
+implementation_status: partial
 normative_scope: target
-last_verified: 2026-07-18
-owner: unassigned
-reviewers: []
+last_verified: 2026-10-16
+owner: "ai:/root (execution coordinator)"
+reviewers:
+  - ai:/root/ai_architecture_acceptance
+  - ai:/root/ai_migration_acceptance
+  - ai:/root/ai_linguistic_provenance_acceptance
 ---
 
 # ADR-011：ProjectManifest、RunLedger 与 Job Identity
 
-- 状态：`Proposed (acceptance evidence ready; independent approval pending)`
+- 状态：`Accepted for AI-reviewed local development; production implementation remains staged`
 - 日期：2026-07-16
 - 决策范围：项目身份、语义操作、确定性运行、后台 Job/Attempt、staging/commit、恢复与现有单 RunContext 历史迁移
 - 前置决策：ADR-006
 - 设计上下文：ADR-007、ADR-009、ADR-010；这些 ADR 不构成本 ADR 的循环前置
+
+2026-10-16 经三个独立 AI 会话接受为本地开发技术合同；执行模式、用户授权及
+接受范围见 [Agent 操作模型 §3.1](../AGENT_OPERATING_MODEL.md#31-用户授权的-ai-本地开发审阅2026-10-16)。
+这不是目标 writer、迁移器、语言学真实性或跨平台发布已验证的声明。
 
 ## 1. 用户与工程问题
 
@@ -58,7 +65,19 @@ ProjectId
             └── AttemptId (one worker execution)
 ```
 
-五种 ID 使用不同 `EntityKind` 或等价的强类型封装，不能互换、复用或仅依靠字符串前缀区分。规划草案中的 Project/Run 已是当前 Rust `EntityKind`；Operation/Job/Attempt 仍是提议 kind，只复用 `telysta-entity-id.v1` 的 local-value 语法，在本 ADR Accepted 前不得加入生产枚举或 writer。
+五种 ID 使用不同 `EntityKind` 或等价的强类型封装，不能互换、复用或仅依靠字符串前缀区分。
+
+2026-10-16 R1-01A 身份切片采用等价封装：Rust `execution_identity` 模块定义
+`ProjectId`、`OperationId`、`RunId`、`JobId`、`AttemptId`，词汇版本为
+`telysta-execution-id.v1`。wire 值仍为 `telysta:<kind>:<local-value>` 字符串，
+local-value 直接复用现有 v1 的验证函数，不新增或放宽语法。所有构造与 serde
+入口均检查固定 kind；私有字段、不同类型和 compile-fail checks 防止身份互换。
+这不是项目或记录 schema，也不证明 ID 对应对象已登记、属于某个父对象或可提交。
+
+现有 `telysta-entity-id.v1` kind 目录保持冻结；其 parser 继续拒绝 operation、job、
+attempt。仅已有 Project/Run 支持从旧 `EntityId` 的显式、检查 kind 的转换，
+保留原 bytes，不自动迁移历史或推断来源。新记录必须独立声明身份词汇与自身
+schema；不可变输入声明见本 ADR §14，registry、ledger 或 writer 尚未实现。
 
 ### 4.1 ProjectManifest
 
@@ -100,13 +119,18 @@ Manifest 不保存 UI 选择、进度百分比、当前窗口、日志路径或 
 - provenance actor/source 与 AuthorIntervention 信息；
 - canonical request hash 和 idempotency key。
 
+本轮 Proposed 决定采用**固定输入 Operation**：OperationSpec 同时锁定
+`parameterSha256`。parameter sweep、替代 TheoryProfile、不同 seed 或改变基点的
+counterfactual 各自创建新的 Operation；研究分组可以关联它们，但不能以分组标签
+绕过 Operation 身份和幂等边界。不在本版引入可变的实验/变体目录。
+
 `OperationContext` 是 Rust application service 对 OperationSpec、项目基点和所有锁完成验证后构造的内存能力。反序列化一个字段相同的 JSON 不能直接获得已验证 OperationContext。
 
 OperationSpec 一经登记不得原地修改。改变参数、模型、数据、规则、seed、目标 history 或基点必须创建新的 OperationId。这样不会用一次“重试”重新解释旧历史。
 
 ### 4.3 Run 与 RunLedger
 
-`RunId` 标识 Operation 下的一组不可变确定性执行输入。普通操作通常有一个 Run；candidate、replicate、parameter sweep 或 counterfactual 可以在同一 Operation 下登记多个明确区分的 Run。只进行同步验证且不需要执行产物的作者操作可以没有后台 Run，但仍必须拥有 OperationId。
+`RunId` 标识 Operation 下的一组不可变确定性执行输入。普通操作通常有一个 Run；candidate/replicate 可以在同一 Operation 下登记多个 Run，但参数、模型、数据、规则、root seed 与预算必须继承 Operation。改变这些输入的 sweep/counterfactual 使用不同 Operation。只进行同步验证且不需要执行产物的作者操作可以没有后台 Run，但仍必须拥有 OperationId。
 
 每个 `RunSpec` 至少锁定：
 
@@ -117,6 +141,12 @@ OperationSpec 一经登记不得原地修改。改变参数、模型、数据、
 - 全部模型、数据、registry、rule、compiler/reducer 锁；
 - base history hash；
 - input semantic hash 与预期输出类型/schema。
+
+每个 Run 有已声明的 `role + runKey`，该二元组在 Operation 内唯一；`runKey`
+是 1–64 字节的合法 RNG 单段值。随机流根确定为
+`Operation.rngLock.pathRoot + "." + role + "." + runKey`，不能由 Attempt、
+调度顺序或新生成的随机 ID 派生。除该 pathRoot 外，Run rngLock 与父锁相同；
+`Run.parameterSha256 == Operation.parameterSha256`。NoRng 操作仍为 NoRng。
 
 `RunLedger` 是项目级、版本化、append-only 的语义审计账本。它保存：
 
@@ -246,7 +276,7 @@ Job 的 `Completed` 只表示确定性执行和 durable staging 已完成，不�
 
 ### Simulation 与实验
 
-Simulation Operation 可以登记多个锁定的 Run，例如 replicate、替代 TheoryProfile 或 counterfactual。只有用户明确选择且通过领域验证的结果才能产生 committed ChangeSet。未选择、失败或仅用于校准的 Run 仍可留在 RunLedger/研究工件中，但不会自动成为语言历史。
+Simulation Operation 可以登记输入相同、runKey 不同的 candidate/replicate。替代 TheoryProfile、参数 sweep 或不同 seed 的 counterfactual 分属新 Operation；比较界面可将其组成研究分组。只有用户明确选择且通过领域验证的结果才能产生 committed ChangeSet。未选择、失败或仅用于校准的 Run 仍可留在 RunLedger/研究工件中，但不会自动成为语言历史。
 
 ### Migration 与 Import
 
@@ -339,7 +369,8 @@ Project load 必须验证 manifest、history 和 RunLedger 的引用完整性。
 
 ## 13. 接受条件
 
-本 ADR 当前保持 `Proposed`。转为 `Accepted` 前必须具备：
+本 ADR 的技术接受条件如下；第 1 项人员安排已按用户授权改用独立 AI，
+其余材料经本轮独立审阅。以下验收设计不等于相应生产实现已完成：
 
 1. 具名 code owner、independent architecture reviewer、linguistics reviewer 和 migration reviewer 已登记；作者和 owner 不占任一 independent reviewer 槽位；
 2. ProjectManifest、OperationSpec、RunSpec、RunLedger、JobRecord、AttemptRecord 和 checkpoint 的最小 schema 草案，并由 Draft 2020-12 validator 对实际记录 fixture 执行根对象、未知字段、ID、RNG 与 migration 负例；
@@ -351,4 +382,164 @@ Project load 必须验证 manifest、history 和 RunLedger 的引用完整性。
 
 在状态改为 `Accepted` 前，不得改变现有持久化 ProjectHistory 的身份、正式回放语义或生产项目创建入口。
 
-评审材料已整理为 [Project、Operation、Run、Job 与 Attempt 合同草案](../PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md)，包括规划期 schema、实际记录 fixture、四条序列 fixture、负例、责任矩阵和迁移评审。Schema 记录由 Draft 2020-12 validator 验证，并以 Rust 测试交叉检查已接受 EntityId/RngPath 值语法；这些材料不等于 code owner、独立架构 reviewer 或 migration reviewer 的批准，因此不改变本 ADR 的 Proposed 状态。
+评审材料已整理为 [Project、Operation、Run、Job 与 Attempt 合同草案](../PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md)，包括规划期 schema、实际记录 fixture、四条序列 fixture、负例、责任矩阵和迁移评审。Schema 记录由 Draft 2020-12 validator 验证，并以 Rust 测试交叉检查已接受 EntityId/RngPath 值语法；技术材料与独立 AI 接受分别记录；当前已接受的是设计合同，生产格式与 writer 仍按实际实现切片验证。
+
+## 14. R1-01A 不可变输入合同
+
+本节状态：`Accepted for local development, 2026-10-16`。
+独立 AI `/root/operation_input_contract_review` 与
+`/root/operation_input_provenance_review` 已接受本补充合同，记录见既有
+[AI 开发接受记录](../evidence/AI_LOCAL_DEVELOPMENT_V1.json)；设计接受与实际实现验证分别记录。
+范围仅为 core 的请求形状、内容摘要及父子锁验证，不注册或执行操作，不签发
+OperationContext，不写 manifest/history/ledger/JobStore。假设均为硬工程约束，
+不增加语言学先验、传播模型或自然度结论。
+
+### 14.1 独立版本与字段
+
+规划记录中的 spec v1 从未是生产格式，继续保留原 bytes/sentinel。本片使用
+`telysta-operation-request.v1`、`telysta-operation-spec.v2` 和
+`telysta-run-spec.v2`，不隐式读取规划 spec v1、旧 RunContext 或 legacy history。
+全部 object 为封闭字段集，未知/重复字段、缺字段均拒绝；request/spec/run、
+identity、time、tree/distribution 的自身版本必须被本实现明确支持。command、
+output 与 ContentLock 引用的 payload schema 这里只检查版本化标识语法，不代表
+支持或可执行；实际 resolver/command 验证继续拒绝不可用依赖。不提供默认值
+猜测。字符串原样保留，不 trim、大小写折叠或 Unicode 规范化。
+
+OperationRequest 字段：
+
+| 字段 | 约束 |
+|---|---|
+| schemaVersion、identitySchema | 上述 request v1 与 `telysta-execution-id.v1` |
+| projectId、kind、targetHistory | typed ProjectId；§4.2 六种 kind；非空白分支名 |
+| baseHistory | 显式 `{kind: empty}` 或 `{kind: existing, historySha256}`；Genesis 必须 empty，Import 可 empty/已有基点，其他 kind 必须 existing |
+| commandSchema、commandPayloadSha256、parameterSha256 | 版本化命令 schema 与两项 lowercase SHA-256；只声明内容锁，不证明 payload 可用/合法 |
+| engineVersion、compilerVersion、reducerVersion | 非空白精确版本；不能用版本字符串替代 dependency 内容锁 |
+| dependencyBundle | `{schemaVersion, contentSha256}`；版本化 bundle schema 与 raw content hash，锁定全部实际 registry/data/rule/model/组件；此片不实现其 payload/resolver，不宣称锁完整/可执行 |
+| time | `{schemaVersion, originYear, generationYears, stepYears, atYear}`；使用现有 TimeModel v2 的完整参数和 i32 年份，经现有 TimeModel 验证，time reference 由该完整模型构造 |
+| rngLock | 显式 no_rng 或下节 rng_tree，无隐式随机源 |
+| actorProvenance | `{kind, actorId, source}`；user/migration/system 与非空白原始字符串，属于声明，不认证批准或机制 |
+| authorIntervention | 显式 `{kind: none}` 或 `{kind: recorded, report: {schemaVersion, contentSha256}}`；Authoring/Retcon 必须 recorded；报告存在性、影响与实际确认仍由未来 application 验证 |
+
+OperationSpec 字段为 schemaVersion、operationId、idempotencyKey、request、
+requestSha256、operationSpecSha256。idempotencyKey 非空白；request hash 不含
+OperationId 或 key，spec hash 则同时绑定它们。私有字段/只读 getter 保证单个
+spec 不可变；相同 ID/key 的全局冲突和登记不可变性由后续 ledger/application
+实现，不能从构造成功推断已登记或可提交。
+
+### 14.2 RNG 锁与 Run 继承
+
+rng_tree 的封闭字段为 kind、schemaVersion、rootSeed、pathRoot、
+distributionVersion、streamBudgets。严格执行 ADR-013：tree 仅接受当前 v1，
+distributionVersion 仅接受已命名的 next-u64 v1 / uniform-u64 v1；rootSeed 是
+规范 ASCII u64 十进制字符串，拒绝 JSON number、指数、符号、前导零或溢出。
+pathRoot/relativePath 复用现有 RngPath，streamBudgets 非空、relativePath 唯一，
+每项 `{relativePath, maxRawDraws}` 预算范围 `0..=2^53-1`，包含零预算。
+预算只锁定声明；实际耗尽、frontier、checkpoint/resume 另行实现，不修改旧 RNG。
+
+RunSpec v2 字段为 schemaVersion、runId、operationId、operationSpecSha256、
+role、runKey、parameterSha256、rngLock、inputSemanticSha256、outputSchema、
+runSpecSha256。role 为 candidate/replicate/counterfactual/migration/single；
+runKey 为一个合法的 1–64 字节 RNG 段。其 parameterSha256 和 rngLock 必须从
+父 spec 派生，只有 pathRoot 追加 `.role.runKey`，其余锁不变；NoRng 保持 NoRng。
+完整父 spec hash 传递绑定基点、时间与全部依赖，不在 Run 中复制可覆盖的第二份。
+
+构造和 raw JSON 加载 Run 必须显式提供父 OperationSpec，重新派生并比较全部
+父锁及 self hash；RunSpec 不实现无父的 Deserialize。inputSemanticSha256 只声明
+输入内容，outputSchema 必须版本化；正确性和可用性不是此处的检查范围。
+同一批 Run 的验证另拒绝重复 RunId 或重复 `(role, runKey)`，并逐项检查父 hash；
+跨批次持久唯一性留给 ledger，不由内存集合伪装实现。
+
+### 14.3 摘要与 hostile 输入
+
+本片 hash profile `telysta-operation-input-hash.v1` 仅用于这些封闭 typed 记录。
+所有 object 的字段名都是固定 ASCII：按字段名排序，数组保留声明顺序，string
+使用 serde_json 的 JSON 转义，整数只使用上述 safe 域，UTF-8 无额外空白/末尾
+换行。不接受任意 JSON/float，也不声称实现完整 JCS 或改变 StateSemanticHash。
+
+```text
+preimage = ASCII("telysta-operation-input-hash.v1") + 0x00
+         + ASCII(kind) + 0x00 + canonical_typed_body
+digest = lowercase_hex(SHA-256(preimage))
+```
+
+kind 分别为 request / operation / run。request body 为完整 Request；operation
+body 为除 operationSpecSha256 外的完整 spec（包含已重算 requestSha256）；run
+body 为除 runSpecSha256 外的完整 spec。Hash 不替代 schema、父关系、payload
+可用性或语言学验证；任何改变字段/规范化的后续格式必须升版本。
+
+验证必须包含独立已知字节/hash、u64::MAX 经 JSON 字符串往返、重复/未知字段、
+错误身份/基点/schema/hash、NoRng、父输入与 Run 锁突变、批内唯一性和私有/无父
+反序列化 compile-fail。现有 storage/history/RNG known-answer/legacy 字节不变，
+因此没有隐式持久化迁移或 replay 变化；新 writer 与可执行上下文不在本片交付。
+
+## 15. R1-01A 声明账本与幂等登记
+
+本节状态：`Proposed addendum; independent AI acceptance required before implementation`。
+本片在 Rust core 实现项目范围的声明账本、幂等冲突、跨批 Run 唯一性、完整
+加载重验及追加前缀验证。它不执行操作、不创建语言历史，不提供磁盘 writer、
+OperationContext、staging/commit/disposition 或 Job。假设均为硬工程约束；
+序列/哈希链是局部一致性证据，不认证作者批准、语言机制或原始历史的真实性。
+
+### 15.1 封闭格式与摘要
+
+新 envelope `telysta-run-ledger.v2` 的字段为 schemaVersion、identitySchema、
+projectId、entries、chainHeadSha256。identity 使用 execution-id v1。entry
+`telysta-run-ledger-entry.v2` 字段为 schemaVersion、sequence、previousSha256、
+event、entrySha256。sequence 为从 1 连续递增的规范 ASCII u64 十进制字符串，
+拒绝 number、符号、前导零、溢出或跳号；追加在 u64 上界返回明确耗尽错误。
+全体 object 封闭，未知/重复/缺字段、未知自身版本和未知 event 均拒绝。
+
+当前只接受两种 event：`{kind: operation_declared, operation: OperationSpec v2}`
+和 `{kind: run_registered, run: RunSpec v2}`。不把尚未验证的 staging、commit
+或 disposition 塞入通用 JSON payload；增加这些格式时必须版本化并验证迁移，
+不能原地扩张封闭 v2。规划 ledger v1/sentinel 与旧 history 不隐式迁移。
+
+canonical typed JSON 复用 §14 的固定 ASCII 字段排序/数组原序/safe integers
+规则；新 profile 为 `telysta-run-ledger-chain-hash.v1`：
+
+```text
+digest(kind, body) = lowercase_hex(SHA-256(
+    ASCII(profile) + 0x00 + ASCII(kind) + 0x00 + canonical_typed_body))
+root = digest("root", {schemaVersion, identitySchema, projectId})
+entry = digest("entry", 完整 entry 仅排除根层 entrySha256)
+```
+
+第一 entry 的 previousSha256 为 root，后续为前 entry 摘要。空 envelope 的
+chainHeadSha256 为 root，否则为末 entry 摘要。chain head 不是 object raw hash：
+ADR-012 的 RunLedger root 仍须使用完整 canonical envelope bytes 的 SHA-256，
+不能把 chainHeadSha256、StateSemanticHash 或 ProjectAuthorityHash 与它混用。
+
+### 15.2 登记与冲突
+
+Operation 先检查 ProjectId，禁止跨项目登记。若 OperationId 已存在，仅完整
+spec 相同可幂等返回既有记录；任何不同都返回 operation_id_conflict，不追加。
+该身份检查优先于 key 查询，防止借其他 key 的重复请求掩盖已知 ID 冲突。
+对未占用 ID，以 `(commandSchema, idempotencyKey)` 在本项目查找：相同
+requestSha256 返回实际既有 OperationId，即使提议了新 ID；不同 request 则
+idempotency_conflict。不同 command schema 或不同项目分别命名空间。相同
+request 用不同 key/新 ID 可以声明新操作，不被内容去重吞掉。
+
+Run 只能引用先前已登记的 Operation，并重验其完整父 spec hash/继承锁。
+本项目的 RunId 全局唯一，同一 Operation 的 `(role, runKey)` 唯一。仅完整
+RunSpec 相同可返回既有登记；同 ID 不同 spec 或同 slot 不同 ID 均拒绝，
+不同 Operation 可以复用 slot。所有拒绝和幂等返回都不改变 entries/head。
+追加先完成验证与摘要构造，再一起更新内存记录和派生索引。
+
+### 15.3 加载、追加与边界
+
+从 raw JSON 加载按序重放声明：Run 的 raw 形状只有在查到前序父 spec 后才
+能转为 RunSpec，不增加无父 Deserialize。逐项验证 schema/sequence/previous/
+entry hash、项目/父关系与唯一性；合法 self hash 不能豁免关系错误。重复声明
+即使符合幂等请求也不是合法已存 entry，必须拒绝。最后验证 chainHead。
+operations/runs/key/slot 索引由 entries 重建，不接受持久化缓存作为真值。
+
+新旧两个已验证 ledger 的 extension 检查要求同 schema/项目与完整旧 entry
+前缀，拒绝截断、换项目或重签的不同前缀。单独加载一个自洽的较短/重写账本
+不证明它就是既有项目历史；未来 writer 仍须 expected manifest/ledger hash、
+lease、不可变对象图和 ADR-012 单发布点。此片没有“持久化幂等/并发提交完成”
+声明，也不改变 StateTransaction、语言 replay 或现有 v1 storage。
+
+验证包括独立规范字节/hash、raw JSON hostile/unsafe sequence、重复请求与
+ID/key/slot 冲突、错误项目/父、Run-before-parent、重算 hash 的语义突变、
+序列链/最终 head、加载后的幂等一致、追加前缀与拒绝路径不变性；旧对象和
+RNG known-answer 保持。后续补齐权威存储和故障注入才称 durable registration。

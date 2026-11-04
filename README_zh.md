@@ -3,7 +3,11 @@
 [English README](./README.md)
 
 Telysta Diachron Engine 是一个仍处于早期基础建设阶段、面向**架空语言与历时语言演化**
-的本地优先、可审计模拟器。当前仓库尚不能生成一门完整可用的语言。
+的本地优先、可审计工作台。当前受限创作方案可生成/分析词句、追踪作者指定音变、
+保存并重开本地档案、导出语言说明和基础合成 WAV。通用语言设计、第二结构方案、
+分支及 canon 影响编辑仍在开发，不把受限方案称为最终成品。
+
+使用入口见[桌面工作台](./apps/desktop/README.md)，实际进度见[唯一产品队列](./docs/PRODUCT_DEVELOPMENT_PLAN.md)。
 
 它用于严肃世界观创作场景：语言不是静态词表，而是会随着时代推进、分支分化与结构漂移不断演进的历史系统。
 
@@ -39,8 +43,8 @@ LanguageState v3 尚未实现。详见 [Current Architecture](./docs/architectur
 - `data/` — 语言数据、语法化路径、预设
 - `docs/` — 架构与开发文档
 - `tests/` — 单元与集成测试
-- `main.py` — CLI 入口
-- `streamlit_app.py` — Web UI 入口
+- `main.py` — 旧引擎研究 CLI
+- `streamlit_app.py` — 旧引擎研究界面
 
 ## 快速开始
 
@@ -65,7 +69,10 @@ Poetry 在隔离的工具环境中运行，以保证项目 `.venv` 与 `poetry.l
 rustup toolchain install 1.88.0 --component rustfmt --component clippy
 ```
 
-### 运行 CLI
+### 运行旧引擎研究 CLI
+
+Python 输出是研究材料，不是正式 Rust 项目。已知回放信息损失见
+[旧引擎覆盖账本](./docs/LEGACY_EVENT_COVERAGE.md)。
 
 ```bash
 python main.py
@@ -80,15 +87,17 @@ cargo +1.88.0 test --workspace --locked
 cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.88.0 build -p telysta-desktop --locked
 node --check apps/desktop/web/app.js
+node --test apps/desktop/tests/app.test.cjs
 ```
 
 Python 命令只覆盖 legacy/research 基线和文档治理，不能替代 Rust 与桌面质量门。
 
 Linux 桌面构建还需要[开发环境指南](./docs/DEVELOPMENT_SETUP.md)列出的 Tauri 系统依赖。
-Windows 上的精确 1.88.0 检查已在本地通过；Linux 与 fresh-checkout CI 证据仍待完成，
-因此这不表示 G0A 已通过。
+Windows 上的精确 1.88.0 检查有既往本地记录；本轮 Linux 工作区检查见
+[执行记录](./docs/WORK_LOG.md)。运行与验证均在本地，GitHub 只保存代码。
+clean-checkout、决定接受和独立证据仍未闭合，G0A 保持 blocked。
 
-### 运行 Streamlit 界面
+### 运行旧引擎研究界面
 
 ```bash
 python -m streamlit run streamlit_app.py
@@ -113,12 +122,10 @@ cargo run -p telysta-desktop
 - [产品开发执行计划](./docs/PRODUCT_DEVELOPMENT_PLAN.md)
 - [专业语言模拟器实施总计划](./docs/LANGUAGE_SIMULATOR_PLAN.md)
 - [开发环境与质量检查](./docs/DEVELOPMENT_SETUP.md)
-- [当前路线图](./docs/ROADMAP.md)
 - [Rust 原生生产核心与 Python 研究桥接](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md)
 - [社区驱动的语言模拟架构](./docs/adr/ADR-005-community-driven-language-simulation.md)
 - [代码与模块清理计划](./docs/CLEANUP_PLAN.md)
 - [规则系统与语言质量计划](./docs/RULE_QUALITY_PLAN.md)
-- [开发文档](./docs/development.md)
 
 ## 许可证
 

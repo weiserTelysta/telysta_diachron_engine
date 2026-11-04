@@ -36,21 +36,14 @@ LEGACY_METADATA_EXEMPTIONS = frozenset(
         "docs/adr/ADR-009-atomic-change-set-and-usage-observations.md",
         "docs/adr/ADR-010-genesis-artifact-trust-boundary.md",
         "docs/AGENT_OPERATING_MODEL.md",
-        "docs/BASELINE_REPORT_2026-07-14.md",
+        "docs/research/BASELINE_REPORT_2026-07-14.md",
         "docs/CANONICAL_STATE_V1.md",
         "docs/CLEANUP_PLAN.md",
-        "docs/development.md",
         "docs/FOUNDATION_MODEL_V1.md",
         "docs/LANGUAGE_BLUEPRINT_V1.md",
         "docs/LEGACY_EVENT_COVERAGE.md",
-        "docs/MODULE_MIGRATION_MATRIX.md",
-        "docs/PLAN_OPTIMIZATION_2026-07-16.md",
-        "docs/PLATFORM_CONTRACT_PACK_V1.md",
         "docs/PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md",
-        "docs/README.md",
-        "docs/RESEARCH_ROUTE_REVIEW_2026-07-14.md",
         "docs/RULE_QUALITY_PLAN.md",
-        "docs/RUST_DESKTOP_SPIKE.md",
         "docs/SKILL_ALLOWLIST.md",
     }
 )
@@ -350,11 +343,15 @@ class DocumentationRepository:
                     )
 
     def check_authority_read_order(self, errors: list[str]) -> None:
-        agents = _read(self.root / "AGENTS.md")
+        path = self.root / "AGENTS.md"
+        # Agent instructions are optional and may be withdrawn by the user.
+        # Validate the sequence only when such a file is actually present.
+        if not path.is_file():
+            return
+        agents = _read(path)
         required_order = (
             "docs/STATUS.md",
             "docs/PRODUCT_DEVELOPMENT_PLAN.md",
-            "docs/ROADMAP.md",
             "docs/LANGUAGE_SIMULATOR_PLAN.md",
             "docs/governance/AUTHORITY_ORDER.md",
             "docs/architecture/CURRENT.md",
@@ -397,7 +394,6 @@ class DocumentationRepository:
 
         expected_fragments = (
             (self.docs / "README.md", f"当前决策为 `{decision}`"),
-            (self.docs / "ROADMAP.md", f"当前决策为 `{decision}`"),
         )
         for path, fragment in expected_fragments:
             if fragment not in _read(path):
