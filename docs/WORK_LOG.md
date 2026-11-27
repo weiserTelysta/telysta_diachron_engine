@@ -23,8 +23,14 @@ last_verified: 2026-11-28
   上游版本。独立检查发现 `file://` 下 CSS mask 取图失败，改用普通 CSS 背景取图，
   覆盖原有 Chromium 验证路径和 Tauri 自身资源策略。
 - 精确 Rust 1.88.0 下，借助本机已有的 WebKitGTK SDK，Linux 原生构建、workspace
-  严格 Clippy 和 2 项桌面 Rust 测试通过。JavaScript 66 项通过，Python 总检查
-  744 项通过、8 项既有 xfail。原生测试和浏览器桥接覆盖的范围分别记录。
+  严格 Clippy 和 2 项桌面 Rust 测试通过。core/application/storage 常规回归通过，
+  包括旧档案字节兼容，运行时排除了下文的 6 组历史退出矩阵。JavaScript 66 项通过，
+  Python 总检查 744 项通过、8 项既有 xfail。
+- 最终前端重新验证了 6 组 Chromium 作者任务，真实 Rust 调用 348 次，其中 6 次
+  写入成功后丢失响应并在重载后原样重试。页面无错误，脚本输入与 Rust 二进制散列
+  前后一致。记录在 `target/product-alpha-2026-11-28/reference-browser-result.json`。
+- 核对 2026-11-07 退出矩阵冻结索引中的 85 个 Rust core/storage 与锁文件输入，
+  当前散列完全一致。960 次真实退出为既有记录，本轮未重新执行该矩阵。
 - 在隔离的 Xvfb/WebKitGTK 环境，用最终 Linux 调试构建和原生 Tauri IPC 完成一次
   SOV 档案建档、启用词汇与指称、保存名字和个体、造句及两行场景。关闭并重开后，
   档案 authority、语言 head、场景行和作者原文保持。接着从所选修订创建后继分支，
