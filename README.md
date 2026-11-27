@@ -2,43 +2,46 @@
 
 [中文说明 (Chinese)](./README_zh.md)
 
-Telysta Diachron Engine is an early-stage, local-first and auditable simulator for
-**constructed languages and diachronic language evolution**. The repository is currently
-developing a bounded creative language profile: generate and analyze sentences, trace
-author-selected sound changes, save/reopen local projects, export a language manual,
-and synthesize basic offline speech/WAV. General language design, a second structural
-profile, branching and canon-aware editing remain in development.
+Telysta is an offline desktop workbench for creating languages for fictional worlds.
+Generate an ancestral language from a seed, compose sentences for characters, and apply
+traceable sound changes as the language branches. The Linux workbench is an engineering alpha.
 
-Start with the [desktop workbench](./apps/desktop/README.md) or the
-[current product queue](./docs/PRODUCT_DEVELOPMENT_PLAN.md).
+## Try the desktop workbench
 
-It is designed for serious worldbuilding workflows where language is not a static wordlist but a historical system evolving through eras, branches, and structural drift.
+Install the Tauri system dependencies for your Linux distribution, then run from the
+repository root. [Tauri system dependencies](./docs/DEVELOPMENT_SETUP.md#3-rust-与-tauri-工具链)
 
-## Why this project
+```bash
+rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
+cargo +1.88.0 run -p telysta-desktop --locked
+```
 
-Most language generators stop at random phoneme assembly or flat grammar templates. Telysta is being built to model:
+1. Choose a seed and one of the two language profiles. Generate a preview and change a sentence's participants, number, tense, or polarity.
+2. Create an ancestral language project in a new local folder. Save a sound change or spelling choice after previewing its impact, then reopen the folder to continue.
+3. Open the names and scenes workspace and enter a reason for the edits. Enable the lexicon and reference layers, add a name, link it to a character, and save a short scene. Fork a descendant branch, compare it with the ancestor, and export the language manual for the selected revision.
 
-- Sound change over time (erosion, assimilation, lenition, etc.)
-- Grammaticalization pathways from lexical items to function markers
-- Morphological drift with per-domain state transitions
-- Branch language divergence with independent evolution profiles
-- CSG-based generation (semantic graph as stable external API)
+The current grammar covers bounded sentence construction and analysis. It includes an
+agglutinative SOV and an analytic SVO profile, editable sound preferences, and actual
+pronunciation derived from the selected language. Free-form translation, broader grammar,
+installer packaging, and user testing remain on the roadmap. Project writes and recovery
+are enabled on Linux. [Desktop guide](./apps/desktop/README.md) · [Product plan](./docs/PRODUCT_DEVELOPMENT_PLAN.md) · [Verification history](./docs/WORK_LOG.md)
+
+### Try the Rust examples without a GUI
+
+```bash
+cargo +1.88.0 run -p telysta-core --example language_preview --locked -- 42
+cargo +1.88.0 run -p telysta-core --example reference_tutorial --locked -- svo conservative manual
+```
+
+These commands print Markdown for a generated language and a names-and-scenes tutorial,
+respectively. Append a shell redirection such as `> language.md` to save the output.
 
 ## Core architecture
 
-Rust is the only production authority, Tauri is the desktop client, and Python is a
-legacy/research baseline. The current Rust foundation provides versioned state, deterministic
-RNG, project transactions and storage, but the production Genesis compiler and LanguageState
-v3 are not implemented. See [Current Architecture](./docs/architecture/CURRENT.md) and
-[ADR-006](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md).
-
-The bullets below describe capabilities in the Python research prototype, not shipped Rust
-product capabilities:
-
-- **Symbolic layer**: deterministic linguistic operators (phonology, morphology, syntax)
-- **Neural layer**: optional LLM sidecar for controlled narrative/annotation (never direct rule override)
-- **Hot State + Delta events**: in-memory evolution state with event-style history
-- **Epoch orchestration**: multi-era historical simulation with optional bias profiles
+Rust owns phonology, grammar, generation, analysis, and durable project history. Tauri
+hosts the desktop workflow and calls the Rust application service. Python houses the
+legacy engine and research tools. The Rust desktop workflow runs without Python or an API
+key. [Current Architecture](./docs/architecture/CURRENT.md) · [ADR-006](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md)
 
 ## Repository layout
 
@@ -51,81 +54,33 @@ product capabilities:
 - `main.py` — legacy research CLI
 - `streamlit_app.py` — legacy research UI
 
-## Quickstart
-
-### Requirements
-
-- Rust 1.88.0 for the production core and desktop checks
-- Python 3.10–3.14 (Python 3.13 recommended) for legacy/research checks
-
-### Install
+## Local checks
 
 ```bash
-python -m venv .venv
-uvx --from poetry==2.4.1 poetry sync --no-interaction
-```
-
-See [Development Setup and Quality Checks](./docs/DEVELOPMENT_SETUP.md) for Windows and Unix activation commands.
-Poetry runs in an isolated tool environment so that the project `.venv` remains an exact
-`poetry.lock` environment.
-
-Install the pinned Rust toolchain:
-
-```bash
-rustup toolchain install 1.88.0 --component rustfmt --component clippy
-```
-
-### Run the legacy research CLI
-
-Python output is research material, not an official Rust project. Known replay information
-loss is tracked in the [legacy coverage ledger](./docs/LEGACY_EVENT_COVERAGE.md).
-
-```bash
-python main.py
-```
-
-### Run tests
-
-```bash
-python -I scripts/check.py
 cargo +1.88.0 fmt --all --check
 cargo +1.88.0 test --workspace --locked
 cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.88.0 build -p telysta-desktop --locked
-node --check apps/desktop/web/app.js
-node --test apps/desktop/tests/app.test.cjs
+node --test apps/desktop/tests/*.test.cjs
 ```
 
-The Python command covers the legacy/research baseline and documentation governance. It is
-not a replacement for the Rust and desktop gates.
+The workspace commands use the native Tauri dependencies. The development guide also
+covers headless Rust checks, browser workflow tests, and the Python research setup.
+[Development setup and quality checks](./docs/DEVELOPMENT_SETUP.md)
 
-Linux desktop builds also require the Tauri system packages documented in
-[the development setup guide](./docs/DEVELOPMENT_SETUP.md). The exact 1.88.0
-Windows checks have a prior local record; the current Linux workspace checks are recorded
-in the [work log](./docs/WORK_LOG.md). Verification runs locally; GitHub stores code only.
-Clean-checkout, accepted decisions and independent evidence remain incomplete, so G0A stays blocked.
+## Legacy research tools
 
-### Run the legacy research UI
+Install the locked Python dependencies and activate the project virtual environment to
+run the legacy CLI or Streamlit UI. [Python setup](./docs/DEVELOPMENT_SETUP.md) · [Legacy replay coverage](./docs/LEGACY_EVENT_COVERAGE.md)
 
 ```bash
+python main.py
 python -m streamlit run streamlit_app.py
 ```
 
-### Run the Tauri foundation shell
+## Project documentation
 
-```bash
-cargo run -p telysta-desktop
-```
-
-This launches the current project/Blueprint inspector, not the future Genesis product flow.
-
-## Current status
-
-This project is in its product-foundation phase. R0A is closing the repository/platform/Project–Operation–Run–Job contracts for G0A while R0B freezes the WS-1 Meaning/Grammar/Task/Canon evidence for G0B. R1 may start only after G0A; production LanguageState v3 and Genesis work require both G1 and G0B. The first product wedge is a canon-safe, auditable Story Language Kit, followed by mechanistic change and language-family capabilities.
-
-Planning and architecture documents:
-
-- [Current Status](./docs/STATUS.md)
+- [Historical G0A evidence summary](./docs/STATUS.md)
 - [Documentation Index](./docs/README.md)
 - [Product Development Execution Plan](./docs/PRODUCT_DEVELOPMENT_PLAN.md)
 - [Professional Language Simulator Implementation Plan](./docs/LANGUAGE_SIMULATOR_PLAN.md)

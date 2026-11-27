@@ -781,6 +781,2020 @@
       },
       "artifacts": "target/d5-branch-comparison/ and target/finite-project-browser/",
       "next": "D5-C1 explicit source-bound author confirmation for preserved spellings/undecided meanings, then change impact preview, naming/scenes and release; audio production deferred, phonology required"
+    },
+    {
+      "workPackage": "D5-C2 workspace sample subset",
+      "slice": "saved_sample_change_impact_preview",
+      "date": "2026-11-04",
+      "implementationStatus": "implemented_and_independently_ai_reviewed",
+      "baselineCommit": "2a0784bb3f620655ee5c2a16105d1b1620784a02",
+      "subjectSha256": {
+        "crates/telysta-application/src/finite/impact.rs": "fc6af59e1400d5a383c47263bf7f15c5dc8af45f345f4cee9a5a40f7717cf270",
+        "crates/telysta-application/src/finite.rs": "4a67f1b4db7e56591ddcc424a66de4271e19e347dcce9c7c3f439888372afc7d",
+        "crates/telysta-application/tests/finite_application.rs": "4f158d123b113107931c52a7e85418b0adede0d141c44f12bb3023973465d2b1",
+        "apps/desktop/web/finite.js": "bcd9d7f4aea0d59e9bec3597fb49f0b856e26385049bff37040db8596cebff21",
+        "apps/desktop/web/preview.js": "f759c0861b4eada3a782b7a9f8a62bffc119cff652d2fd2412fbb190e34b6b1a",
+        "apps/desktop/web/index.html": "f8f3af351d3bfdf9b3a7a56ac3255b372bccfef0095aecf4e0887eadae43ba4d",
+        "apps/desktop/web/styles.css": "cad656d848cc8c508bacbbc489ecf677796a0f0171f34399276edb6edcef4443",
+        "apps/desktop/tests/finite.test.cjs": "9c56c87abe5fca0eaa1b0f0ad1069437ca9477813a65feda69863a8ee1f4d58e",
+        "scripts/check_finite_project_browser.py": "80e6cdce962ec84e3f0354cc36899064a02d1ed9a30ffc9576b984f5a4b2dbbc"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "no_open_findings_for_bounded_impact_preview",
+          "executed": "Rust1.88 impact5/5, full finite_application17/17; JS37/37; freshly built stdio examples; full repository Chromium task on both profiles with redirected artifacts; 9 exported JSON blocks exactly equal reports; mobile screenshot inspected",
+          "artifacts": "/tmp/telysta-impact-independent-review-83_krtec/artifacts/",
+          "callsSha256": "4497f70e89e4a205d275d64f4268f0c7cd2a0deb03b2ccf078879eef8fef86b9",
+          "limits": "No native IPC, canon production, cross-platform or real-author usability acceptance"
+        }
+      ],
+      "rootVerification": "Rust1.88 core/storage/application216; JS37; hermetic744+8 existing strict xfail/752 executed; fmt, scoped all-targets clippy, docs; full Rust-backed Chromium",
+      "next": "Source-bound canon production under independently accepted ADR015 section12"
+    },
+    {
+      "workPackage": "D5-C1",
+      "slice": "source_bound_author_canon_design",
+      "date": "2026-11-04",
+      "designStatus": "accepted_for_local_implementation",
+      "implementationStatus": "pending",
+      "scope": "ADR015 section12 only: source-bound intent, append-only confirmation/revocation, command/ledger/manifest v3 independently of branch/history versions. No production canon writer claim.",
+      "reviewedSourceSha256": {
+        "docs/adr/ADR-015-finite-language-project-delivery.md": "8898f33d6beed9aed5eb22cc04482c4921d0deded41fea083ddeefbd1aed4be8",
+        "crates/telysta-core/src/finite/canon.rs": "69b765e917f8c638fa9e62b361542855ec305448d0e116f491ca237764753e0a",
+        "crates/telysta-core/src/finite.rs": "156b7582c341b37cfc6f5e83dee008319f4542c64cceae5dfb61b023d5dacf67"
+      },
+      "acceptedAnnotatedSha256": {
+        "docs/adr/ADR-015-finite-language-project-delivery.md": "c62d9a662addde4f82221f8d1beee59602537a06d324a661ba176f11dca628f1"
+      },
+      "reviewedInputArtifacts": "target/d5-canon-contract/reviewed-adr-015.md and reviewed-canon-candidate.rs; hashes above identify exact reviewed input",
+      "reviews": [
+        {
+          "reviewer": "/root/canon_contract_storage_review",
+          "author": false,
+          "verdict": "accept_design_for_local_implementation_no_open_findings",
+          "executed": "Independent candidate5/5, existing finite_project/branches/byte21/21, storage17/17 including both real-process exit matrices; identity/version/full replay/CAS/recovery source audit",
+          "closedFindings": [
+            "P3: corrected manifest root wording to retain five core documents plus explicit empty usage-corpus root; final reviewed ADR hash verified"
+          ],
+          "limits": "Does not accept production canon replay, upgrade recovery or client implementation"
+        },
+        {
+          "reviewer": "/root/canon_contract_language_review",
+          "author": false,
+          "verdict": "accept_design_for_stated_finite_scope_no_open_findings",
+          "executed": "11 independent outside-repository probes passed: both profiles exact UTF8/whitespace/combining marks; all20 lexemes; all source fields hashed; typed Meaning reinterpretations/foreign targets/extra fields reject; found seed14/seed16 homophones; intent preserves gaps; branch/source/revocation/reconfirmation",
+          "probe": "/tmp/telysta-canon-ling-review-3vnaiwh_/reviewer_probe.rs",
+          "probeSha256": "ef47b70a08549a3db32b73728aeb67e00f5d4b5167d43b823483057ccb514c67",
+          "limits": "No production serialization/replay/reopen/CAS/recovery/client or scientific/author-usability acceptance"
+        }
+      ],
+      "compatibilityBaseline": {
+        "path": "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json",
+        "sha256": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "scope": "14 real pre-canon saved states, two profiles, exact v1/v2 manifest/authority/requests and five core objects; captured with existing Rust1.88 stdio before canon writer implementation"
+      },
+      "implementationFollowup": "source_bound_author_canon_implementation"
+    },
+    {
+      "workPackage": "D5-C1",
+      "slice": "source_bound_author_canon_implementation",
+      "date": "2026-11-04",
+      "implementationStatus": "implemented_and_independently_ai_reviewed",
+      "baselineCommit": "2a0784bb3f620655ee5c2a16105d1b1620784a02",
+      "acceptedDesignSha256": "c62d9a662addde4f82221f8d1beee59602537a06d324a661ba176f11dca628f1",
+      "subjectSha256": {
+        "crates/telysta-core/src/finite.rs": "90752fd31178e595d12f4ac15bbb7ad4364ec8aecb1c68f25c55a0ef6d4ef835",
+        "crates/telysta-core/src/finite/canon.rs": "1e9c1f24ce3129445ef7b127938cc204c15e1ca4f33a85ddb352219ffb1433d1",
+        "crates/telysta-core/src/finite/model.rs": "692f301c6255fa1e3c95c956d0145c65cff668d96e732c73f6e81262c8832698",
+        "crates/telysta-core/src/finite/samples.rs": "13cb6a81f3819babe809b1439ce5b150b0f157acd5616f0cbb514cd67ca746e4",
+        "crates/telysta-core/src/finite/transaction.rs": "d3ea0994941f40788342a84119b13392ec004a70ea9fa67ef99e24c7d7653730",
+        "crates/telysta-storage/src/finite.rs": "305c2dd5c9fbe16120be3c862c36d313544d38334e1ee6baebf8b27649c4eba1",
+        "crates/telysta-storage/src/finite/tests.rs": "1d8b442f0a9c0965101ccb3ab9fe249e3711f8ee46144e674e6e1cee1eba3581",
+        "crates/telysta-core/tests/finite_canon.rs": "70582e7a6f99ea166262aa1269e50fcd61f2feb659920b43863d57ea3a40b0e2",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "a67d77105955d9fa09be30ffe6a825ff706c3db7ff1397e9f4facd7385d65c7d",
+        "crates/telysta-application/src/finite.rs": "6c76a108008d5b38e63952561b3f2c3e39719b77552f60063be9a78d549279c6",
+        "crates/telysta-application/src/finite/author_canon.rs": "0b032a8b4ffe9091c9abc67f0a31925d3f916dc7ea57963cb4ee8a1ef4701f44",
+        "crates/telysta-application/tests/finite_application.rs": "e7d2403b9ff563ad1eed52dc6fc3af92a5e4add2f1a16d40a1e1c808f91be014",
+        "apps/desktop/web/canon.js": "2b1bc4d4d1bf4aec530828b3d31d32e0c09433feae490d0c587f6e36d3339c93",
+        "apps/desktop/web/finite.js": "13e699c59856228e8726ec8eb1e94b6072e94f01746dfb5dab8d004bc2522d32",
+        "apps/desktop/web/preview.js": "f81ad3ea8da2f6b82ab4f350a24bf47630c89566f4a8cefc4a5e1b5dd9c6e280",
+        "apps/desktop/web/index.html": "401264683a95578cdcdf3147644fd26009153710cc9fd02dc82a97904bb47dd2",
+        "apps/desktop/web/styles.css": "9155681747a95630c955d36b8759320e517128b5f9dcdf77cd4624faf458f567",
+        "apps/desktop/tests/canon.test.cjs": "874fe7f75a220a46a06db8136a3a80224fb331e04059e28ad312b1befcb0a870",
+        "apps/desktop/tests/finite.test.cjs": "a4c85f00761a79725e44096f56b4f502beb49fdfcf14fe26e916d382b6cba2be",
+        "scripts/check_finite_project_browser.py": "f91f77bf6528145da1429cc815d676c71c0098e19b3f5711d933909995366bc6"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/canon_contract_storage_review",
+          "author": false,
+          "verdict": "no_open_findings_for_bounded_canon_writer_replay_recovery",
+          "artifacts": "/tmp/telysta-canon-storage-review.y7z5dvm8/",
+          "executed": "Independent Rust1.88 HEAD capture validates14 pre-canon states; current14 and previous24 byte fixtures; core25 integration+5 unit; storage17 excluding only two existing crash matrices;96 new canon exits;4 adversarial probes;16 extra fork/select-after-canon process exits",
+          "limits": "No application/client/native IPC/other-platform/power-loss/network acceptance"
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "no_open_findings_for_canon_application_client",
+          "artifacts": "/tmp/telysta-canon-independent-review-uffo9nia/",
+          "callsSha256": "b1f0116f36153fdf7630dd503833d7b070a3afc33a687cb2839f38733db93112",
+          "scopedTrackedDiffSha256": "6a64d9d1a6423fd20d8aebf72749b93c0884f7a9e88ed17d0e0731af4668d5d6",
+          "executed": "Application20/20; JS43/43;5 independent client probes; freshly built Rust1.88 examples and both-profile real browser; revoke/delete/reopen preserves frozen source, safely fenced reasons and journal; mobile screenshot",
+          "limits": "No C2 linked-intent impact, general form constraints, new vocabulary/grammar/tutorial, native IPC or usability acceptance"
+        }
+      ],
+      "rootVerification": {
+        "rust": "Rust1.88 full workspace234 passed;216 real process exits; all-targets workspace Clippy -D warnings;fmt",
+        "client": "JS43 passed; full Rust-backed Chromium both profiles; desktop/mobile screenshots inspected",
+        "python": "compile/ruff/docs;hermetic744 passed+8 existing strict xfailed,752 executed",
+        "native": "Linux locked Rust1.88 desktop build passed using private GTK/WebKit payload environment; native IPC/downloads not run"
+      },
+      "next": "D5-C2 linked confirmed intent impact, then sound preferences and three-reference lexical/grammar/teaching requirements"
+    },
+    {
+      "workPackage": "D5 combined reference requirements",
+      "slice": "reon_lalox_hymmnos_capability_review",
+      "date": "2026-11-04",
+      "implementationStatus": "requirements_only_not_new_semantic_contract",
+      "reviewer": "/root/canon_contract_language_review",
+      "author": false,
+      "report": "/tmp/telysta-reference-review-linguistic/review.md",
+      "reportSha256": "87a5324268d5c4a7058a9f7d88e47586167abb95779477cd67ab03ad189d2fd4",
+      "sources": [
+        {
+          "file": "references/REON-4213.11[天文语]教程1.06版本.pdf",
+          "sha256": "6e7af45a80ec9f2fe23ff5eef1bb151ab771b297016fb56075994570144ccb0d",
+          "pages": 10,
+          "extractedCharacters": 8676,
+          "emptyPages": []
+        },
+        {
+          "file": "references/Laloxv15[格物心语15]使用手册.pdf",
+          "sha256": "0df787a0ad34ab8f93d398b64a0bd4f0d084e05359ecdd2456ee6e15b8746d83",
+          "pages": 113,
+          "extractedCharacters": 171658,
+          "emptyPages": [
+            2
+          ]
+        },
+        {
+          "file": "references/《Hymmnos语官方教程（个人中译版）》.pdf",
+          "sha256": "7edaf0bf02a06408bb336f52567d58dca22efbe0fb852d1df401a5cd375511bb",
+          "pages": 69,
+          "extractedCharacters": 41628,
+          "emptyPages": []
+        },
+        {
+          "file": "references/《Hymmnos语词典》（V1.1）.docx",
+          "sha256": "28b272ded75597ba39dfceabcf627c5422061dcdfd3c7a217b92d3b2281b3644",
+          "paragraphs": 4158
+        }
+      ],
+      "executed": "All10/113/69 PDF pages extracted;selected substantive sections and native glyph renders read;DOCX27 tables/683 rows parsed (not a validated lexeme count);independent byte-matching current-kernel32-combination probe",
+      "limits": "Exact reading ranges in report;not all Lalox/Hymmnos pages visually read;no reference-language importer, new production model, tutorial, usability, naturalness or source authority certification",
+      "plan": "PRODUCT_DEVELOPMENT_PLAN.md sections1.5/22.8/22.9"
+    },
+    {
+      "workPackage": "D5-C2",
+      "slice": "confirmed_intent_change_impact",
+      "date": "2026-11-04",
+      "implementationStatus": "implemented_and_independently_ai_reviewed",
+      "baselineCommit": "2a0784bb3f620655ee5c2a16105d1b1620784a02",
+      "scope": "Read-only impact.v2 for projects with canon history; source analyses and linked intent separate; typed root homophones/homographs, per-confirmation Meaning and independent surface analysis; unchanged writer/core/storage; legacy impact.v1 unchanged without canon. Not a general form-constraint compiler.",
+      "subjectSha256": {
+        "crates/telysta-application/src/finite/impact.rs": "1abe929b0d306f49f41fd96023da9e6ec10ca7ae867ba2799b8e0137f2c8d9f1",
+        "apps/desktop/web/finite.js": "a377759f05b0438448cf14eb6513c55f78c3b27e12b8b07bdffe278d86da08e3",
+        "apps/desktop/web/index.html": "8f45aa417c10a40f7f1d244cf78e341ad15758c8aac8dc69a503a50bbaff5e22",
+        "apps/desktop/tests/finite.test.cjs": "52db0200e004782a66c97e0600270482789cb8ab0aa7040ac26affc83aa3cd05",
+        "crates/telysta-application/tests/finite_application.rs": "3b511971a1d96338dd71e61928d313984a291cacf7e2cb68ef9ecad5afa2de65",
+        "scripts/check_finite_project_browser.py": "1f843d1a1be991118a0999c8758700ec1c9027c347a5083ccd22700ce03e5aa8"
+      },
+      "reviewedDocumentationSha256": {
+        "docs/architecture/CURRENT.md": "92b5e1205637285e5e0bd2a2f09bd3832a214cb8f8e2a590c7951586f7f0dd09",
+        "docs/adr/ADR-015-finite-language-project-delivery.md": "566a414d4319a3bbd1fcfbc42294aa40a94fb0dce45176c7821e7c9bfb5b40f9"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/canon_contract_language_review",
+          "author": false,
+          "verdict": "accept_bounded_read_only_model_no_open_P0_P3_findings",
+          "artifacts": "/tmp/telysta-d5c2-linguistic-review/",
+          "frozenInputSha256": "89e64b016d0e48e0bbd7e08343c2e0408785a3e995024196c9e9c16e8c40dcd4",
+          "queryEvidenceIndexSha256": "9c68d9d61c6b61de288de24b62e3f4f42604375536454cf07058ac3836fef702",
+          "executed": "Independent Rust1.88 outside-repository source copy;6 self-written composite counterexamples;4 Node VM/real Rust bridge cases;25 query evidence files; unchanged forms with new partners, cross-POS merger, conservative spelling and partner removal, per-confirmation Meaning independence/ambiguity, distinct source/confirmation/current/candidate locations, revoked deleted sources/all-revoked, legacy v1 shape, query bytes and Markdown equivalence, same-head new-confirmation CAS rejection",
+          "limits": "No native IPC, actual browser/platform experience, full storage fault re-audit, general canon form compiler or naturalness acceptance"
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "no_open_P0_P3_findings_for_application_client",
+          "artifacts": "/tmp/telysta-c2-independent-review-hd9reksp/",
+          "callsSha256": "ab4923238acfc0ab1a9a88220f99ce78c45870298e76d089aada61b9ab6becb6",
+          "extraRustEvidenceSha256": "55bcb03f26a9b610c0a0b51e4631011b646dd79a19aa1ab8680e928d13a8dc43",
+          "executed": "Rust1.88 application22;JS46;4 extra external JS groups;fresh Rust examples then both-profile full real browser; same-head revoke/reconfirm authority conflicts and unchanged archive bytes;all-revoked v2/v3 commit;9 v1+4 v2 exports equal original report excluding manualMarkdown; mobile screenshot inspected",
+          "limits": "No core/storage full fault re-audit, native IPC/downloads, other platforms, real-author usability or future tutorial capacity"
+        }
+      ],
+      "rootVerification": {
+        "rust": "Rust1.88 full workspace236 passed/0 failed/26 suites including216 real exits;all-targets workspace Clippy -D warnings;fmt",
+        "client": "46 passed;fresh Rust examples and full Chromium task both profiles,three intent types,exact export/exact commit/reopen/390px;desktop/mobile screenshots inspected",
+        "python": "compile/ruff/docs;744 passed+8 existing strict xfailed/752 executed;no new skips",
+        "native": "Locked Linux native desktop build passed;no native IPC/download task"
+      },
+      "rootLogSha256": {
+        "workspace": "d73cc6161fb11f306c8e5a41282d88c776d6c59244e78c76298766a1e463215b",
+        "workspace-clippy": "d362cbaf307cbff03d454f7f75a69472d367b1dce3928fedc7c09efcfd5211ed",
+        "native-build": "a49cd1eb42e2b85e835f00bcad651cb57d8c455a223c851670901d0a19d4049f",
+        "app": "f2682d9fd98d428eb9aa51ba98141b4a3aa64ffe34d09f9f07263e75187b5d09",
+        "js": "6f6b6e7d3af694afb843a240285f5f9587a4b33f7d7eaa4abcf9e66f88805c0e",
+        "python": "ebec6d2d3f56f177868065c7b482aa848c22e07668469bf636433afb7e8f5b9b",
+        "browser-final": "b62f10845228c88f79561890f8c902872bd6d6f9bbea31bbecdc2548216804af"
+      },
+      "next": "PDP22.8 sound preferences, then1.5/22.9 combined REON/Lalox/Hymmnos lexical/grammar/teaching requirements; goal remains active"
+    },
+    {
+      "workPackage": "D5 author sound design",
+      "slice": "author_sound_design_contract",
+      "date": "2026-11-05",
+      "designStatus": "accepted_for_local_implementation",
+      "implementationStatus": "pending",
+      "reviewedSourceSha256": {
+        "docs/adr/ADR-016-author-sound-design.md": "ffc840594e861c0dbe8581651dc61fa2cca45d15681f2dc945d58af55f47b8d5",
+        "docs/PRODUCT_DEVELOPMENT_PLAN.md": "ee0024f8d532232898ed1e6efbc919bf5a805486231aefb65aa536eb8099dead"
+      },
+      "acceptedAnnotatedSha256": {
+        "docs/adr/ADR-016-author-sound-design.md": "ae406be319a5b47af4598155a926ea6cdfb67c4d1461b0c665c2944d6ae49d4e"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/canon_contract_storage_review",
+          "author": false,
+          "verdict": "accept_bounded_design_no_open_findings",
+          "artifacts": "/tmp/telysta-adr016-review/",
+          "inputsIndexSha256": "01187bd0b27a4d7874e62c7e1c0b948ce5cb46c915ac890cc857385269c189d9",
+          "executed": "70235 candidates; exact mass oracle;48 selections,12 scaling comparisons,210704 interval endpoints;5 RNG known-answers;4096 rejected raw draw budget; root/config/dependency/history/ledger/manifest/recovery/client source audit",
+          "limits": "No production v4, prototype, statistics, UI or platform recovery acceptance"
+        },
+        {
+          "reviewer": "/root/canon_contract_language_review",
+          "author": false,
+          "verdict": "accept_bounded_design_no_open_P0_P3_findings",
+          "artifacts": "/tmp/telysta-adr016-linguistic-review/",
+          "executed": "1728 interval picks;192 group scaling/seed comparisons;100 exact mass experiments;4096 rejected draw budget;Rust1.88 outside-repository22 root tables x4224 Meaning=92928 semantic cases;368 real ambiguity surfaces preserved;actual selected-profile grammar phone contributions;current nu independent in both profiles",
+          "limits": "No candidate prototype/new L R E O implementation, production DTO/v4 replay/client/audio acceptance"
+        }
+      ],
+      "prototype": {
+        "path": "experiments/sound-design",
+        "authorTests": "7 passed;relative weights,unique pool,intervals,strict raw maps,selected-profile requirements,budget,aggregate sensitivity and20-root saturation;not production authority",
+        "independentCodeReview": "interrupted_by_service_usage_limit;not accepted"
+      },
+      "compatibilityBaseline": {
+        "path": "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json",
+        "sha256": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+        "scope": "20 actual pre-sound v1/v3 stored states across2 profiles;exact dirty source archived and binary hash in target/pre-sound-contract;14-state previous baseline and20-state new baseline replay tests passed"
+      },
+      "implementationFollowup": "author_sound_design_pure_core"
+    },
+    {
+      "workPackage": "D5 author sound design",
+      "slice": "author_sound_design_pure_core",
+      "date": "2026-11-05",
+      "implementationStatus": "pure_core_implemented_and_independently_ai_reviewed;formal_writer_client_pending",
+      "scope": "ADR016 pure typed kernel only:16 sound domain,5 root templates,relative weighted no-replacement root choice,selected grammar/complete forms,configured ancestry/proof/utterance/report/manual;12-phone audio preset unchanged and new phones fail before plan. No configured formal project or desktop creation claim.",
+      "subjectSha256": {
+        "crates/telysta-core/src/preview/phonology.rs": "219d4af699733545d48ed9498a29c97ba3747a5a384d268d4e83d317a7c81759",
+        "crates/telysta-core/src/preview/sound_design.rs": "d2795ab772ced86e971ece1c9bfddc0e7cec37564ad3951e840d50161d9a3b84",
+        "crates/telysta-core/src/preview/mod.rs": "2092d058befd45775145c8cd9e3b6f989766b948e2cccd9a93ae2d68306a2ccf",
+        "crates/telysta-core/src/preview/grammar.rs": "67b965c2274af015233434f5d3c5e460d33a77c0b3868b3709c6654f1c6bfb1f",
+        "crates/telysta-core/src/preview/history.rs": "fd94a447966c6fa37b9b6448ec9b8181135d9da52afce72d7d31b920e96e09c8",
+        "crates/telysta-core/src/preview/proof.rs": "f7483f39cf550677e1a51e1b01f2da96946e417d596b7ff81ebea50eabbb100d",
+        "crates/telysta-core/src/speech.rs": "640fb34aeee0841ddeb2c1eabae025c88f463605b4f4902888defd3bbe28938e",
+        "crates/telysta-core/src/rng.rs": "9580f46c5a12daeba8adbb27a0cd0ec5a08d337a3bbbd07b600565e1b1456cdc"
+      },
+      "authorTestsSha256": {
+        "crates/telysta-core/tests/configured_sound_language.rs": "aecdb0b2f0681a0fab90ebe808931dcc93163477127e1053a8be6197fa4f08e2",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "2273a968ad031558fd08734c53d0bf539a01a556e1cd4e908f902c670b6d5db9"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/canon_contract_language_review",
+          "author": false,
+          "verdict": "accept_current_pure_core_no_open_findings",
+          "artifacts": "/tmp/telysta-core-sound-implementation-review/",
+          "inputsIndexSha256": "5306d9e844fb6a4e34f29c543c3a2542fca22261858d4577093d7f76b8a0f9b8",
+          "probeIndexSha256": "b66169bdef6f2c0103b061ffbf5a4625d494ebdb369051c40f046e07918d49f0",
+          "executed": "Rust1.88 independent snapshot;8 composite tests;21120 Meaning complete surface grouping/independent analysis including368 real syncretic surfaces;70235 candidates exact order/mass;8 actual raw stream selections equal Python oracle;independently compiled old/new8 report/manual/proof/utterance/WAV hash cases match after fixes",
+          "closedFindings": [
+            {
+              "severity": "P2",
+              "finding": "Configured manuals inherited the old CV/CVCV assertion",
+              "resolution": "configuration-specific root labels and no inferred syllabification;independent20 manuals verified"
+            },
+            {
+              "severity": "P2",
+              "finding": "Public legacy evolve could introduce new-domain Replace targets while preserving old proof definitions",
+              "resolution": "reject new-domain targets before matching including no-hit rules;configured/new and legacy/old rules preserved;independent counterexample closed"
+            }
+          ],
+          "limits": "No RootSpec/v4 formal writer/storage/client acceptance;no full34 saved-state re-audit or human audio acceptance"
+        }
+      ],
+      "rootVerification": {
+        "rust": "Rust1.88 full workspace251 passed/0 failed/27 suites including216 existing real process exits;all-targets workspace Clippy -D warnings;fmt;locked native Linux build",
+        "newSemantics": "7 algorithm unit tests;7 configured-language integrations including12 configurations x4224 Meaning=50688 forward/grouping checks;partial audio plan boundary",
+        "compatibility": "14 pre-canon+20 pre-sound actual state byte fixtures and old24-state baseline passed;no fixture regeneration after implementation",
+        "python": "744 passed+8 existing strict xfailed;752 executed;compile/ruff/docs",
+        "js": "46 passed;frontend unchanged;new configured desktop flow not implemented"
+      },
+      "rootLogSha256": {
+        "workspace-final": "2f16c52c10d645cfa515e894fb1445467f9d4a4363749fe99d7742cb1b48cf2b",
+        "workspace-clippy": "37e9d6b59f0bd618f311ade1d52634dcf1bdcd0b5a5a392a4dab4c5974073052",
+        "native-build": "b135b8bde7fadfd6c70b7196d48556af5872bf0d18b4212734ed03aae42fc3eb",
+        "python": "f872e03c899bf39d7f428928e6bfb62c22b02657f248f82557536035f9796a87",
+        "js": "10b4dde0a9b58f1f9748ad2becd8b8ecc465faa495830919805060e4529f7be2"
+      },
+      "prototypeArchive": {
+        "source": "target/sound-design-adr/isolated-candidate-source.tar.gz",
+        "subjectSha256": "c4130a9c3fde6fbbb8698a24e13621c9607b54fb79d281f71fa054da45aa7749",
+        "note": "Temporary duplicate code removed after promotion to sole core implementation;original independent prototype review was interrupted by usage limit, not accepted."
+      },
+      "next": "ADR016 section6/7: RootSpec/generation non-null guard;v4 command/ledger/manifest,history/proof wrapper3,dependencies2;full replay/recovery/crash checks;creation options/presets,preview4/formal response6/writeContext and desktop saved/reopen workflow",
+      "implementationFollowup": "author_sound_design_persistence_application"
+    },
+    {
+      "workPackage": "D5 author sound design",
+      "slice": "author_sound_design_persistence_application",
+      "date": "2026-11-05",
+      "implementationStatus": "formal_writer_and_application_interfaces_implemented_and_independently_ai_reviewed;desktop_pending",
+      "scope": "ADR016 explicit configured roots and full v4 formal replay/storage;preview4/formal response6 Rust projections. No creation-options catalog, presets or configured desktop flow claim.",
+      "subjectHead": "2a0784bb3f620655ee5c2a16105d1b1620784a02",
+      "subjectSha256": {
+        "crates/telysta-core/src/finite/model.rs": "e75b6e798a2a85ffc92e186cde24e3acac9756f5ecaacdaa7fde94457f8884d9",
+        "crates/telysta-core/src/finite/transaction.rs": "c7ad2d59f812198b5e10ece8a49719ebc9bb57d0c7185fa201b746d5cc3ab2c0",
+        "crates/telysta-core/src/preview/sound_design.rs": "fe51a3f8465ae7baa069eae88068afb349e826e45cbd0a5a244a92d0b8d44870",
+        "crates/telysta-storage/src/finite.rs": "2485f5d0478de55ac7127a1de0f5353835661ee3891e5b20db1ab2f261f379a5",
+        "crates/telysta-storage/src/finite/tests.rs": "88e892713fe5c59e83ebdd8e077302d5cba9e4c1b8fc1015e9ae93de3c6bc4f3",
+        "crates/telysta-storage/tests/finite_configured.rs": "2c468e16d22b2f268f43e82731aefc58d3c8df24f970941cae9d52ae0ecea30c",
+        "crates/telysta-application/src/preview.rs": "7bdaad6b9527ad2915fa9ab8a69d21ba2dcd829ad8d278c7487defe280eab883",
+        "crates/telysta-application/src/finite.rs": "88096e5791d54f3a813526148c970a95ad4d38b97f06f25d23d34ab5e4f654ad",
+        "crates/telysta-application/tests/configured_language.rs": "9cb4b4ad93068095dcbe0e620c5472b481c3492cdad3fada357fab98f661b4b4"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_current_v4_core_storage_no_open_P0_P3_findings",
+          "artifacts": "/tmp/telysta-v4-storage-review-s1s_u4ry/",
+          "probeSourceSha256": "b2cb6812d25aacc48c3ce796875c6075e2a704fac7ef23800ac4bf8b333bf754",
+          "reviewedDesignSha256": "0fdbc9fcb040ec20bb28fcc4575d9bd3dc8344c432fb85ca2463ae245684138c",
+          "executed": "Rust1.88 configured integration4/4;34 pre-canon/pre-sound state byte fixtures2/2;outside-repository probes5/5;all168 real process exits passed222.01s after tmpfs ENOSPC rerun with disk TMPDIR. Validated full generation lock/root weights/proof wrapper and inner proof/RNG evidence/inactive revisions;manifest version spoof with recomputed authority;all20 old keys;CAS after same-head branch switch.",
+          "limits": "No application6/client or pure-generator reacceptance;Linux process-exit scope, not power-loss or cross-platform certification."
+        },
+        {
+          "reviewer": "/root/canon_contract_language_review",
+          "author": false,
+          "verdict": "interrupted_by_service_usage_limit;not_accepted",
+          "scope": "Application4/6 review plan and experiments only;final service failure gives no acceptance. Continued by independent impact reviewer."
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_bounded_application_preview4_formal_response6_no_open_P0_P3_findings",
+          "artifacts": "/home/weiser/.cache/telysta-app-projection-review-u4hhac8v/",
+          "probeSourceSha256": "a103fff8b1691417e38e82f56f8354ff24925e71d4a6f92e2e5607253c46aec2",
+          "oldResponseResultSha256": "3cce30402df2d9ab9fe36db28a2cf38ff626ade21b91f0ed2d92581ba46b41ef",
+          "trackedApplicationDiffSha256": "dd337482464d95102a0a316f2798bb17fc649ff96a9150bf18be1120697b3929",
+          "executed": "Repository lib4/configured integrations3 passed;outside probes3 passed:16 actual two-profile/initial-spelling/canon/branch states;ancestor compared to saved root;phone distributions recounted from actual roots/materialization proof;read-only bytes/config/phones/manual/head;4 real submit/recover/exact-retry combinations under outside-copy response failure injection;8 old formal states omit empty fields;36 HEAD sources/dependencies matched and compiled;14 old preview full JSON byte pairs identical.",
+          "limits": "No desktop controls/native IPC/download/real author/cross-platform acceptance;no repeat whole workspace or168 exit matrix;failure injection only outside repository."
+        }
+      ],
+      "rootVerification": {
+        "rust": "Rust1.88 workspace260 passed/0 failed/29 suites including384 real process exits (216 previous+168 configured);all-targets workspace Clippy -D warnings;fmt;locked Linux native build",
+        "application": "45 passed/7 suites;configured two-profile report/ancestor/impact/branch/canon/read-only/retry integrations3;projection-failure receipt/context unit1",
+        "compatibility": "14 pre-canon+20 pre-sound saved-state exact bytes and original24-state baseline passed unchanged",
+        "python": "compile/ruff/docs;744 passed+8 existing strict xfailed;752 executed",
+        "js": "46 passed;new configured frontend flow not yet implemented"
+      },
+      "rootLogSha256": {
+        "core-app": "729fe74960c3777c86bf61335081e9f2b6e8644e6ca20533ba58436141bc45b8",
+        "storage": "a3f8ce470b929c2c4010362bcf727a52949b7788d28a0fa07c401d48ad839466",
+        "compat": "8a977e3dde75b722eeb76f1e59bd2748119e925a0d88ef6692267ff2f65a21cb",
+        "clippy": "0f284192797e513bb0c3f612eb69639197f73f31b4a6134b7facb87711d4a216",
+        "crash": "96c2f95acf5ef6774e33be50e4eded9f2c1030a414e4844a272524123c714d70",
+        "app-full": "4200ab954c4ce5f8f795762aec846049e439e31fb6175d92e02948d65a0ecf47",
+        "workspace": "6e93ff62d5c2a7216469e9880e68eed7e68fa4ec3e14855eb5936de66b22ad1c",
+        "workspace-clippy": "76b480475d978963eb9153645c632a36c0973f47577ff6e5e69926e75be8d2f2",
+        "native-build": "8a6ce6804252b81eed2484bc8059886a25aa2a0b70c2c38f0bfba55da3005812",
+        "js": "f7d9d2a778e835b555f839bbc3e0b300133bdb0973021188244aeee7c7ee25f6",
+        "python": "c66c2fde7152e08d93894f890d5c3adca621a9b74970879bc5c83ffe151e42a8"
+      },
+      "artifacts": "target/sound-design-persistence-closure/",
+      "environmentIncident": "/tmp tmpfs ENOSPC interrupted an app build and an independent crash matrix. Completed historical review artifacts moved intact to target/review-archives with original /tmp symlinks;affected checks rerun. Not a product finding.",
+      "next": "ADR016 section7 creation-options catalog/editable elven/northern presets/thin desktop configured preview-create-reopen/locked settings/pending-retry-CAS;then PDP1.5/1.6/22.9 productive lexicon,construction and combined tutorial;goal active",
+      "implementationAnnotatedDesignSha256": "04c2ed747bbee9827e58ef752d587f7ab7eff7cd2671dccf16a7556f7a0130dd",
+      "implementationFollowup": "author_sound_design_catalog_desktop"
+    },
+    {
+      "workPackage": "D5 author sound design",
+      "slice": "author_sound_design_catalog_desktop",
+      "date": "2026-11-05",
+      "implementationStatus": "catalog_and_configured_desktop_author_flow_locally_implemented_and_independently_ai_reviewed",
+      "scope": "ADR016 section7:stateless Rust options catalog;typed16 sounds/5 root templates/selected grammar requirements/1..16 weights/default and2 editable presets;thin preview4/create4/formal6 controls;restored immutable saved parameters;durable exact retry;default and old archives unchanged. No new core/storage writer or persisted schema.",
+      "subjectHead": "2a0784bb3f620655ee5c2a16105d1b1620784a02",
+      "subjectSha256": {
+        "crates/telysta-application/src/creation.rs": "d54c61a3c8614647023570f26dfeb4b44f96ea12ae4b9abdf0d413a1d1d2e77f",
+        "crates/telysta-application/src/lib.rs": "30ecc2f58bac7566c128bcb1a6f91d4ad47056ff2344a3c7bb063faaef131ea5",
+        "crates/telysta-application/examples/creation_options.rs": "d1f9212e959442ede1f67704beb5dc3aa85658abf35fcf9fcf2ecadee9a8aca3",
+        "crates/telysta-application/tests/creation_options.rs": "d1bb7f64cf6a15a9858f6bcbb6afe76578ec34e9ef5a31c2c4d46fec0a800020",
+        "apps/desktop/src-tauri/src/main.rs": "202cde9483331060897a19cc7545a214d06a2180290ce4a4b0c3a4bbe7704e77",
+        "apps/desktop/web/sound-design.js": "0cdf7861fac6e3da9e18e325de7a5655af61839be0d156419f9f0d087b93d2dd",
+        "apps/desktop/web/preview.js": "a71ac982ac19ae4a1096c2e3652e0597e90e734fcae941ea1d66ecadb0a9038e",
+        "apps/desktop/web/finite.js": "0d76f5c2336f063262862ec51275e3b73ba983e2b28fb7d0dd1e32e810ac2a09",
+        "apps/desktop/web/index.html": "4bc83dd627930312b3624f783e29b6f89adf3382ac6411066ada4af3116789e7",
+        "apps/desktop/web/styles.css": "e3c5b607d542e7a98c448c047763e0e1d4c0b38e306ac29d239cc85429d4401d",
+        "apps/desktop/tests/sound-design.test.cjs": "09ed6f9a248906b5087c44716eaa9a3fbc252eb5396f5b98d1fc89dee53c06b2",
+        "apps/desktop/tests/finite.test.cjs": "3e3ae1a4473f405598253638c8cacce9c532f925506f78c0f4fcc4bc251e1057",
+        "apps/desktop/tests/preview.test.cjs": "7c4a0119c0e4cd955d631086f89149ae5f0fc6d7cd3a75f3b06a412605f633b1",
+        "scripts/check_sound_design_browser.py": "2b6e201b8fd9cbc52511c9dc594208c7d67be47ef323ad6fd80ea675b32e1d99",
+        "scripts/check_finite_project_browser.py": "1aa407812a3bd9fd613bcd1183853d58e6c121bf4df9cc7d511c288c6e2d4925"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_bounded_catalog_and_desktop_slice_no_open_P0_P3_findings",
+          "artifacts": "/home/weiser/.cache/telysta-catalog-client-review-3p_xtq9i/",
+          "subjectIndexSha256": "4f6387054862b71391fa3d3694aed25d5e01ebf7de63f264e97e7537f64f9524",
+          "browserCallsSha256": "9cc4fd0e957d13fcb5d5fc8cb2d562992700ccc7093562f629c40af23fd656c1",
+          "executed": "Final JS56/catalog2 passed;both presets plus default generated under both profiles;final elven/northern two-profile48 real Rust calls and old full-page task passed;outside real page late-metadata A-to-B/close,late-preview success/failure,invalid draft checkbox/raw3.5 retention;two exact pre-sound v3 archives opened with all file bytes/manifest unchanged;default actual v1 creation has no generation;desktop390px screenshots,locked saved parameters,exact retry,same-snapshot Markdown,readonly-report-to-v4 routing inspected;all15 final source hashes rechecked unchanged.",
+          "limits": "No native Tauri IPC/download/cross-platform/real author acceptance;no repeat persistence crash matrix;no changes to repository code,fixtures,ADR or Gate."
+        }
+      ],
+      "rootVerification": {
+        "rust": "Rust1.88 application47 passed/8 suites;catalog2 final rerun covers6 configurations including default;workspace all-target Clippy plus final scoped application Clippy -D warnings;fmt;locked final Linux native build",
+        "js": "56 passed/0 failed",
+        "browser": "Old full-page regression and new48 real Rust requests passed. New tasks select/edit both presets;changed weights and omitted sounds;selected grammar conflict rejection;determinism;actual committed creation with lost response then page reload/exact original retry;canon/history/branches/read queries;reopen/identical manual export;desktop+390px no document overflow and screenshots actually viewed.",
+        "python": "compile/ruff/docs;744 passed+8 existing strict xfailed;752 executed",
+        "previousBoundary": "Core/storage source unchanged in this slice;previous workspace260 and384 real exits remain earlier evidence and were not rerun/added to current counts."
+      },
+      "rootLogSha256": {
+        "application": "834634327784b6a1c6bf3b88f4d8efda3442851fa61a834ac4efcd2e431ae778",
+        "catalog": "e1022485d48bf7fce098b90d43cbb35bde98f532140fd17ac6fdfce2c9638e5d",
+        "js": "88005f6dde7796837b65537e974b3d152040f259f757c58af4842d3360137226",
+        "browser": "1e231ba3c39878bb33b0632617f5bc9c09cb969643d5231761b7b57fdc2ff7f8",
+        "legacy-browser": "b62f10845228c88f79561890f8c902872bd6d6f9bbea31bbecdc2548216804af",
+        "workspace-clippy": "ef271ca516bd1c62c1d5c181923693998191b6c2857c65f5958078994ee21e45",
+        "app-clippy": "81d6cf9a82e4a6e057f4cbc83630e2f27c8725380f0e4623c54cbb8955841f59",
+        "native-build": "98dc19ce098da432a327a0c40afc380b6fac17b5e4be46b532871b22f0c75e70",
+        "python": "e38da1a10b4836590418d60be644fc96e70fb975cacf9a63c19ceee2dd8e3cf8"
+      },
+      "artifacts": "target/sound-design-client-closure/;target/sound-design-browser/",
+      "implementedAnnotatedDesignSha256": "0c0fb346e37aa5556f7419d587dd921ab99b65a16817d15d65b2d94c0f865651",
+      "next": "PDP22.9 bounded extensible lexeme/sense identities and explicit semantic compound/derivation,independent analysis/phones/same-snapshot teaching examples;retain combined REON/Lalox/Hymmnos goals,naming/scenes,local distribution and native/real-user evidence;goal active",
+      "implementationFollowup": "extensible_lexicon_design"
+    },
+    {
+      "workPackage": "D5 extensible lexical formation",
+      "slice": "extensible_lexicon_design",
+      "date": "2026-11-05",
+      "designStatus": "accepted_for_local_implementation",
+      "implementationStatus": "production_not_started;isolated_formation_probe_and_pre_v5_compatibility_baseline_only",
+      "scope": "ADR017 bounded stable lexeme/sense identity,multiple senses,explicit MaterialOf and SubjectParticipantOf,formation-time complete paradigms/canonical bases,current productive expressions versus lexicalized words,actual noun sentence use and explicit v5 upgrade design. Not LanguageState v3/ADR014 replacement;not a production word builder.",
+      "reviewedDesignSha256": "b7b536f9b8c14ebfb090bac6b9b77f7c1942a4c35c37d5fceadec8f3dc25b282",
+      "initialDesignSha256": "cd5768287588a838cb70c0d8985161e1990ac08e5a5cbac4fcae5850bfe2ff93",
+      "acceptedAnnotatedDesignSha256": "db38f66e8724c9813ed3043c2dc193ff6c20f3fe3e9f5d86a078b2a533237b18",
+      "reviews": [
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "author": false,
+          "verdict": "accept_bounded_language_form_history_design_no_open_P0_P3_findings",
+          "artifacts": "/home/weiser/.cache/telysta-adr17-linguistic-review-20261105/",
+          "sourceIndexSha256": "05a3d29445610b85d3e73f8ac293f6eded5a58180e1e39258ef81d92aa91c71a",
+          "reportSha256": "aad4fc8cac6e5d9c591034b2402942992b955a09d4793fed2fc694383ce5e18b",
+          "executed": "Actual private transform birth/SG-PL/conservative spelling counterexamples;all9841 builtin rule sequences length0..8 tested for bounded PL projections over5 hosts and invariant na;8 real old-core sentences independently analyzed;identity/polysemy/MaterialOf/subject-participant distinctions and revised cross-branch gaps reviewed.",
+          "limits": "No parent prototype/fixture or new lexical sentence implementation/v5 writer/client/exit recovery acceptance;birth validation and owner DAG depth/budget accounting remain implementation obligations."
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_identity_upgrade_provenance_compatibility_design_no_open_P0_P2_findings",
+          "artifacts": "/home/weiser/.cache/telysta-adr017-contract-review-hatvqh1i/",
+          "sourceIndexSha256": "5988652a47ffd7737f7f4d55947f726e99c3c908740e6bf7f854cb6f72d6f694",
+          "executed": "Full draft and existing entity/transaction/sample/canon/storage/comparison/impact path audit;v5 activation versus format,old-key-before-CAS,unchanged base dependency/source locks,global ID mint and full-language query dispatch.",
+          "closedFindings": [
+            {
+              "severity": "P2",
+              "finding": "A-created Sense referenced by project-global samples/canon could break B without that lexical layer or Sense.",
+              "resolution": "Source and confirmation anchors separate from current projection;LayerNotEnabled/SenseUnavailable typed gaps;no adoption/builtin substitution;per-view compare/LCA/impact before-after gaps including candidate births;independently rechecked and closed."
+            }
+          ],
+          "limits": "No v5 writer/new fixtures/parent prototype/real recovery runs;language/source verification outside this review scope."
+        }
+      ],
+      "prototype": {
+        "path": "experiments/lexical-expansion",
+        "authorTests": "9 passed/0 failed;actual original Rust transform called from test-only injected module in isolated copied core;birth/current distinctions,full SG-PL,zero/ordered parts,word boundaries,prefix/profile mismatch,canonical spelling/ambiguity and all4 predicate current-form nominalizations.",
+        "dependencyPolicy": "Offline metadata prunes only isolated workspace lock;selected registry package/version/source/checksum must be a subset of production lock. Earlier generation attempt selected newer cached versions and was rejected;production Cargo.lock unchanged.",
+        "limits": "No ID/sense graph,head reachability,LexicalMeaning analyzer,production writer or implementation acceptance."
+      },
+      "compatibilityBaseline": {
+        "path": "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json",
+        "sha256": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "states": 20,
+        "scope": "Actual current Rust1.88 CLI configured v4 states across2 profiles;editable elven/northern parameters constrained to CVCV;root/history/canon/branch/revoke/reconfirm. Exact dirty source,old binary/capture script and capture subject archived in target/pre-lexicon-contract before production lexical changes.",
+        "rootVerification": "All3 storage byte-baseline tests passed:14 pre-canon+20 pre-sound+20 pre-lexicon=54 actual states;manifest/request/five objects/authority/reopen;scoped Clippy/fmt passed. Original older24-state baseline not rerun this slice."
+      },
+      "subjectSha256": {
+        "experiments/lexical-expansion/probe.rs": "848831ca34a10320d25a46ce2130d4c28e09b2d9f1b8ff0769ef608545f7388b",
+        "experiments/lexical-expansion/run_probe.py": "457e460aa969f81a1bda53c49335ad11f09424c9727f590087917a46a7eff501",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "076e79693636d5b7c9f5877760f89807bd2c226f1db10a91142eb4ebf8752fe6"
+      },
+      "rootLogSha256": {
+        "capture": "de5ed894aaffaf8911832d4910fe33d67bb8d0f0c49d88f594750b77d6809e72",
+        "probe": "a20c2a6cfa21e7385c4bf5bdc5cb1c5e73d99001534004bbc3a5706a1e7bc16e",
+        "compatibility": "ec82a3f731a34fb161e0cd0d1af5f7677d44af0a3307d07c0ff5086743ab57c9",
+        "compatibility-clippy": "f8fc3e8c5d749c788a0ebf07c96c932ad1d300e43eae1e53a83fe376ed053d00",
+        "python": "3f17c2ad3f30e1400d6389ef64cc2cef4badcc249de7be090639c48de1ca5ae6"
+      },
+      "artifacts": "target/lexical-design-closure/",
+      "next": "ADR017 section10.3 sole Rust typed lexeme/sense graph,formation-time complete paradigm/query/independent analysis and teaching examples;then explicit v5 full replay/recovery/client. Goal remains active with full combined reference/grammar/naming/scenes/distribution objectives.",
+      "rootVerification": {
+        "prototype": "9 actual isolated Rust tests passed;not a production implementation review",
+        "compatibility": "3 integration tests passed across54 real saved states;new v4 expected bytes frozen before lexical production changes",
+        "quality": "Scoped storage Clippy -D warnings,workspace fmt,experiment runner Ruff;Python compile/ruff/docs,744 passed+8 existing strict xfailed,752 executed",
+        "unchangedProduction": "Current production kernel/application/desktop hashes match previously reviewed sound-design slices;no new v5 code or exit-matrix claim"
+      },
+      "implementationFollowup": "extensible_lexicon_kernel"
+    },
+    {
+      "workPackage": "D5 extensible lexical formation",
+      "slice": "extensible_lexicon_kernel",
+      "date": "2026-11-05",
+      "designStatus": "ADR017 accepted",
+      "implementationStatus": "independently_accepted_production_pure_kernel_only;v5_formal_writer_and_client_not_started",
+      "scope": "Sole Rust typed lexeme/sense graph;local immutable coin/add-sense/evolve;current free-SG material+head compounds and present-predicate subject-participant nominalization;complete birth SG/PL and future-rule projection;canonical bases;new nouns/productive expressions in actual SOV/SVO sentences;target-free inverse analysis and ambiguity;full-owner reports and same-snapshot teaching exercises. No new formal archive schema/implicit activation.",
+      "subjectIndexSha256": "534fae02676872cf0ad3fd9ef9cf7abc80e97e8028d8cc2ef270ee465eebd971",
+      "subjectSha256": {
+        "crates/telysta-core/src/preview/lexical/mod.rs": "e7313eefd71331e5c7eed68fbbd09521dbc99df18c7fe5e834c6e9735075d933",
+        "crates/telysta-core/src/preview/lexical/model.rs": "6a111bca01562cad227b324a9b6e72f3d6873ee1cadcb90982d2f3b8d0011415",
+        "crates/telysta-core/src/preview/lexical/query.rs": "941449e2499e7137099abe970903832e9d1a5300a3a735693c9b1359e6852b04",
+        "crates/telysta-core/src/preview/lexical/report.rs": "b51957c8379a1692606a5576c6850d93731c64a935e50f21041be2d53c82d5c2",
+        "crates/telysta-core/src/preview/lexical/tests.rs": "abb1098df46c36a33b327cdb557f3fb9a96a585c800be90424d5cb47babcabac",
+        "crates/telysta-core/tests/lexical_kernel.rs": "526e1d3a1a704428f03da6f76317152967e800c3e830e4f2964f08983b8c4d86",
+        "crates/telysta-core/examples/lexical_tutorial.rs": "b7cefd1a891b07b3ea6bc9faa4fd630cc2752dc21d4ee3f1edef8c24ef0f5b6e",
+        "crates/telysta-core/src/finite/model.rs": "03343db61746461cf8db7d3d544e85b1868f92dd74f0756ab01860ca1912d9a0",
+        "crates/telysta-core/src/preview/mod.rs": "042337dc70084e23f1aeb757085900d41b88f9755b4613afbff136e924ea88d5",
+        "crates/telysta-core/src/preview/grammar.rs": "67b965c2274af015233434f5d3c5e460d33a77c0b3868b3709c6654f1c6bfb1f",
+        "crates/telysta-core/src/preview/history.rs": "fd94a447966c6fa37b9b6448ec9b8181135d9da52afce72d7d31b920e96e09c8",
+        "crates/telysta-core/src/preview/phonology.rs": "219d4af699733545d48ed9498a29c97ba3747a5a384d268d4e83d317a7c81759",
+        "crates/telysta-core/src/preview/proof.rs": "f7483f39cf550677e1a51e1b01f2da96946e417d596b7ff81ebea50eabbb100d",
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "author": false,
+          "verdict": "accept_bounded_production_pure_kernel_slice_no_open_P0_P3",
+          "sourceIndexSha256": "534fae02676872cf0ad3fd9ef9cf7abc80e97e8028d8cc2ef270ee465eebd971",
+          "report": "/home/weiser/.cache/telysta-adr17-implementation-language-review-20261105/review-final.md",
+          "reportSha256": "f2fd436eec9282b307e5356b3416c2b84b7903fc6135873f098920768221dbc5",
+          "artifacts": "/home/weiser/.cache/telysta-adr17-implementation-language-review-20261105",
+          "executed": "41088 distinct intransitive oracle surfaces;4 targeted profile/spelling combinations;19 integration tests;4 tutorials;all14 final source hashes rechecked",
+          "closedFindings": [
+            {
+              "severity": "P1",
+              "finding": "SOV final-i-loss tutorial panicked after treating bound PL as a standalone word",
+              "resolution": "Project PL contribution from actual complete paradigms;PST shown in actual complete word;regression and independent closure"
+            },
+            {
+              "severity": "P2",
+              "finding": "2309B conservative sentence generated successfully outside the2048B analyzer domain",
+              "resolution": "Generation checks actual spelling bytes and returns InputTooLong;exact regression and independent closure"
+            }
+          ],
+          "limits": "Pure kernel only;declared FormationPoint not actual project DAG/source proof;no project-global reservations,v5 writer/replay/CAS/recovery/exit,new application/client,native IPC,naturalness or human usability acceptance"
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_bounded_production_pure_kernel_slice_no_open_P0_P3",
+          "sourceIndexSha256": "534fae02676872cf0ad3fd9ef9cf7abc80e97e8028d8cc2ef270ee465eebd971",
+          "report": "/home/weiser/.cache/telysta-lexical-kernel-review-d7ygcrfv/review.json",
+          "reportSha256": "4bbff8c6ba6fb4aff02c3721ac9b9f34ce21f71741ec1f3ef615ecd40138b004",
+          "artifacts": "/home/weiser/.cache/telysta-lexical-kernel-review-d7ygcrfv",
+          "executed": "10 adversarial probes;10624 distinct intransitive+384 transitive/spliced oracle surfaces;19 integration+1 prefix;54 actual frozen states in3 compatibility tests;3 old-profile/v1 checks;4 actual tutorials;missing Deserialize import probes correctly fail E0277;14 final hashes rechecked",
+          "limits": "Pure kernel only;declared FormationPoint not actual project DAG/source proof;no project-global reservations,v5 writer/replay/CAS/recovery/exit,new application/client,native IPC,naturalness or human usability acceptance"
+        }
+      ],
+      "rootVerification": {
+        "scope": "final 14-source frozen subject; old formats unchanged; no native IPC/cross-platform/v5 exit claim",
+        "core": {
+          "passed": 174,
+          "suites": 18,
+          "includesDocTests": 7
+        },
+        "lexicalIntegration": 19,
+        "privatePrefixUnit": 1,
+        "compatibility": {
+          "tests": 3,
+          "states": 54
+        },
+        "logs": {
+          "core-final": {
+            "path": "target/lexical-kernel-closure/core-final.log",
+            "sha256": "3afc87dd3d4abc9464547fa81cebf3d203f35993df079fdbf8cf2390a9d9051e"
+          },
+          "kernel-final": {
+            "path": "target/lexical-kernel-closure/kernel-final.log",
+            "sha256": "fca34a5b9f89d0fa885e4431c9922b14c085c2bf91648986674561512d7a625d"
+          },
+          "clippy-final": {
+            "path": "target/lexical-kernel-closure/clippy-final.log",
+            "sha256": "bbbc514c67e6d3bb4b484a14859a32fb019d52e33a54caa7c4f49bd3af57b04e"
+          },
+          "compatibility": {
+            "path": "target/lexical-kernel-closure/compatibility.log",
+            "sha256": "0330e15e6a9831d7110a484a4530070ce7897df741725b59bd4cfe8ee783f925"
+          },
+          "tutorial-build": {
+            "path": "target/lexical-kernel-closure/tutorial-build.log",
+            "sha256": "dc72858affe3eb7e6da57808d760965126eb6cb2422b34b4fed18a5dca25309d"
+          },
+          "python": {
+            "path": "target/lexical-kernel-closure/python.log",
+            "sha256": "4975bd6eed80f43db980b693375e76e757a86fc8d00ffe2627d2c28f5b506e30"
+          }
+        },
+        "fixtures": {
+          "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+          "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+          "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+          "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26"
+        },
+        "sourceIndexSha256": "534fae02676872cf0ad3fd9ef9cf7abc80e97e8028d8cc2ef270ee465eebd971",
+        "python": {
+          "passed": 744,
+          "existingStrictXfailed": 8,
+          "executed": 752,
+          "compileRuffDocs": "passed"
+        }
+      },
+      "runnableExample": "cargo +1.88.0 run --locked -p telysta-core --example lexical_tutorial -- svo conservative",
+      "tutorials": [
+        {
+          "profile": "sov",
+          "spelling": "phonemic",
+          "path": "target/lexical-kernel-closure/tutorial-sov-phonemic.md",
+          "bytes": 16228,
+          "sha256": "3612cf6593d18a75f507af9832844346a03d60b9dcf640660fcd9827b57f2e89",
+          "exercises": 4
+        },
+        {
+          "profile": "sov",
+          "spelling": "conservative",
+          "path": "target/lexical-kernel-closure/tutorial-sov-conservative.md",
+          "bytes": 15661,
+          "sha256": "2da5a7fc29c6e360c19d3e3ab53b5fc82518fab3bc87e62ffbf14f509fdf7a4b",
+          "exercises": 4
+        },
+        {
+          "profile": "svo",
+          "spelling": "phonemic",
+          "path": "target/lexical-kernel-closure/tutorial-svo-phonemic.md",
+          "bytes": 17418,
+          "sha256": "784f988c5afcb2e836f83691e971bc084ea7ec14ea99099ed45dfedbac8880b4",
+          "exercises": 4
+        },
+        {
+          "profile": "svo",
+          "spelling": "conservative",
+          "path": "target/lexical-kernel-closure/tutorial-svo-conservative.md",
+          "bytes": 16117,
+          "sha256": "8c5295b2ace88935817660ab8b64c511685c83d5227addb279c3dce155a17972",
+          "exercises": 4
+        }
+      ],
+      "prototypePromotion": "Original isolated probe/runner removed after byte comparison with target/lexical-design-closure/prototype archive;current examples call sole production kernel;dated design evidence remains historical.",
+      "research": [
+        "https://github.com/mhulden/foma/blob/master/foma/docs/simpleintro.md",
+        "https://cldf.clld.org/v1.0/terms.html"
+      ],
+      "artifacts": "target/lexical-kernel-closure",
+      "next": "ADR017 sections8/9 explicit v5 EnableLexicon/Coin/AddSense full-project history/source/global reservations and replay,old exact retry-before-CAS,lease/recovery/actual exits;then application lexical relation and thin desktop;remaining combined-reference grammar/names/scenes/distribution goal remains active.",
+      "unproven": [
+        "Actual DAG/branch/source reachability and project-global ID/capacity are future aggregate obligations;FormationPoint is declared only",
+        "No v5 formal save/reopen/recovery/exit implementation or acceptance",
+        "No new application/client/native IPC/cross-platform or human author/linguistic naturalness claim"
+      ],
+      "implementationFollowup": "extensible_lexicon_persistence"
+    },
+    {
+      "workPackage": "D5 extensible lexical formation",
+      "slice": "extensible_lexicon_persistence",
+      "date": "2026-11-06",
+      "designStatus": "ADR017 accepted",
+      "implementationStatus": "independently_accepted_v5_core_storage_and_legacy_app_guard;new_v7_application_and_client_pending",
+      "scope": "Explicit EnableLexicon/CoinNoun/AddNounSense with actual prior head/branch;HeadState per revision;global ID/capacity across inactive graph;unchanged base dependency/source bytes;source lexical contract;new typed lexical samples and Sense/Meaning canon;full replay;command/ledger/manifest/authority5/history4/samples3/proof4;existing lease/lookup-before-CAS/one-manifest recovery. Explicit bootstrap component API and full generic evaluate relation;private derived bootstrap cache;legacy app refuses incomplete projections.",
+      "subjectIndexSha256": "21d63ee90bcb222d5c1bb29b7b4332d92f4365fbf930f35d95f3739b51ca854a",
+      "subjectSha256": {
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db",
+        "Cargo.toml": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+        "crates/telysta-application/Cargo.toml": "7364fa16931776a91b2eb9a14ae616d419f780ac64ec101cbe3b1a805126c986",
+        "crates/telysta-application/examples/creation_options.rs": "d1f9212e959442ede1f67704beb5dc3aa85658abf35fcf9fcf2ecadee9a8aca3",
+        "crates/telysta-application/examples/finite_project.rs": "6926e93d744c725b7fd40d1c054bdea9d2f0bfed04497ed6fde83a0f1fdbe10b",
+        "crates/telysta-application/examples/preview_report.rs": "a1240afa33bd61d37cf88cb0f8081c2c6b8282c53fc220bd608088651f20bb32",
+        "crates/telysta-application/examples/speech_report.rs": "05388255db8a6ff78127b2789a85221bced0c90befdd33768e76d5adbe201833",
+        "crates/telysta-application/src/audio.rs": "69e4282c2f9563116b0372ea983cc2893250edddd41ed462d78b461f32ab4a68",
+        "crates/telysta-application/src/creation.rs": "d54c61a3c8614647023570f26dfeb4b44f96ea12ae4b9abdf0d413a1d1d2e77f",
+        "crates/telysta-application/src/finite/author_canon.rs": "9435b6811a4549de97a35cf4cf1452e100708413b47999908af171da80125b3c",
+        "crates/telysta-application/src/finite/comparison.rs": "4fcb5c9a29d6077de698afe14b6924f9af88ef6f3e016fcb971569cb0eeb0635",
+        "crates/telysta-application/src/finite/impact.rs": "2c4c8a60d9505fb9b0dafdfa0cd5026882bf3dd0601aaf8df6baa1ff94a5a470",
+        "crates/telysta-application/src/finite.rs": "93c31792ae261a0b355e901fcee211ea66f3d374cca4b5063368f6b7ed76ce55",
+        "crates/telysta-application/src/lib.rs": "30ecc2f58bac7566c128bcb1a6f91d4ad47056ff2344a3c7bb063faaef131ea5",
+        "crates/telysta-application/src/preview.rs": "7bdaad6b9527ad2915fa9ab8a69d21ba2dcd829ad8d278c7487defe280eab883",
+        "crates/telysta-application/tests/audio.rs": "a41da71549dbb4555768c6d944387a445db3a144d864500e97a9fd99ab5bfd4e",
+        "crates/telysta-application/tests/configured_language.rs": "9cb4b4ad93068095dcbe0e620c5472b481c3492cdad3fada357fab98f661b4b4",
+        "crates/telysta-application/tests/creation_options.rs": "d1bb7f64cf6a15a9858f6bcbb6afe76578ec34e9ef5a31c2c4d46fec0a800020",
+        "crates/telysta-application/tests/finite_application.rs": "340ba92ba4e42a02a310f228eb7cdd42b1e1e6bff92d36f9af29e90a55324e34",
+        "crates/telysta-application/tests/language_preview.rs": "5b8f31a66537c58d47cceb9ee87abeb0f0df3c154fdaffe85905619c9096e171",
+        "crates/telysta-application/tests/project_sessions.rs": "ba5b6e2d9e0b3a4f70b4f61dbd65266c6eea5bbe321671ce516f11766470179a",
+        "crates/telysta-core/Cargo.toml": "fdd81d317928fa3a5e228bea423e0e9c317cccd65250e4b6b82c727764eea557",
+        "crates/telysta-core/examples/basic_speech.rs": "16903f7acb3225c0842d00d36333945d0aa5367c7a808154b419286191a31513",
+        "crates/telysta-core/examples/language_preview.rs": "cf65c26b27c2dbd43103430c81dd04d14fb4d15949a3c3cde01528293f29af73",
+        "crates/telysta-core/examples/lexical_tutorial.rs": "b7cefd1a891b07b3ea6bc9faa4fd630cc2752dc21d4ee3f1edef8c24ef0f5b6e",
+        "crates/telysta-core/src/blueprint.rs": "f39e40d27716718d56bd8d6fa85f1757e4b219aa28cda8a0607b33aee265b8c3",
+        "crates/telysta-core/src/data.rs": "afc447f153d90ed7c64b77aca18c8dc6108995861396cfab609388b2ddc724c6",
+        "crates/telysta-core/src/execution_identity.rs": "bcc3df4c073ffa8b0416b9524434b61467f76777756411e416f85a5bff504e70",
+        "crates/telysta-core/src/finite/branches.rs": "303d14a4fabaf3684fea4a50496720cf985fcfea801b428986893806f787b89b",
+        "crates/telysta-core/src/finite/canon.rs": "982175b2a063052a945b1051e2787689833387fc0f7bd2454930ebeafbeea727",
+        "crates/telysta-core/src/finite/lexical.rs": "2cf6cf8736d3d8d709a3d89ffc57dc5ab8616718fe0858888fd181c12e0f6172",
+        "crates/telysta-core/src/finite/model.rs": "fbe8781a2ad44b3f1ee8dde71da7218cffd3367d84a863c859b61b2a909219f8",
+        "crates/telysta-core/src/finite/samples.rs": "3d350b12321b5bc89dd2781db70add0a6f92195a0bc03fdab901537a14c22bd2",
+        "crates/telysta-core/src/finite/transaction.rs": "a18dd5acf39912b84be50e86c126704f89fe4aad4a91418b7051cebdec4739a2",
+        "crates/telysta-core/src/finite.rs": "1da91b17a081eafff26d09929390dcef178cd1b0ea8517fe35b7ae7da9495604",
+        "crates/telysta-core/src/hash.rs": "b5411fba7020595b378d96e41522ee7f6cb0198cb2262cc9b2e93e726c2935fc",
+        "crates/telysta-core/src/identity.rs": "b099d6e96cbcdbd423aaade76f05dbcb15ec9f9964cec924794e35138aee4bcd",
+        "crates/telysta-core/src/lib.rs": "c9a49a0234994329aed8956363a8d743b4c329c4b38c6a073ca95562c802fbff",
+        "crates/telysta-core/src/operation.rs": "3656eb93c1169d137eb2b714d6e37a4adf4c5695522f2ab338f0590feca9d529",
+        "crates/telysta-core/src/preview/grammar.rs": "67b965c2274af015233434f5d3c5e460d33a77c0b3868b3709c6654f1c6bfb1f",
+        "crates/telysta-core/src/preview/history.rs": "fd94a447966c6fa37b9b6448ec9b8181135d9da52afce72d7d31b920e96e09c8",
+        "crates/telysta-core/src/preview/lexical/mod.rs": "cdb0268f2768e7597d6a00aa7741c39d82bf0b5bd161fc9633d7ed323f52590d",
+        "crates/telysta-core/src/preview/lexical/model.rs": "6a111bca01562cad227b324a9b6e72f3d6873ee1cadcb90982d2f3b8d0011415",
+        "crates/telysta-core/src/preview/lexical/query.rs": "941449e2499e7137099abe970903832e9d1a5300a3a735693c9b1359e6852b04",
+        "crates/telysta-core/src/preview/lexical/report.rs": "bfc8d92b99dd25c46e7d1b34eeaeffa9c0c434a749c2c04ac132b34ff4da1542",
+        "crates/telysta-core/src/preview/lexical/tests.rs": "ca0fc54d856c838fd4501546f7fa249f239187c379020d25034be92feee1c2cd",
+        "crates/telysta-core/src/preview/mod.rs": "042337dc70084e23f1aeb757085900d41b88f9755b4613afbff136e924ea88d5",
+        "crates/telysta-core/src/preview/phonology.rs": "219d4af699733545d48ed9498a29c97ba3747a5a384d268d4e83d317a7c81759",
+        "crates/telysta-core/src/preview/profile.rs": "8d4ffff2beb7049c73386c2774d27f3936deb368024265df8861c5d7bf6ff04d",
+        "crates/telysta-core/src/preview/proof.rs": "f7483f39cf550677e1a51e1b01f2da96946e417d596b7ff81ebea50eabbb100d",
+        "crates/telysta-core/src/preview/sound_design.rs": "fe51a3f8465ae7baa069eae88068afb349e826e45cbd0a5a244a92d0b8d44870",
+        "crates/telysta-core/src/project.rs": "a68da02e8525c60ea1a7b575f5cd4cff92752568b43b90d0e787f43e214c3c74",
+        "crates/telysta-core/src/rng.rs": "9580f46c5a12daeba8adbb27a0cd0ec5a08d337a3bbbd07b600565e1b1456cdc",
+        "crates/telysta-core/src/speech.rs": "640fb34aeee0841ddeb2c1eabae025c88f463605b4f4902888defd3bbe28938e",
+        "crates/telysta-core/src/state.rs": "dda4eed61423b334bdd31695cbd844e98344f66204265851e85853d2b5a395d1",
+        "crates/telysta-core/src/time.rs": "541610595e68f3a009105334e76bba6887fb69349bbbfc85a2ca6bb270068d69",
+        "crates/telysta-core/tests/adr_011_schema_records.rs": "3b5170d2f686bddbe3f941e53db858be9c460f6a81eccc0d10f1fb19e37a832f",
+        "crates/telysta-core/tests/configured_sound_language.rs": "aecdb0b2f0681a0fab90ebe808931dcc93163477127e1053a8be6197fa4f08e2",
+        "crates/telysta-core/tests/execution_identity.rs": "248acb4d17a4c2646bb81f45229f69930dbd8ed593c973e3d395b6c06206cd2a",
+        "crates/telysta-core/tests/finite_branches.rs": "54847fd16f1566fee29a3d31376cc18c4c1c71d007aae3151631bb8713cc2129",
+        "crates/telysta-core/tests/finite_byte_compatibility.rs": "f97e5aa8ae1b53be0545f09e2b868c72ca92c4ddba65a375012949243bed5acb",
+        "crates/telysta-core/tests/finite_canon.rs": "70582e7a6f99ea166262aa1269e50fcd61f2feb659920b43863d57ea3a40b0e2",
+        "crates/telysta-core/tests/finite_lexical.rs": "aefece67318f88c7170ddfa8f03917aed16cf6bc1955bc1e0746e4289042be73",
+        "crates/telysta-core/tests/finite_project.rs": "34be8978f66750ca6257c305e17db45bf869dfdcce06baecaad8c40f42531dcc",
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+        "crates/telysta-core/tests/fixtures/profile_compatibility_v1.json": "46c2609b9d59a3f1ec942e06c2720c5ff1ea2b443ce7d20a4fa8ddf45334b9b6",
+        "crates/telysta-core/tests/isolating_profile.rs": "179ba980fc47f0aeb6ebf6484af5171fb8b7598f58276ba5b8d2ec6ebd555a32",
+        "crates/telysta-core/tests/language_preview.rs": "0e334cac3b958915b37ac45d92acf725e8b2189d71a38a9b0fa66798169c6604",
+        "crates/telysta-core/tests/lexical_kernel.rs": "526e1d3a1a704428f03da6f76317152967e800c3e830e4f2964f08983b8c4d86",
+        "crates/telysta-core/tests/materialization_proof.rs": "8681d15a74301bee61c5bbcd1e80f5f9d4a3ce42d8cf8bb891bc70ebe372985a",
+        "crates/telysta-core/tests/operation_inputs.rs": "31f91b89f38523a24ddfd7060f7a44028ca73eb4fbcbb60ab4accdeda6c12adc",
+        "crates/telysta-core/tests/preview_history.rs": "dabc8db59b934398ce6fae29e4412ce9543398901bffc7102c30e9de2084522c",
+        "crates/telysta-core/tests/profile_compatibility.rs": "ae8adfa4b10f4b076cd9e574965cb748fb41dc25cdb13bc8081b00b9b5e04173",
+        "crates/telysta-core/tests/project_authority_review.rs": "af7ec7d9164ff45670a85fdc07e25a3baac4fe0f1be8028ed768a0217f3ff991",
+        "crates/telysta-core/tests/rng_known_answers.rs": "c8fb60d29b5ed65866a1b14360b3e96f971101c975a98f9dac25830b7d002c49",
+        "crates/telysta-storage/Cargo.toml": "3a5dcc33336a5155dc051291b83366a6ee748b51de92e5bd27a7900003dcd118",
+        "crates/telysta-storage/examples/lexical_project.rs": "3809d9342f578802b36c57af5416e32ef963e7e155e0de6cc62f0aa87b0a2691",
+        "crates/telysta-storage/src/finite/tests/lexical.rs": "0ba2b9883522bc9d3bbc29b0919b8cee07a62964090948056b23ae3ce150fd8d",
+        "crates/telysta-storage/src/finite/tests.rs": "6a275d62be5466c13f6a4a3820b09ac01365f812456183948563f98d27d90448",
+        "crates/telysta-storage/src/finite.rs": "089fe5b2c3026c11c3b94365ead41ee0da05b976c560ceec2c8f1fa3225b8ede",
+        "crates/telysta-storage/src/lib.rs": "aa8fda5c68e8e4fc63749e73e3245204bd5d9a3d8aac6400c08d98299e6bbcdf",
+        "crates/telysta-storage/src/session.rs": "34edd9a893f6b92e807237f088dc164a421bc198bb38eb04d4ed67bbc0730b38",
+        "crates/telysta-storage/tests/finite_configured.rs": "0e5dba457f47d09a6c13be0ae64282fa13c26aaf30a50267fe731cedbf1f6035",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "076e79693636d5b7c9f5877760f89807bd2c226f1db10a91142eb4ebf8752fe6"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "author": false,
+          "verdict": "accept_frozen_v5_core_storage_explicit_bootstrap_derived_cache_and_legacy_protocol_guard_no_open_P0_P3",
+          "subjectIndexSha256": "21d63ee90bcb222d5c1bb29b7b4332d92f4365fbf930f35d95f3739b51ca854a",
+          "report": "/home/weiser/.cache/telysta-adr17-v5-language-review-20261105/review-final.md",
+          "reportSha256": "7227ab1ac181e017221b10fc732a60d5263d01ef5199dc3e2c1f5ad9d040a916",
+          "artifacts": "/home/weiser/.cache/telysta-adr17-v5-language-review-20261105",
+          "executed": "87 hashes;4 actual normal/configured SOV/SVO disk lifecycles;real branch prefix and late-born apa->aba/absolute step1;invalid complete-word candidate preserves authority/objects;typed canon no reinterpretation and cross-branch revocation;4 uncached archives reopened with cached kernel;9 core integration+1 old app guard",
+          "closedFindings": [
+            {
+              "severity": "P2",
+              "id": "V5-LF-01",
+              "finding": "Generic language/language_at getters exposed bootstrap-only unique analysis while active lexical relation was ambiguous",
+              "resolution": "Removed unscoped getters;explicit bootstrap component APIs;generic evaluate/evaluate_at dispatch full HeadState;exact disk counterexample independently rechecked"
+            }
+          ],
+          "limits": "No independent rerun of complete exit matrix/294 suites/54 baseline;no v7 new app/client/native IPC/naturalness claim"
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept_frozen_v5_core_storage_explicit_bootstrap_derived_cache_and_legacy_protocol_guard_no_open_P0_P3",
+          "subjectIndexSha256": "21d63ee90bcb222d5c1bb29b7b4332d92f4365fbf930f35d95f3739b51ca854a",
+          "report": "/home/weiser/.cache/telysta-v5-persistence-review-ddhtro2x/review-final.json",
+          "reportSha256": "fedaf06234fd9b10db0b19e9bf3f0772dee6f481d27b438ffd3876ae49767e2f",
+          "artifacts": "/home/weiser/.cache/telysta-v5-persistence-review-ddhtro2x",
+          "executed": "87 hashes;192 actual process exits over8 mutation kinds x2 profiles x12 boundaries (954.13s);128 global Sense capacity followed by empty-dictionary fork overflow (1177.04s);multiple independent public API probe batches;54 old stored states;final cache/private prefix tests;32 generated states/224 files read_bytes comparison",
+          "subjectNotes": "Exit/capacity execution used uncached candidates;final private cache delta separately reviewed/invalidation-tested and32-state byte equivalence verified;production storage writer unchanged. Final87 index checked without claiming every old run used finalhash.",
+          "limits": "Did not run additional planned72 spelling/select/revoke exits;no v7 application/client/human task acceptance"
+        }
+      ],
+      "rootVerification": {
+        "passed": 294,
+        "suites": 31,
+        "sourceIndexSha256": "21d63ee90bcb222d5c1bb29b7b4332d92f4365fbf930f35d95f3739b51ca854a",
+        "files": 87,
+        "newCoreTests": 9,
+        "newActualProcessExits": 192,
+        "olderActualProcessExitsRerun": 384,
+        "oldRealByteStates": 54,
+        "scope": "Three crates;not whole native IPC/runtime or cross-platform;includes expected compile-fail doc tests",
+        "quality": "Rust1.88 all-target3crate Clippy -D warnings;Linux native workspace check;Python compile/ruff/docs 744 passed+8 existing strictxfail/752 executed",
+        "logs": {
+          "full-final": {
+            "path": "target/lexical-v5-closure/full-final.log",
+            "sha256": "ade18f2d1c0f03e978bf086450d6a3cac8fd9a96ddb5ec83b39f209be221bc32"
+          },
+          "clippy-final": {
+            "path": "target/lexical-v5-closure/clippy-final.log",
+            "sha256": "23b64cdfd0152e13ab597b2420fca0f3d75e55f3f2374e7d697531986e66e311"
+          },
+          "native-check": {
+            "path": "target/lexical-v5-closure/native-check.log",
+            "sha256": "23840e85e2ce613d3d375353b16cbdc368993e072bf522e177aeb7c707ae7c70"
+          },
+          "python": {
+            "path": "target/lexical-v5-closure/python.log",
+            "sha256": "9c2ca7db76b4fcc8ccd4ce7649b3ace3b0527346726f26de0820752a5ec6afb2"
+          },
+          "initial-exits-assembly-failed": {
+            "path": "target/lexical-v5-closure/initial-exits-assembly-failed.log",
+            "sha256": "570380ab92138a7cc37b132e23c43945d59079ff845a8baae5b844ce56f307b3"
+          },
+          "pre-cache-capacity": {
+            "path": "target/lexical-v5-closure/pre-cache-capacity.log",
+            "sha256": "39385fb8691351d51468a2873d5ffba8c00a01f2448f0b53f73ae49426b820aa"
+          }
+        },
+        "initialFailedRun": "735.45s matrix failed ENOENT when author rebuilt same target unlinking current_exe;not counted;frozen artifacts full suite rerun passed"
+      },
+      "fixturesSha256": {
+        "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26"
+      },
+      "example": "cargo +1.88.0 run --locked -p telysta-storage --example lexical_project -- NEW_DIRECTORY svo",
+      "exampleVerification": [
+        {
+          "profile": "sov",
+          "projectRoot": "target/lexical-v5-closure/final-sov",
+          "elapsedSeconds": 6.803409331000239,
+          "exactPreCacheFiles": 21,
+          "manifestSha256": "db7a916d70e7f86f1521d379f4bab1a19c4e2f2b29f597883c1411589d1e3656",
+          "outputSha256": "a2e902c118a092547343e8d5a06bd547d5a1c3953c3a630aa2d6812dfc751bcd"
+        },
+        {
+          "profile": "svo",
+          "projectRoot": "target/lexical-v5-closure/final-svo",
+          "elapsedSeconds": 8.421017840999866,
+          "exactPreCacheFiles": 21,
+          "manifestSha256": "bc5680d0d0841002ee810a88ce3cba1c3033af5c45d09271f6ce0fa55264a796",
+          "outputSha256": "c17f0519d26ad50670bc92758cad0887c8fd3f363da9723cbdd38dc229275db2"
+        }
+      ],
+      "cacheEquivalence": "Author captured real pre-cache SOV/SVO graphs and compared42 manifest/all-object files byte-for-byte;independent storage review compared32 states/224 files;cache is derived,private,not imported or fingerprint input;fresh invalidation tests executed. No performance benchmark claim.",
+      "reviewInterruption": "Both agents hit service limit before final acceptance;root checked clock Nov6 02:12 beyond stated02:11 and continued existing tasks/observed completed handles;no limit error or observation silence counted as acceptance.",
+      "research": [
+        "https://git-scm.com/docs/git-update-ref",
+        "https://www.sqlite.org/atomiccommit.html"
+      ],
+      "artifacts": "target/lexical-v5-closure",
+      "next": "ADR017 section9 full v7 application and versioned read-only lexical relation/formation preview/catalog/complete comparison-impact-canon-manual reports,then thin desktop author flow;combined-reference grammar,naming/scenes,release/human evidence goal remains active.",
+      "unproven": [
+        "No new v7 application or v5 desktop workflow;old app guards explicitly reject new writes/full projections",
+        "No native IPC execution,cross-platform release,power-loss/network-filesystem guarantee or human author/naturalness evidence",
+        "No new global GateEvidence status;historical gates unchanged"
+      ]
+    },
+    {
+      "workPackage": "D5 extensible lexical formation",
+      "slice": "extensible_lexicon_application",
+      "date": "2026-11-06",
+      "designStatus": "ADR017 accepted",
+      "implementationStatus": "independently_accepted_v7_application_and_readonly_v5;desktop_lexical_flow_pending",
+      "scope": "Full actual-head lexical projection;closed read envelope5;response7 submit/open/recover and old read adapters;complete SG/PL and predicate PRS/PST words, registered full-form peers, independent readings, source/current/intent, typed historical inputs, true LCA, pure same-request change impact, advisory Rust ID command drafts and formal teaching export. Two readonly core presentation exports;no core finite/storage writer delta.",
+      "subjectIndexSha256": "bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7",
+      "subjectSha256": {
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db",
+        "Cargo.toml": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+        "crates/telysta-application/Cargo.toml": "7364fa16931776a91b2eb9a14ae616d419f780ac64ec101cbe3b1a805126c986",
+        "crates/telysta-application/examples/creation_options.rs": "d1f9212e959442ede1f67704beb5dc3aa85658abf35fcf9fcf2ecadee9a8aca3",
+        "crates/telysta-application/examples/finite_project.rs": "6926e93d744c725b7fd40d1c054bdea9d2f0bfed04497ed6fde83a0f1fdbe10b",
+        "crates/telysta-application/examples/preview_report.rs": "a1240afa33bd61d37cf88cb0f8081c2c6b8282c53fc220bd608088651f20bb32",
+        "crates/telysta-application/examples/speech_report.rs": "05388255db8a6ff78127b2789a85221bced0c90befdd33768e76d5adbe201833",
+        "crates/telysta-application/src/audio.rs": "69e4282c2f9563116b0372ea983cc2893250edddd41ed462d78b461f32ab4a68",
+        "crates/telysta-application/src/creation.rs": "d54c61a3c8614647023570f26dfeb4b44f96ea12ae4b9abdf0d413a1d1d2e77f",
+        "crates/telysta-application/src/finite/author_canon.rs": "9435b6811a4549de97a35cf4cf1452e100708413b47999908af171da80125b3c",
+        "crates/telysta-application/src/finite/comparison.rs": "4fcb5c9a29d6077de698afe14b6924f9af88ef6f3e016fcb971569cb0eeb0635",
+        "crates/telysta-application/src/finite/impact.rs": "2c4c8a60d9505fb9b0dafdfa0cd5026882bf3dd0601aaf8df6baa1ff94a5a470",
+        "crates/telysta-application/src/finite/lexical/compare.rs": "b743cd9d26312d210f2939b312e23cc3525c410a2b0eef3a35d879749ba3dfff",
+        "crates/telysta-application/src/finite/lexical/manual.rs": "b6bc2da8de7f61a4ffcd79d06a55a2c0b9a4aed605b937a6ff07acf057698237",
+        "crates/telysta-application/src/finite/lexical/mod.rs": "cc42f5478d22c7fc95c9636e721035e4b66f93b9939265df111ad6e2a87d3a45",
+        "crates/telysta-application/src/finite/lexical/model.rs": "81062ae5cc83f6eed60c409284730eba28a6f2c8b779394891c1946a4ccbcc83",
+        "crates/telysta-application/src/finite/lexical/projection.rs": "9978696ac8feeac6b45bd82327b500823f28e12277b8f27bff32d1b3fc916ea1",
+        "crates/telysta-application/src/finite.rs": "8453ad9c52e1bcf26b253e0cb7acf01a9282ae5da14553e88421e582ec45e145",
+        "crates/telysta-application/src/lib.rs": "30ecc2f58bac7566c128bcb1a6f91d4ad47056ff2344a3c7bb063faaef131ea5",
+        "crates/telysta-application/src/preview.rs": "7bdaad6b9527ad2915fa9ab8a69d21ba2dcd829ad8d278c7487defe280eab883",
+        "crates/telysta-application/tests/audio.rs": "a41da71549dbb4555768c6d944387a445db3a144d864500e97a9fd99ab5bfd4e",
+        "crates/telysta-application/tests/configured_language.rs": "9cb4b4ad93068095dcbe0e620c5472b481c3492cdad3fada357fab98f661b4b4",
+        "crates/telysta-application/tests/creation_options.rs": "d1bb7f64cf6a15a9858f6bcbb6afe76578ec34e9ef5a31c2c4d46fec0a800020",
+        "crates/telysta-application/tests/finite_application.rs": "6f7e45206514f5f8e5db4b1cddb54d980fdd92dad2623572a2478b06e0b48df2",
+        "crates/telysta-application/tests/language_preview.rs": "5b8f31a66537c58d47cceb9ee87abeb0f0df3c154fdaffe85905619c9096e171",
+        "crates/telysta-application/tests/lexical_application.rs": "2108d7fda1a9c687e61ad3ad992d8b284f26c3827bae564ceedf1714ed3ae5f9",
+        "crates/telysta-application/tests/project_sessions.rs": "ba5b6e2d9e0b3a4f70b4f61dbd65266c6eea5bbe321671ce516f11766470179a",
+        "crates/telysta-core/Cargo.toml": "fdd81d317928fa3a5e228bea423e0e9c317cccd65250e4b6b82c727764eea557",
+        "crates/telysta-core/examples/basic_speech.rs": "16903f7acb3225c0842d00d36333945d0aa5367c7a808154b419286191a31513",
+        "crates/telysta-core/examples/language_preview.rs": "cf65c26b27c2dbd43103430c81dd04d14fb4d15949a3c3cde01528293f29af73",
+        "crates/telysta-core/examples/lexical_tutorial.rs": "b7cefd1a891b07b3ea6bc9faa4fd630cc2752dc21d4ee3f1edef8c24ef0f5b6e",
+        "crates/telysta-core/src/blueprint.rs": "f39e40d27716718d56bd8d6fa85f1757e4b219aa28cda8a0607b33aee265b8c3",
+        "crates/telysta-core/src/data.rs": "afc447f153d90ed7c64b77aca18c8dc6108995861396cfab609388b2ddc724c6",
+        "crates/telysta-core/src/execution_identity.rs": "bcc3df4c073ffa8b0416b9524434b61467f76777756411e416f85a5bff504e70",
+        "crates/telysta-core/src/finite/branches.rs": "303d14a4fabaf3684fea4a50496720cf985fcfea801b428986893806f787b89b",
+        "crates/telysta-core/src/finite/canon.rs": "982175b2a063052a945b1051e2787689833387fc0f7bd2454930ebeafbeea727",
+        "crates/telysta-core/src/finite/lexical.rs": "2cf6cf8736d3d8d709a3d89ffc57dc5ab8616718fe0858888fd181c12e0f6172",
+        "crates/telysta-core/src/finite/model.rs": "fbe8781a2ad44b3f1ee8dde71da7218cffd3367d84a863c859b61b2a909219f8",
+        "crates/telysta-core/src/finite/samples.rs": "3d350b12321b5bc89dd2781db70add0a6f92195a0bc03fdab901537a14c22bd2",
+        "crates/telysta-core/src/finite/transaction.rs": "a18dd5acf39912b84be50e86c126704f89fe4aad4a91418b7051cebdec4739a2",
+        "crates/telysta-core/src/finite.rs": "1da91b17a081eafff26d09929390dcef178cd1b0ea8517fe35b7ae7da9495604",
+        "crates/telysta-core/src/hash.rs": "b5411fba7020595b378d96e41522ee7f6cb0198cb2262cc9b2e93e726c2935fc",
+        "crates/telysta-core/src/identity.rs": "b099d6e96cbcdbd423aaade76f05dbcb15ec9f9964cec924794e35138aee4bcd",
+        "crates/telysta-core/src/lib.rs": "c9a49a0234994329aed8956363a8d743b4c329c4b38c6a073ca95562c802fbff",
+        "crates/telysta-core/src/operation.rs": "3656eb93c1169d137eb2b714d6e37a4adf4c5695522f2ab338f0590feca9d529",
+        "crates/telysta-core/src/preview/grammar.rs": "3e2674b2685f01ce4e276706666c36fcdd7cf1c219c849926ccb72584c2e61d8",
+        "crates/telysta-core/src/preview/history.rs": "fd94a447966c6fa37b9b6448ec9b8181135d9da52afce72d7d31b920e96e09c8",
+        "crates/telysta-core/src/preview/lexical/mod.rs": "cdb0268f2768e7597d6a00aa7741c39d82bf0b5bd161fc9633d7ed323f52590d",
+        "crates/telysta-core/src/preview/lexical/model.rs": "6a111bca01562cad227b324a9b6e72f3d6873ee1cadcb90982d2f3b8d0011415",
+        "crates/telysta-core/src/preview/lexical/query.rs": "941449e2499e7137099abe970903832e9d1a5300a3a735693c9b1359e6852b04",
+        "crates/telysta-core/src/preview/lexical/report.rs": "7433dc23e742068537a59e45dc500657debae7f4b929ed9cf4fcaccce93f3848",
+        "crates/telysta-core/src/preview/lexical/tests.rs": "ca0fc54d856c838fd4501546f7fa249f239187c379020d25034be92feee1c2cd",
+        "crates/telysta-core/src/preview/mod.rs": "042337dc70084e23f1aeb757085900d41b88f9755b4613afbff136e924ea88d5",
+        "crates/telysta-core/src/preview/phonology.rs": "219d4af699733545d48ed9498a29c97ba3747a5a384d268d4e83d317a7c81759",
+        "crates/telysta-core/src/preview/profile.rs": "8d4ffff2beb7049c73386c2774d27f3936deb368024265df8861c5d7bf6ff04d",
+        "crates/telysta-core/src/preview/proof.rs": "f7483f39cf550677e1a51e1b01f2da96946e417d596b7ff81ebea50eabbb100d",
+        "crates/telysta-core/src/preview/sound_design.rs": "fe51a3f8465ae7baa069eae88068afb349e826e45cbd0a5a244a92d0b8d44870",
+        "crates/telysta-core/src/project.rs": "a68da02e8525c60ea1a7b575f5cd4cff92752568b43b90d0e787f43e214c3c74",
+        "crates/telysta-core/src/rng.rs": "9580f46c5a12daeba8adbb27a0cd0ec5a08d337a3bbbd07b600565e1b1456cdc",
+        "crates/telysta-core/src/speech.rs": "640fb34aeee0841ddeb2c1eabae025c88f463605b4f4902888defd3bbe28938e",
+        "crates/telysta-core/src/state.rs": "dda4eed61423b334bdd31695cbd844e98344f66204265851e85853d2b5a395d1",
+        "crates/telysta-core/src/time.rs": "541610595e68f3a009105334e76bba6887fb69349bbbfc85a2ca6bb270068d69",
+        "crates/telysta-core/tests/adr_011_schema_records.rs": "3b5170d2f686bddbe3f941e53db858be9c460f6a81eccc0d10f1fb19e37a832f",
+        "crates/telysta-core/tests/configured_sound_language.rs": "aecdb0b2f0681a0fab90ebe808931dcc93163477127e1053a8be6197fa4f08e2",
+        "crates/telysta-core/tests/execution_identity.rs": "248acb4d17a4c2646bb81f45229f69930dbd8ed593c973e3d395b6c06206cd2a",
+        "crates/telysta-core/tests/finite_branches.rs": "54847fd16f1566fee29a3d31376cc18c4c1c71d007aae3151631bb8713cc2129",
+        "crates/telysta-core/tests/finite_byte_compatibility.rs": "f97e5aa8ae1b53be0545f09e2b868c72ca92c4ddba65a375012949243bed5acb",
+        "crates/telysta-core/tests/finite_canon.rs": "70582e7a6f99ea166262aa1269e50fcd61f2feb659920b43863d57ea3a40b0e2",
+        "crates/telysta-core/tests/finite_lexical.rs": "aefece67318f88c7170ddfa8f03917aed16cf6bc1955bc1e0746e4289042be73",
+        "crates/telysta-core/tests/finite_project.rs": "34be8978f66750ca6257c305e17db45bf869dfdcce06baecaad8c40f42531dcc",
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+        "crates/telysta-core/tests/fixtures/profile_compatibility_v1.json": "46c2609b9d59a3f1ec942e06c2720c5ff1ea2b443ce7d20a4fa8ddf45334b9b6",
+        "crates/telysta-core/tests/isolating_profile.rs": "179ba980fc47f0aeb6ebf6484af5171fb8b7598f58276ba5b8d2ec6ebd555a32",
+        "crates/telysta-core/tests/language_preview.rs": "0e334cac3b958915b37ac45d92acf725e8b2189d71a38a9b0fa66798169c6604",
+        "crates/telysta-core/tests/lexical_kernel.rs": "526e1d3a1a704428f03da6f76317152967e800c3e830e4f2964f08983b8c4d86",
+        "crates/telysta-core/tests/materialization_proof.rs": "8681d15a74301bee61c5bbcd1e80f5f9d4a3ce42d8cf8bb891bc70ebe372985a",
+        "crates/telysta-core/tests/operation_inputs.rs": "31f91b89f38523a24ddfd7060f7a44028ca73eb4fbcbb60ab4accdeda6c12adc",
+        "crates/telysta-core/tests/preview_history.rs": "dabc8db59b934398ce6fae29e4412ce9543398901bffc7102c30e9de2084522c",
+        "crates/telysta-core/tests/profile_compatibility.rs": "ae8adfa4b10f4b076cd9e574965cb748fb41dc25cdb13bc8081b00b9b5e04173",
+        "crates/telysta-core/tests/project_authority_review.rs": "af7ec7d9164ff45670a85fdc07e25a3baac4fe0f1be8028ed768a0217f3ff991",
+        "crates/telysta-core/tests/rng_known_answers.rs": "c8fb60d29b5ed65866a1b14360b3e96f971101c975a98f9dac25830b7d002c49",
+        "crates/telysta-storage/Cargo.toml": "3a5dcc33336a5155dc051291b83366a6ee748b51de92e5bd27a7900003dcd118",
+        "crates/telysta-storage/examples/lexical_project.rs": "3809d9342f578802b36c57af5416e32ef963e7e155e0de6cc62f0aa87b0a2691",
+        "crates/telysta-storage/src/finite/tests/lexical.rs": "0ba2b9883522bc9d3bbc29b0919b8cee07a62964090948056b23ae3ce150fd8d",
+        "crates/telysta-storage/src/finite/tests.rs": "6a275d62be5466c13f6a4a3820b09ac01365f812456183948563f98d27d90448",
+        "crates/telysta-storage/src/finite.rs": "089fe5b2c3026c11c3b94365ead41ee0da05b976c560ceec2c8f1fa3225b8ede",
+        "crates/telysta-storage/src/lib.rs": "aa8fda5c68e8e4fc63749e73e3245204bd5d9a3d8aac6400c08d98299e6bbcdf",
+        "crates/telysta-storage/src/session.rs": "34edd9a893f6b92e807237f088dc164a421bc198bb38eb04d4ed67bbc0730b38",
+        "crates/telysta-storage/tests/finite_configured.rs": "0e5dba457f47d09a6c13be0ae64282fa13c26aaf30a50267fe731cedbf1f6035",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "076e79693636d5b7c9f5877760f89807bd2c226f1db10a91142eb4ebf8752fe6",
+        "scripts/check_lexical_application.py": "c98db38fdc75c7d09318ddadaa395eb0928168eace14dd0c19cc61f62e32f519"
+      },
+      "reviews": [
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "author": false,
+          "verdict": "accept-application-v7-and-read-envelope-v5-slice",
+          "subjectIndexSha256": "bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7",
+          "report": "/home/weiser/.cache/telysta-adr17-app-language-review-20261106/review-final.md",
+          "reportSha256": "9514b14a47bef1bc1ae362aa5e518e1c30cba50d9c80814af12491ebe9dbbeec",
+          "artifacts": "/home/weiser/.cache/telysta-adr17-app-language-review-20261106",
+          "closedFindings": [
+            {
+              "id": "APP-LF-01",
+              "severity": "P2",
+              "confidence": "high",
+              "title": "formation previews omitted registered homophone/homograph peers"
+            },
+            {
+              "id": "APP-LF-02",
+              "severity": "P2",
+              "confidence": "high",
+              "title": "legacy meaning requests were converted into unsupported lexical requests at inactive heads"
+            }
+          ],
+          "openFindings": [],
+          "executed": "94 hashes;independent complete full-form slot matching over2 profiles/2 spellings including configured CV and multiword noun-PL/predicate-PST collisions;12 formation previews;source/intent/polysemy/no-hit and before-missing/after-available;4 sourceHash rows;8 inactive-head teaching examples;10 final app tests;4 original pure manuals byte-identical",
+          "limits": "Did not independently rerun root76 stdio requests or full storage exit/whole workspace tests;no desktop/native IPC/auxiliary grammar/naturalness acceptance"
+        },
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "author": false,
+          "verdict": "accept the frozen ADR017 section9 application v7/readonly envelope5 slice, draft preparation, full projections and formal tutorial; not desktop/native IPC",
+          "subjectIndexSha256": "bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7",
+          "report": "/home/weiser/.cache/telysta-app-v7-review-88img0a8/review-final.json",
+          "reportSha256": "6e1e43194d6dcad9dcc6abd09c836fb6895dd2d7d31257a00f1e22f78f889845",
+          "artifacts": "/home/weiser/.cache/telysta-app-v7-review-88img0a8",
+          "closedFindings": [
+            {
+              "id": "APP7-1",
+              "severity": "P2",
+              "status": "closed and independently retested",
+              "trigger": "root -> EnableLexicon on main -> fork old to unactivated root; send original Meaning via legacy comparison envelope v2"
+            },
+            {
+              "id": "APP7-2",
+              "severity": "P2",
+              "status": "closed and independently retested",
+              "trigger": "newly enabled saved language opened with query:null and no accepted sentence samples"
+            },
+            {
+              "id": "APP7-3",
+              "severity": "P3",
+              "status": "closed and independently retested",
+              "trigger": "readonly Evaluate of an unknown temporary SurfaceText"
+            }
+          ],
+          "openFindings": [],
+          "executed": "94 hashes;10 final app tests;8 independent probes/8 author-flow scenarios;76 actual stdio calls;54 old states/252 complete raw responses and4 pure manuals byte-identical;4 postcommit projection-error scenarios/40 actual calls",
+          "faultScope": "External response_v7 error injection only;already-published valid recovery coordination records reconstructed from actual Rust pre/post manifest/request/hash;not a crash/durability matrix",
+          "limits": [
+            "No desktop/browser client, programmatic input invalidation or late browser response handling, Tauri/native IPC, human author usability or platform release validation was executed or accepted.",
+            "No new storage process-exit/power-loss/CAS recovery matrix was run in this application review; unchanged core/storage persistence is separately accepted. The injected postcommit recovery probe uses a reconstructed valid already-published coordination record and is not a crash experiment.",
+            "No new lexical basic-speech protocol/audio capability, expanded predicate valency or unrestricted grammar/linguistic naturalness is claimed.",
+            "Hash-verifying all 94 indexed files does not mean unrelated unchanged files were newly audited line-by-line.",
+            "Whole workspace/core suites, Clippy, native checks and Python suites reported by coordinator are not counted as independent executions here."
+          ]
+        }
+      ],
+      "rootVerification": {
+        "sourceIndexSha256": "bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7",
+        "files": 94,
+        "corePassed": 184,
+        "coreSuites": 19,
+        "applicationPassed": 58,
+        "applicationSuites": 9,
+        "storageCompatibilityPassed": 3,
+        "oldRealStoredStates": 54,
+        "actualStdioCalls": 76,
+        "stdioRuns": 4,
+        "quality": "Rust1.88 all-target3crate Clippy -D warnings;fmt/diff;Linux native workspace check;Python compile/ruff/docs744 passed+8existing strictxfail/752executed",
+        "logs": {
+          "core": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-core.log",
+            "sha256": "3b3566a555536b7f856a57c7409384e285c5e3921b41a9cd5c4c906c27ddc126"
+          },
+          "tests": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-tests.log",
+            "sha256": "2e79ea9ec4d3d3c127cfca5ded3fcb68dacc5d3ff39b8f2f088b053aa48efa80"
+          },
+          "compat": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-compat.log",
+            "sha256": "24b7ebac9dfff954ba21f084e968c2f8bff440ee2676ccf00f1025ca9e81f9ff"
+          },
+          "clippy": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-clippy.log",
+            "sha256": "d642259dd376cf2e65b927aed015d8740b5aee8eddb8c92553be00746823b361"
+          },
+          "native": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-native.log",
+            "sha256": "012e9ad5f76ac20fb0a4e56bc059602c5092b0fcf7d85e316c4312fae8381e1b"
+          },
+          "fmt": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-fmt.log",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "python": {
+            "path": "target/lexical-app-closure/checks/telysta-lexical-app-final-python.log",
+            "sha256": "5328c4bb113df38587cd0c8d09c85c59887ec0c24c489c117f0bad482492f648"
+          }
+        },
+        "newStorageExitMatrixRun": false,
+        "desktopJavascriptTestsRerun": false,
+        "scope": "Full core/application suites plus targeted storage byte compatibility;not full storage suite, native runtime/IPC or browser"
+      },
+      "fixturesSha256": {
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee"
+      },
+      "actualStdioResults": "target/lexical-application-rpc/run-er1prugs/result.json",
+      "readme": "docs/architecture/FINITE_LEXICAL_APPLICATION.md",
+      "reviewInterruption": "Both independent reviewers resumed existing tasks after service quota interruption;errors were not acceptance. Final exact94 hashes and completed runs checked. Isolated copy mtime caused stale Cargo artifact once;forced final rebuild and actual rerun passed,not a product finding.",
+      "research": [
+        "https://wals.info/chapter/112",
+        "https://wals.info/chapter/143",
+        "https://wals.info/chapter/144"
+      ],
+      "artifacts": "target/lexical-app-closure",
+      "next": "Thin desktop v7 lexical activation/coin/add-sense/full composer and reading workflow, exact pending/retry/late-result guards, full source-intent canon and comparison/impact/manual tasks;then combined-reference grammar/naming/scenes and local release.",
+      "unproven": [
+        "Desktop/browser and native IPC/download not covered;old finite.js still requires v7 support before lexical author workflow is usable",
+        "No new predicate valency,auxiliary/finite-nonfinite selection,scope/complex clauses,nonlinear grammar or complete combined-reference progressive tutorial",
+        "No cross-platform release,power-loss/network-filesystem guarantee,human author/naturalness/scientific history claim",
+        "Historical GateEvidence statuses unchanged"
+      ]
+    },
+    {
+      "workPackage": "D5 extensible lexical formation",
+      "slice": "extensible_lexicon_desktop",
+      "date": "2026-11-06",
+      "designStatus": "ADR017 accepted;no new language/identity/persistence semantics",
+      "implementationStatus": "independently_accepted_v2_bounded_web_desktop;native_ipc_and_next_expression_work_pending",
+      "scope": "Thin v7 workspace for explicit enable,advisory Rust noun/sense drafts,pure formation,new real clauses and independent text reading,complete dictionary and VP forms,source/current/intent canon confirmation/revoke,true LCA/missing-layer comparison,impact and actual manual. Existing durable pending/exact reviewed submit/reload retry;actual commandSchema and per-head activation kept separate;session/authority/input stamp guards including direct value changes.",
+      "subjectIndexSha256": "c367f33fbc1cb1546df4b12b43f7b34ba9eff39cd0c46cbda78ae09ad00f162c",
+      "subjectSha256": {
+        "Cargo.lock": "4ac2cf74e266df8e6cb0ce2fb60764a73a61eae8388793024687de276421c7db",
+        "Cargo.toml": "fd94598da8e0a6973c5da2e33b010077d1bad95a111de5268a8c9a58b83db9ae",
+        "apps/desktop/package.json": "32bfc1a266af3e4ae76a7e48545bdafe2c6d073ee81e64cb3ce85deeb65488c5",
+        "apps/desktop/src-tauri/Cargo.toml": "273e075a1c5a35d39d5a13cf0471d9a7989e4b77f72e36ffdcfbd87b50aa0ac0",
+        "apps/desktop/src-tauri/build.rs": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f",
+        "apps/desktop/src-tauri/capabilities/default.json": "7b52b3321a18ab2271d95cd0f159ab3de9107bb81d899a9c8f184a0fa6809795",
+        "apps/desktop/src-tauri/gen/schemas/acl-manifests.json": "b8665c2471bd4c59d570c77e226f37410ce396da52525383a15b5cbbff9d786e",
+        "apps/desktop/src-tauri/gen/schemas/capabilities.json": "d900a06529226fc054c0ccdd980380d1cad90c8671be4507098badbb97149ef0",
+        "apps/desktop/src-tauri/gen/schemas/desktop-schema.json": "f68a9c570ecff07ac6826145d33b966d6fc02f7d680967f44437268b08a6ba78",
+        "apps/desktop/src-tauri/gen/schemas/linux-schema.json": "f68a9c570ecff07ac6826145d33b966d6fc02f7d680967f44437268b08a6ba78",
+        "apps/desktop/src-tauri/icons/icon.ico": "20eb8d8eb67533720fe47c4dd20724bfeac772bb66c03d2e9fb200205c120452",
+        "apps/desktop/src-tauri/icons/icon.png": "9fe1eeab8690cf45f0f12baf899d72e78edb5478cdc030759c0d1b4161dfb85d",
+        "apps/desktop/src-tauri/src/main.rs": "202cde9483331060897a19cc7545a214d06a2180290ce4a4b0c3a4bbe7704e77",
+        "apps/desktop/src-tauri/tauri.conf.json": "491427570e7ea6ab1a1c3d058305418c5b74f37cda907b81b29ac88ed5fe71c6",
+        "apps/desktop/tests/app.test.cjs": "9e0781658d9641eda8221e998d7ff82a0bf3e9f1ef2a382502af2f5979b06b9c",
+        "apps/desktop/tests/audio.test.cjs": "eafcadb333b826dbfac413ff5df89ae2effc89c2f9215818d55fd556e25cc91e",
+        "apps/desktop/tests/canon.test.cjs": "874fe7f75a220a46a06db8136a3a80224fb331e04059e28ad312b1befcb0a870",
+        "apps/desktop/tests/comparison.test.cjs": "54ada78fd6f612d104344225e9a681c314ce4dedb3485d6ba6b4d04f1721c9a8",
+        "apps/desktop/tests/finite.test.cjs": "0d755fe5f36c7263d7a1bcecfe1fc975ca1d91ec192c19baa59b383a55545e35",
+        "apps/desktop/tests/preview.test.cjs": "7c4a0119c0e4cd955d631086f89149ae5f0fc6d7cd3a75f3b06a412605f633b1",
+        "apps/desktop/tests/sound-design.test.cjs": "09ed6f9a248906b5087c44716eaa9a3fbc252eb5396f5b98d1fc89dee53c06b2",
+        "apps/desktop/web/app.js": "132f9f8aaecd31ff89c0fb236723f2347bbf51280698d31adfbb7a7792285081",
+        "apps/desktop/web/audio.js": "c8245ddabf4eb4874a74b39393c26f81125d193e7190d5b50a796b7adc18869c",
+        "apps/desktop/web/canon.js": "2b1bc4d4d1bf4aec530828b3d31d32e0c09433feae490d0c587f6e36d3339c93",
+        "apps/desktop/web/comparison.js": "7c7710e898ab4e2a5d77dcc162341c3048b615619df239fa136b24ba592275ee",
+        "apps/desktop/web/finite.js": "d8e5ec275ef2dd00ebff9b31fd59bba3e62f0d4951de9bcb6f6c53c031f424c6",
+        "apps/desktop/web/index.html": "43a00ee7ad55f06f5ca937e831b4ade2d1edc5350c213bde748a161a506f9ba4",
+        "apps/desktop/web/lexical.js": "3a68182f592353db734ad4ab19b3bff892fa21411611402fdf75f8745b4ad198",
+        "apps/desktop/web/preview.js": "a71ac982ac19ae4a1096c2e3652e0597e90e734fcae941ea1d66ecadb0a9038e",
+        "apps/desktop/web/sound-design.js": "0cdf7861fac6e3da9e18e325de7a5655af61839be0d156419f9f0d087b93d2dd",
+        "apps/desktop/web/styles.css": "4fdeedbe8fa54cec47079846e1e8fe3ff9dc90ae0fbacee8a6790ddaa99e4b28",
+        "crates/telysta-application/Cargo.toml": "7364fa16931776a91b2eb9a14ae616d419f780ac64ec101cbe3b1a805126c986",
+        "crates/telysta-application/examples/creation_options.rs": "d1f9212e959442ede1f67704beb5dc3aa85658abf35fcf9fcf2ecadee9a8aca3",
+        "crates/telysta-application/examples/finite_project.rs": "6926e93d744c725b7fd40d1c054bdea9d2f0bfed04497ed6fde83a0f1fdbe10b",
+        "crates/telysta-application/examples/preview_report.rs": "a1240afa33bd61d37cf88cb0f8081c2c6b8282c53fc220bd608088651f20bb32",
+        "crates/telysta-application/examples/speech_report.rs": "05388255db8a6ff78127b2789a85221bced0c90befdd33768e76d5adbe201833",
+        "crates/telysta-application/src/audio.rs": "69e4282c2f9563116b0372ea983cc2893250edddd41ed462d78b461f32ab4a68",
+        "crates/telysta-application/src/creation.rs": "d54c61a3c8614647023570f26dfeb4b44f96ea12ae4b9abdf0d413a1d1d2e77f",
+        "crates/telysta-application/src/finite/author_canon.rs": "9435b6811a4549de97a35cf4cf1452e100708413b47999908af171da80125b3c",
+        "crates/telysta-application/src/finite/comparison.rs": "4fcb5c9a29d6077de698afe14b6924f9af88ef6f3e016fcb971569cb0eeb0635",
+        "crates/telysta-application/src/finite/impact.rs": "2c4c8a60d9505fb9b0dafdfa0cd5026882bf3dd0601aaf8df6baa1ff94a5a470",
+        "crates/telysta-application/src/finite/lexical/compare.rs": "b743cd9d26312d210f2939b312e23cc3525c410a2b0eef3a35d879749ba3dfff",
+        "crates/telysta-application/src/finite/lexical/manual.rs": "b6bc2da8de7f61a4ffcd79d06a55a2c0b9a4aed605b937a6ff07acf057698237",
+        "crates/telysta-application/src/finite/lexical/mod.rs": "cc42f5478d22c7fc95c9636e721035e4b66f93b9939265df111ad6e2a87d3a45",
+        "crates/telysta-application/src/finite/lexical/model.rs": "81062ae5cc83f6eed60c409284730eba28a6f2c8b779394891c1946a4ccbcc83",
+        "crates/telysta-application/src/finite/lexical/projection.rs": "9978696ac8feeac6b45bd82327b500823f28e12277b8f27bff32d1b3fc916ea1",
+        "crates/telysta-application/src/finite.rs": "8453ad9c52e1bcf26b253e0cb7acf01a9282ae5da14553e88421e582ec45e145",
+        "crates/telysta-application/src/lib.rs": "30ecc2f58bac7566c128bcb1a6f91d4ad47056ff2344a3c7bb063faaef131ea5",
+        "crates/telysta-application/src/preview.rs": "7bdaad6b9527ad2915fa9ab8a69d21ba2dcd829ad8d278c7487defe280eab883",
+        "crates/telysta-application/tests/audio.rs": "a41da71549dbb4555768c6d944387a445db3a144d864500e97a9fd99ab5bfd4e",
+        "crates/telysta-application/tests/configured_language.rs": "9cb4b4ad93068095dcbe0e620c5472b481c3492cdad3fada357fab98f661b4b4",
+        "crates/telysta-application/tests/creation_options.rs": "d1bb7f64cf6a15a9858f6bcbb6afe76578ec34e9ef5a31c2c4d46fec0a800020",
+        "crates/telysta-application/tests/finite_application.rs": "6f7e45206514f5f8e5db4b1cddb54d980fdd92dad2623572a2478b06e0b48df2",
+        "crates/telysta-application/tests/language_preview.rs": "5b8f31a66537c58d47cceb9ee87abeb0f0df3c154fdaffe85905619c9096e171",
+        "crates/telysta-application/tests/lexical_application.rs": "2108d7fda1a9c687e61ad3ad992d8b284f26c3827bae564ceedf1714ed3ae5f9",
+        "crates/telysta-application/tests/project_sessions.rs": "ba5b6e2d9e0b3a4f70b4f61dbd65266c6eea5bbe321671ce516f11766470179a",
+        "crates/telysta-core/Cargo.toml": "fdd81d317928fa3a5e228bea423e0e9c317cccd65250e4b6b82c727764eea557",
+        "crates/telysta-core/examples/basic_speech.rs": "16903f7acb3225c0842d00d36333945d0aa5367c7a808154b419286191a31513",
+        "crates/telysta-core/examples/language_preview.rs": "cf65c26b27c2dbd43103430c81dd04d14fb4d15949a3c3cde01528293f29af73",
+        "crates/telysta-core/examples/lexical_tutorial.rs": "b7cefd1a891b07b3ea6bc9faa4fd630cc2752dc21d4ee3f1edef8c24ef0f5b6e",
+        "crates/telysta-core/src/blueprint.rs": "f39e40d27716718d56bd8d6fa85f1757e4b219aa28cda8a0607b33aee265b8c3",
+        "crates/telysta-core/src/data.rs": "afc447f153d90ed7c64b77aca18c8dc6108995861396cfab609388b2ddc724c6",
+        "crates/telysta-core/src/execution_identity.rs": "bcc3df4c073ffa8b0416b9524434b61467f76777756411e416f85a5bff504e70",
+        "crates/telysta-core/src/finite/branches.rs": "303d14a4fabaf3684fea4a50496720cf985fcfea801b428986893806f787b89b",
+        "crates/telysta-core/src/finite/canon.rs": "982175b2a063052a945b1051e2787689833387fc0f7bd2454930ebeafbeea727",
+        "crates/telysta-core/src/finite/lexical.rs": "2cf6cf8736d3d8d709a3d89ffc57dc5ab8616718fe0858888fd181c12e0f6172",
+        "crates/telysta-core/src/finite/model.rs": "fbe8781a2ad44b3f1ee8dde71da7218cffd3367d84a863c859b61b2a909219f8",
+        "crates/telysta-core/src/finite/samples.rs": "3d350b12321b5bc89dd2781db70add0a6f92195a0bc03fdab901537a14c22bd2",
+        "crates/telysta-core/src/finite/transaction.rs": "a18dd5acf39912b84be50e86c126704f89fe4aad4a91418b7051cebdec4739a2",
+        "crates/telysta-core/src/finite.rs": "1da91b17a081eafff26d09929390dcef178cd1b0ea8517fe35b7ae7da9495604",
+        "crates/telysta-core/src/hash.rs": "b5411fba7020595b378d96e41522ee7f6cb0198cb2262cc9b2e93e726c2935fc",
+        "crates/telysta-core/src/identity.rs": "b099d6e96cbcdbd423aaade76f05dbcb15ec9f9964cec924794e35138aee4bcd",
+        "crates/telysta-core/src/lib.rs": "c9a49a0234994329aed8956363a8d743b4c329c4b38c6a073ca95562c802fbff",
+        "crates/telysta-core/src/operation.rs": "3656eb93c1169d137eb2b714d6e37a4adf4c5695522f2ab338f0590feca9d529",
+        "crates/telysta-core/src/preview/grammar.rs": "3e2674b2685f01ce4e276706666c36fcdd7cf1c219c849926ccb72584c2e61d8",
+        "crates/telysta-core/src/preview/history.rs": "fd94a447966c6fa37b9b6448ec9b8181135d9da52afce72d7d31b920e96e09c8",
+        "crates/telysta-core/src/preview/lexical/mod.rs": "cdb0268f2768e7597d6a00aa7741c39d82bf0b5bd161fc9633d7ed323f52590d",
+        "crates/telysta-core/src/preview/lexical/model.rs": "6a111bca01562cad227b324a9b6e72f3d6873ee1cadcb90982d2f3b8d0011415",
+        "crates/telysta-core/src/preview/lexical/query.rs": "941449e2499e7137099abe970903832e9d1a5300a3a735693c9b1359e6852b04",
+        "crates/telysta-core/src/preview/lexical/report.rs": "7433dc23e742068537a59e45dc500657debae7f4b929ed9cf4fcaccce93f3848",
+        "crates/telysta-core/src/preview/lexical/tests.rs": "ca0fc54d856c838fd4501546f7fa249f239187c379020d25034be92feee1c2cd",
+        "crates/telysta-core/src/preview/mod.rs": "042337dc70084e23f1aeb757085900d41b88f9755b4613afbff136e924ea88d5",
+        "crates/telysta-core/src/preview/phonology.rs": "219d4af699733545d48ed9498a29c97ba3747a5a384d268d4e83d317a7c81759",
+        "crates/telysta-core/src/preview/profile.rs": "8d4ffff2beb7049c73386c2774d27f3936deb368024265df8861c5d7bf6ff04d",
+        "crates/telysta-core/src/preview/proof.rs": "f7483f39cf550677e1a51e1b01f2da96946e417d596b7ff81ebea50eabbb100d",
+        "crates/telysta-core/src/preview/sound_design.rs": "fe51a3f8465ae7baa069eae88068afb349e826e45cbd0a5a244a92d0b8d44870",
+        "crates/telysta-core/src/project.rs": "a68da02e8525c60ea1a7b575f5cd4cff92752568b43b90d0e787f43e214c3c74",
+        "crates/telysta-core/src/rng.rs": "9580f46c5a12daeba8adbb27a0cd0ec5a08d337a3bbbd07b600565e1b1456cdc",
+        "crates/telysta-core/src/speech.rs": "640fb34aeee0841ddeb2c1eabae025c88f463605b4f4902888defd3bbe28938e",
+        "crates/telysta-core/src/state.rs": "dda4eed61423b334bdd31695cbd844e98344f66204265851e85853d2b5a395d1",
+        "crates/telysta-core/src/time.rs": "541610595e68f3a009105334e76bba6887fb69349bbbfc85a2ca6bb270068d69",
+        "crates/telysta-core/tests/adr_011_schema_records.rs": "3b5170d2f686bddbe3f941e53db858be9c460f6a81eccc0d10f1fb19e37a832f",
+        "crates/telysta-core/tests/configured_sound_language.rs": "aecdb0b2f0681a0fab90ebe808931dcc93163477127e1053a8be6197fa4f08e2",
+        "crates/telysta-core/tests/execution_identity.rs": "248acb4d17a4c2646bb81f45229f69930dbd8ed593c973e3d395b6c06206cd2a",
+        "crates/telysta-core/tests/finite_branches.rs": "54847fd16f1566fee29a3d31376cc18c4c1c71d007aae3151631bb8713cc2129",
+        "crates/telysta-core/tests/finite_byte_compatibility.rs": "f97e5aa8ae1b53be0545f09e2b868c72ca92c4ddba65a375012949243bed5acb",
+        "crates/telysta-core/tests/finite_canon.rs": "70582e7a6f99ea166262aa1269e50fcd61f2feb659920b43863d57ea3a40b0e2",
+        "crates/telysta-core/tests/finite_lexical.rs": "aefece67318f88c7170ddfa8f03917aed16cf6bc1955bc1e0746e4289042be73",
+        "crates/telysta-core/tests/finite_project.rs": "34be8978f66750ca6257c305e17db45bf869dfdcce06baecaad8c40f42531dcc",
+        "crates/telysta-core/tests/fixtures/finite_pre_branch_bytes_v1.json": "fdbc94e910b91924a7860dd5fed05a514a3680a4656ab23060b5ba34b2f761db",
+        "crates/telysta-core/tests/fixtures/finite_pre_canon_bytes_v1.json": "1d6c836681409b6721c544ae8dd57a3d678104036d7e78c4f2f57a12dba4c8db",
+        "crates/telysta-core/tests/fixtures/finite_pre_lexicon_bytes_v1.json": "db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26",
+        "crates/telysta-core/tests/fixtures/finite_pre_sound_bytes_v1.json": "ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee",
+        "crates/telysta-core/tests/fixtures/profile_compatibility_v1.json": "46c2609b9d59a3f1ec942e06c2720c5ff1ea2b443ce7d20a4fa8ddf45334b9b6",
+        "crates/telysta-core/tests/isolating_profile.rs": "179ba980fc47f0aeb6ebf6484af5171fb8b7598f58276ba5b8d2ec6ebd555a32",
+        "crates/telysta-core/tests/language_preview.rs": "0e334cac3b958915b37ac45d92acf725e8b2189d71a38a9b0fa66798169c6604",
+        "crates/telysta-core/tests/lexical_kernel.rs": "526e1d3a1a704428f03da6f76317152967e800c3e830e4f2964f08983b8c4d86",
+        "crates/telysta-core/tests/materialization_proof.rs": "8681d15a74301bee61c5bbcd1e80f5f9d4a3ce42d8cf8bb891bc70ebe372985a",
+        "crates/telysta-core/tests/operation_inputs.rs": "31f91b89f38523a24ddfd7060f7a44028ca73eb4fbcbb60ab4accdeda6c12adc",
+        "crates/telysta-core/tests/preview_history.rs": "dabc8db59b934398ce6fae29e4412ce9543398901bffc7102c30e9de2084522c",
+        "crates/telysta-core/tests/profile_compatibility.rs": "ae8adfa4b10f4b076cd9e574965cb748fb41dc25cdb13bc8081b00b9b5e04173",
+        "crates/telysta-core/tests/project_authority_review.rs": "af7ec7d9164ff45670a85fdc07e25a3baac4fe0f1be8028ed768a0217f3ff991",
+        "crates/telysta-core/tests/rng_known_answers.rs": "c8fb60d29b5ed65866a1b14360b3e96f971101c975a98f9dac25830b7d002c49",
+        "crates/telysta-storage/Cargo.toml": "3a5dcc33336a5155dc051291b83366a6ee748b51de92e5bd27a7900003dcd118",
+        "crates/telysta-storage/examples/lexical_project.rs": "3809d9342f578802b36c57af5416e32ef963e7e155e0de6cc62f0aa87b0a2691",
+        "crates/telysta-storage/src/finite/tests/lexical.rs": "0ba2b9883522bc9d3bbc29b0919b8cee07a62964090948056b23ae3ce150fd8d",
+        "crates/telysta-storage/src/finite/tests.rs": "6a275d62be5466c13f6a4a3820b09ac01365f812456183948563f98d27d90448",
+        "crates/telysta-storage/src/finite.rs": "089fe5b2c3026c11c3b94365ead41ee0da05b976c560ceec2c8f1fa3225b8ede",
+        "crates/telysta-storage/src/lib.rs": "aa8fda5c68e8e4fc63749e73e3245204bd5d9a3d8aac6400c08d98299e6bbcdf",
+        "crates/telysta-storage/src/session.rs": "34edd9a893f6b92e807237f088dc164a421bc198bb38eb04d4ed67bbc0730b38",
+        "crates/telysta-storage/tests/finite_configured.rs": "0e5dba457f47d09a6c13be0ae64282fa13c26aaf30a50267fe731cedbf1f6035",
+        "crates/telysta-storage/tests/finite_pre_canon_compatibility.rs": "076e79693636d5b7c9f5877760f89807bd2c226f1db10a91142eb4ebf8752fe6",
+        "scripts/check_finite_project_browser.py": "1aa407812a3bd9fd613bcd1183853d58e6c121bf4df9cc7d511c288c6e2d4925",
+        "scripts/check_lexical_application.py": "c98db38fdc75c7d09318ddadaa395eb0928168eace14dd0c19cc61f62e32f519",
+        "scripts/check_lexical_browser.py": "dca44c9de3dbf54e7b193fa90a95d4b547fb8f5f523b1128461dd2deb6127eaa"
+      },
+      "parentApplicationIndexSha256": "bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7",
+      "reviews": [
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "author": false,
+          "verdict": "accept bounded ADR017 thin desktop web slice over accepted v7 Rust application API",
+          "subjectIndexSha256": "c367f33fbc1cb1546df4b12b43f7b34ba9eff39cd0c46cbda78ae09ad00f162c",
+          "report": "/home/weiser/.cache/telysta-adr17-desktop-language-review-20261106/review-final.md",
+          "reportSha256": "169e6e277459131ede5cd723635f4a452d76cef3b0302f8400cb5e9233eca2f3",
+          "summarySha256": "e2046b57c439cd3b1e12aef819635ecb6e78274ec99d8d999616320f5a59aecf",
+          "artifacts": "/home/weiser/.cache/telysta-adr17-desktop-language-review-20261106",
+          "openFindings": [],
+          "closedFindings": [
+            {
+              "id": "D-LANG-01",
+              "severity": "P2",
+              "original_index_sha256": "83eece9574b56220a67f00a4fcfef155021971235c22ae3a5dac3abe79409401",
+              "fixed_index_sha256": "c367f33fbc1cb1546df4b12b43f7b34ba9eff39cd0c46cbda78ae09ad00f162c",
+              "evidence": "probe-v2-evidence.json",
+              "assertions": 26
+            }
+          ],
+          "executed": {
+            "v1_node_tests": 61,
+            "v2_node_tests": 61,
+            "v1_probe_assertions": 6,
+            "v1_extra_assertions": 12,
+            "v1_profile_cases": 6,
+            "v1_profile_rpc_calls": 19,
+            "v1_late_same_root_reopen": true,
+            "v2_probe_assertions": 26
+          },
+          "notExecuted": [
+            "native Tauri IPC",
+            "independent native desktop build",
+            "all old desktop modules",
+            "author full 4-config 172/updated browser matrix",
+            "core/storage crash exit matrices",
+            "full Python gate",
+            "human usability and accessibility study",
+            "naturalness or pronunciation certification"
+          ],
+          "scope": "Actual125 v2 hashes;94Rust/app unchanged;v1 foundational UI/grammar/wire/export/reopen experiments distinguished from v2 exact counterexample/input paths;not native IPC or human/naturalness acceptance"
+        }
+      ],
+      "reviewRequests": [
+        {
+          "reviewer": "/root/impact_preview_independent_review",
+          "status": "service_unavailable",
+          "actualError": "usage limit;try again at Nov 11th,2026 4:28 PM",
+          "acceptance": false
+        },
+        {
+          "reviewer": "/root/lexical_formation_design_review",
+          "status": "completed_on_v2",
+          "acceptance": true
+        }
+      ],
+      "browserArtifacts": "target/lexical-browser/run-px1ka0ap",
+      "artifacts": "target/lexical-desktop-closure",
+      "initialFailedRuns": "Two actual client integration failures (new speechAct wire field and snake_case CanonImpact views) fixed before final run;third failed ambiguity assertion was an external scenario with false animate flag after reload,corrected fixture;failed logs retained and not counted as passes/independent closure.",
+      "research": [
+        "https://github.com/tauri-apps/tauri/blob/dev/examples/commands/main.rs",
+        "https://tauri.app/develop/calling-rust/"
+      ],
+      "next": "PDP22.9 proper names/participant reference and short scenes;design explicit identity/reference/expression/teaching contract,independently accept new persisted semantics before implementation;full grammar/tutorial/native/release objective preserved",
+      "unproven": [
+        "Accepted bounded Web desktop only;no native IPC/WebKit/download/human usability,cross-platform release or full ADR017 completion proof",
+        "No native IPC/WebKit/download/human usability or cross-platform release proof",
+        "No expanded predicate valency,auxiliaries/scope/nonlinear grammar or complete combined-reference progressive tutorial",
+        "Historical global GateEvidence unchanged;full goal remains active"
+      ],
+      "priorSubjectIndexSha256": "83eece9574b56220a67f00a4fcfef155021971235c22ae3a5dac3abe79409401",
+      "closedFinding": "P2 D-LANG-01 same owner/label/form senses not semantically selectable;v2 definition excerpts,display-only catalog ordinals,and selected full identity/source evidence;typed Ref unchanged;owner lists all senses;canon intent distinguishes definitions",
+      "rootVerificationV1": {
+        "sourceIndexSha256": "83eece9574b56220a67f00a4fcfef155021971235c22ae3a5dac3abe79409401",
+        "sourceFiles": 125,
+        "accepted94AppSourcesUnchanged": true,
+        "javascriptPassed": 61,
+        "finalBrowserCases": 4,
+        "finalActualRustCalls": 172,
+        "submitCalls": 60,
+        "transportLostReplyExactRetries": 4,
+        "initialFullActualRustCallsPassed": 148,
+        "actualRustErrorResponses": 0,
+        "browserPageErrors": 0,
+        "oldFiniteProjectBrowser": "passed;both profiles,source/current,impact/same-request submit,branches/LCA,canon/reconfirm,export,stale/responsive;no deferred audio",
+        "native": "Linux Rust1.88 native desktop build passed;not native IPC execution",
+        "python": "compile/ruff/docs744 passed+8existing strictxfail,752executed",
+        "newStorageExitMatrix": false,
+        "coreApplicationSuitesRerun": false,
+        "scope": "Shipped Chromium HTML/JS+actual stdio bridge;not WebKit/Tauri native IPC,naturalness or human usability",
+        "logs": {
+          "javascript": {
+            "path": "target/lexical-desktop-closure/checks/javascript.log",
+            "sha256": "6e5a3c68117596c39c4305d447b970d6890d06cc2260563e8bb9e4c8215fece4"
+          },
+          "browser-final": {
+            "path": "target/lexical-desktop-closure/checks/browser-final.log",
+            "sha256": "9db309c11c212a5dbae574efff8f22c60183ccb55c8c0675e59dd2e827924c3e"
+          },
+          "browser-initial-full": {
+            "path": "target/lexical-desktop-closure/checks/browser-initial-full.log",
+            "sha256": "4451d0fa1b7dd6062169c0093ca3636491dcb924408c9f5366c10eff57dd679f"
+          },
+          "browser-old": {
+            "path": "target/lexical-desktop-closure/checks/browser-old.log",
+            "sha256": "b62f10845228c88f79561890f8c902872bd6d6f9bbea31bbecdc2548216804af"
+          },
+          "native-build": {
+            "path": "target/lexical-desktop-closure/checks/native-build.log",
+            "sha256": "f93d5c69469070c2f0e118a4af3a55fb9564447557cec1a67b86cfcc42002998"
+          },
+          "python": {
+            "path": "target/lexical-desktop-closure/checks/python.log",
+            "sha256": "48d3fd15ca1625e60155b61a4eee3b3202ea3aabde0e3332032e0c834c3484dd"
+          },
+          "browser-early-failed-1": {
+            "path": "target/lexical-desktop-closure/checks/browser-early-failed-1.log",
+            "sha256": "691de87e671d0477788f522672cbf241fb08f9fe505b8e1526ed59774ee60503"
+          },
+          "browser-early-failed-2": {
+            "path": "target/lexical-desktop-closure/checks/browser-early-failed-2.log",
+            "sha256": "15b3ccc1d44707d0dc245f093825a43d928e7ea22244a16e35010491e3e0f0e9"
+          },
+          "browser-early-fixture-failed-3": {
+            "path": "target/lexical-desktop-closure/checks/browser-early-fixture-failed-3.log",
+            "sha256": "84b9b6516f657525d5555e5ce882445a47fcb71f154dfccebb08d8c706f1c0fe"
+          }
+        }
+      },
+      "rootVerification": {
+        "sourceIndexSha256": "c367f33fbc1cb1546df4b12b43f7b34ba9eff39cd0c46cbda78ae09ad00f162c",
+        "sourceFiles": 125,
+        "javascriptPassed": 61,
+        "finalActualRustCalls": 192,
+        "finalBrowserCases": 4,
+        "submitCalls": 64,
+        "transportLostReplyExactRetries": 4,
+        "actualRustErrorResponses": 0,
+        "pageErrors": 0,
+        "native": "Linux native desktop Rust1.88 build passed",
+        "deltaQuality": "Python new driver compile/ruff;docs/diff;source guard125",
+        "v1ChecksRetained": "Old full finite browser and Python744+8 passed v1;not claimed rerun on v2;only lexical.js/styles.css/new browser driver differ",
+        "newStorageExitMatrix": false,
+        "newRustSemanticChange": false,
+        "logs": {
+          "javascript": {
+            "path": "target/lexical-desktop-closure/checks-v2/javascript.log",
+            "sha256": "9abef375ac8611f51b9fef899aab1abc44fa546c9a64fb3c2e4ba03a074b19af"
+          },
+          "browser": {
+            "path": "target/lexical-desktop-closure/checks-v2/browser.log",
+            "sha256": "4fbacb06ab9073c22dabd97cb1887043ff475c0571d0c7bb9876e2f23f1f529c"
+          },
+          "native": {
+            "path": "target/lexical-desktop-closure/checks-v2/native.log",
+            "sha256": "96776219abbf21f12622cf70e9ac1ae994b519435d4e870fd72253af3ef049b0"
+          }
+        }
+      }
+    },
+    {
+      "slice": "names_reference_scene_design",
+      "date": "2026-11-06",
+      "decision": "independently_accepted_bounded_design_v2",
+      "implementationStatus": "isolated_prototype_and_design_accepted;pure_kernel_implemented_accepted_in_next_slice;v6_writer_app_desktop_not_implemented",
+      "adr": "docs/adr/ADR-018-names-reference-and-short-scenes.md",
+      "subject": "target/reference-scene-design-closure/subject-v2.json",
+      "subjectSha256": "b2e6d89a84872662446c73a6b79bd286c7db7cc02effd534926a52924282275b",
+      "subjectFiles": 66,
+      "prototype": {
+        "testsPassed": 15,
+        "artifacts": "target/reference-scene-spike/run-medcr80k",
+        "inputsArchived": "target/reference-scene-design-closure/prototype-input",
+        "failedRunsRetained": "missing copied data manifests;then10/11 struct-map-key serialization;fixed15/15 final"
+      },
+      "reviews": [
+        {
+          "reviewer": "ai:/root/lexical_formation_design_review",
+          "verdict": "pure_direction_positive_with_P2_D_REF_01;v2_quota_terminated_no_acceptance",
+          "actualIsolatedTestsPassed": 20,
+          "report": "target/reference-scene-design-closure/reviews/language-initial.md",
+          "sha256": "50fcbb87e7cb65d0ff9db29145546237f3d38d0aaa00a766a77399a621bc83bc"
+        },
+        {
+          "reviewer": "ai:/root/reference_scene_storage_review",
+          "verdict": "accept_bounded_identity_source_context_v6_design;F1_F2_F3_closed",
+          "actualInitialBaselineTestsPassed": 2,
+          "v2NewRuntimeTests": 0,
+          "report": "target/reference-scene-design-closure/reviews/storage-v2.md",
+          "sha256": "4a728e2a526886e405cea8f61b24ae32e65068e394e2fd3af2797f7c7b14789d",
+          "limits": "Actual reviewer independently rechecked source/intent Context counterexamples;does not sign for unavailable language session"
+        }
+      ],
+      "annotationRecord": "target/reference-scene-design-closure/acceptance-annotations.json",
+      "unchangedProductionBaseline": "target/lexical-desktop-closure/subject-v2.json",
+      "unchangedProductionFilesAtDesignAcceptance": 125,
+      "next": "Production pure ReferenceLanguage kernel/report/tutorial with independent implementation review;then formal v6 replay/recovery/source/canon/scene writer and application/thin desktop. Full grammar/reference combination/native/release goal remains active.",
+      "limits": [
+        "No production reference language layer,registry,Scene history,new source/canon writer or v6 format yet",
+        "Prototype formation points and registry are pure caller inputs,not proof of actual DAG ownership/global mint",
+        "No native IPC,human author task,cross-platform release,naturalness or global Gate pass"
+      ]
+    },
+    {
+      "slice": "reference_language_pure_kernel",
+      "date": "2026-11-06",
+      "decision": "independently_accepted_bounded_implementation_v2",
+      "subject": "target/reference-kernel-closure/subject-v2.json",
+      "subjectSha256": "64c314d2cb00d8e7a55fd3601bb62edd328caed585e010f4616f8d0330ffe59c",
+      "sourceFiles": 66,
+      "adr": "docs/adr/ADR-018-names-reference-and-short-scenes.md",
+      "scope": [
+        "ReferentId and normalized checked caller Context;not formal registry",
+        "Complete Common/Named/Deictic forward-inverse relation with shared bounded search,actual typed grammar and future sound changes",
+        "Explicit local name/pronoun IDs,retired reservations,separate noun/name budgets",
+        "Non-authoritative complete report,same-snapshot readable teaching chapter and runnable two-role examples"
+      ],
+      "rootVerification": {
+        "subject": "target/reference-kernel-closure/subject-v2.json",
+        "subjectSha256": "64c314d2cb00d8e7a55fd3601bb62edd328caed585e010f4616f8d0330ffe59c",
+        "sourceFiles": 66,
+        "v1": {
+          "corePassed": 207,
+          "suites": 20,
+          "actualProcessExitCode": 0,
+          "strictClippyExitCode": 101,
+          "strictClippyFinding": "private Slot large_enum_variant, fixed by Box in v2"
+        },
+        "v2": {
+          "libPassed": 73,
+          "referenceIntegrationPassed": 22,
+          "legacyByteCompatibilityPassed": 1,
+          "legacyLexicalIntegrationPassed": 19,
+          "totalTargetedPassed": 115,
+          "suites": 4,
+          "allTargetStrictClippyExitCode": 0,
+          "applicationCheckExitCode": 0,
+          "exampleBuildExitCode": 0,
+          "examples": "target/reference-kernel-closure/example-v2-kbw5q31r",
+          "programRuns": 8,
+          "actualWitnesses": 12,
+          "uniqueIndependentReadings": 12,
+          "jsonReportsByteEqualToV1": 4,
+          "fullCoreSuiteRerun": false,
+          "fmtDocsDiff": "passed"
+        },
+        "formalStorageWriterChanged": false,
+        "newStorageExitMatrix": false,
+        "nativeIPCChecked": false,
+        "rootTestHandlesAllTerminal": true,
+        "independentV2Review": {
+          "verdict": "accepted_bounded_pure_kernel",
+          "reviewer": "ai:/root/reference_kernel_independent_review",
+          "report": "target/reference-kernel-closure/reviews/review-v2.md",
+          "sha256": "e8c215bead794245ca911a436d49b8647677e4bc40eb96b11796c8dcf3f2029b"
+        }
+      },
+      "reviewer": "ai:/root/reference_kernel_independent_review",
+      "review": {
+        "v1": "target/reference-kernel-closure/reviews/review-v1.md",
+        "v1Sha256": "a20c5b8f87f486e5b75b1361051dd4f006b53ac4d758870539be5ffbb719d4e1",
+        "v2": "target/reference-kernel-closure/reviews/review-v2.md",
+        "v2Sha256": "e8c215bead794245ca911a436d49b8647677e4bc40eb96b11796c8dcf3f2029b",
+        "verdict": "accept_bounded_pure_reference_kernel",
+        "openFindings": [],
+        "v1ActualNonduplicateTestsPassed": 122,
+        "v1FiniteOracleSentences": 640,
+        "v2ProjectRust188TestsPassed": 31,
+        "v2ProjectRust188Clippy": "strict listed targets passed;root separately all-targets passed",
+        "v2ProjectRust188CliRuns": 8,
+        "v2AdditionalTeachingCase": "two profiles with hostile label/definition/annotation and readable word roles;actual Markdown fence state-machine probe",
+        "toolchains": "default1.99 strict failed two preexisting lints;retained separately;project1.88 strict passed",
+        "limits": "No v2 all207 rerun;no new formalwriter/globalDAG/source/canon/Scene recovery/native/human/naturalness acceptance"
+      },
+      "annotationRecord": "target/reference-kernel-closure/acceptance-annotations-v2.json",
+      "compatibility": "Old125 baseline only lexical/mod.rs and query.rs changed;old writer/fixtures/dependencies lock kept;old byte fixture and lexical regression passed",
+      "next": "Implement Accepted ADR018 formal v6 global registry/Scene history/source and independent intentContext/canon/full replay/atomic recovery,then application/thin desktop. Full combined reference grammar/tutorial/history/native/release objective preserved.",
+      "limits": [
+        "Pure known Ref input and FormationPoint declarations are not actual saved registry/DAG authority",
+        "Formal v6 and source/canon/Scene writer not implemented",
+        "No application reference relation,desktop/native IPC,platform release,human author tasks or naturalness proof"
+      ]
+    },
+    {
+      "slice": "reference_storage_integration_foundation",
+      "date": "2026-11-06",
+      "decision": "independently_accepted_baseline_and_private_reducer_only",
+      "fullWriterImplementationStatus": "in_progress_not_exposed;complete_v6_not_implemented",
+      "subject": "target/reference-storage-closure/reducer-subject-v1.json",
+      "subjectSha256": "91c986c75f7513ab24d48151aed136752e32d51933a6fc4b257826645d0f76d9",
+      "sourceFiles": 85,
+      "preV6Subject": "target/reference-storage-closure/pre-v6-subject.json",
+      "preV6SubjectSha256": "1ef526149a1db4dfc23bd4e48dd07939d9b8fae28ccfd0cdffdc0ab9d07bb3f8",
+      "preV6SourceFiles": 75,
+      "fixture": {
+        "path": "crates/telysta-core/tests/fixtures/finite_pre_reference_bytes_v1.json",
+        "sha256": "abce12b7ed94feb2da96c87426134f8d5c2e620187208517e1daf54a5a714a05",
+        "cases": 4,
+        "observations": 72,
+        "uniqueManifests": 68,
+        "rootRetries": 4,
+        "producer": "isolated real Rust1.88 core/storage writer before production reference changes;retained dependency version/source/checksum checked",
+        "expectedValuesRefreshedByTest": false,
+        "limits": "seed42,listed existing v1-v5 operations;no all-input/compound/distribution/analysis-gap/UI/v6 claim"
+      },
+      "rootVerification": {
+        "subject": "target/reference-storage-closure/reducer-subject-v1.json",
+        "subjectSha256": "91c986c75f7513ab24d48151aed136752e32d51933a6fc4b257826645d0f76d9",
+        "subjectFiles": 85,
+        "capturedObservations": 72,
+        "uniqueManifests": 68,
+        "coreLibPassed": 84,
+        "newPrivateReducerPassed": 11,
+        "oldCompatibilityGroupsPassed": 3,
+        "oldStateObservations": 54,
+        "newBaselineGroupPassed": 1,
+        "newStateObservations": 72,
+        "coreStorageStrictAllTargetClippyExitCode": 0,
+        "privateReducerInProductionBuild": false,
+        "productionV6Exposed": false,
+        "newStorageExitMatrix": false,
+        "allRootTestHandlesTerminal": true,
+        "independentReview": {
+          "verdict": "accept_captured_baseline_and_private_reducer_only",
+          "reviewer": "ai:/root/reference_scene_storage_review",
+          "report": "target/reference-storage-closure/review-reducer-v1/review.md",
+          "sha256": "c782735c65d594660133cbc4578810420c75d534c731ff9453ec8ed8a3671561",
+          "independentOriginalAndNewReducerPassed": 17,
+          "independentLockedNewProbesPassed": 6,
+          "directManifestObservationsAudited": 72,
+          "uniqueManifests": 68,
+          "coreObjectReferencesAudited": 360,
+          "sourceHashesAudited": 296,
+          "rootRetryObservations": 4,
+          "newStorageMatrixRun": false,
+          "confirmedTrustBoundary": "private callbacks can provide fake head/language;real aggregate must derive/validate/replay, not import cached source"
+        }
+      },
+      "reviewer": "ai:/root/reference_scene_storage_review",
+      "report": "target/reference-storage-closure/review-reducer-v1/review.md",
+      "reportSha256": "c782735c65d594660133cbc4578810420c75d534c731ff9453ec8ed8a3671561",
+      "scope": [
+        "Immutable private Referent metadata revisions and normalized Context/display snapshots",
+        "Private SceneRevision/Line ownership/source pool/cumulative capacity and content hashes",
+        "Captured real previous storage bytes and fixed compatibility expectations"
+      ],
+      "trustBoundary": "Reducer only cfg(test);private builder/resolver are trusted internal callbacks and do not prove language/head/contract/evaluation or DAG ownership. Independent fake-source probe is recorded as future aggregate responsibility, not exposed production bug.",
+      "sourceMode": "cfg(test) only;not attached to FiniteProject/ledger/manifest/import or application",
+      "newProductionSchemaExposed": false,
+      "newExitMatrix": false,
+      "next": "Continue full Accepted ADR018 integration: actual Reference HeadState/contract/proof,real source and independent intentContext/canon,global chronological reservations,v6 commands/receipts,seventh root/atomic preflight/recovery2/full replay,then actual exits and independent implementation review/application/thin desktop. Full product goal remains active.",
+      "limits": [
+        "No formal v6 project or saved Reference/Scene/source/canon yet",
+        "No native IPC,new app/UI,cross-platform,power-loss,human-author or naturalness evidence"
+      ]
+    },
+    {
+      "slice": "reference_v6_writer_integration",
+      "date": "2026-11-06",
+      "decision": "independently_accepted_bounded_full_v6_core_storage_and_old_app_guards; local_validation_closed",
+      "scope": "ADR018 full core/storage writer with original source and separate intent Context; actual head proof5; v6 seventh root and recovery2; old app fail-closed guards only",
+      "subject": "target/reference-storage-closure/v6-subject-v1.json",
+      "subjectSha256": "8018fe3bddf1ede5c7ce3d958c5a8e5c3a1e9f36552a1fce745a8ef62170b49f",
+      "sourceFiles": 125,
+      "originalBytes": "target/reference-storage-closure/v6-source-v1",
+      "actualChecks": {
+        "formalCoreReferenceTests": {
+          "passed": 11,
+          "scope": "10 formal checks plus separately executed cross-sibling cumulative128 deictic-ID case; not claimed one combined run"
+        },
+        "globalDeicticCapacitySeconds": 139.4,
+        "storageRoundtripTests": 2,
+        "storageFaultAndRecoveryLimitTests": 2,
+        "oldApplicationProtocolTests": 2,
+        "savedExampleProfiles": [
+          "sov",
+          "svo"
+        ],
+        "savedExampleIndependentUniqueReadings": 4,
+        "strictClippy": "Rust1.88 three crates all targets -D warnings passed",
+        "nativeWorkspaceCheck": "Linux local all targets check passed; no native IPC claim",
+        "python": {
+          "passed": 744,
+          "strictXfailedExisting": 8,
+          "collected": 752,
+          "executed": 752,
+          "exit": 0
+        },
+        "docsAndFmt": "passed",
+        "savedExampleAudit": "target/reference-storage-closure/saved-dialogue-5y8suduo/actual-output-audit.json; four unique readings match real current source evaluations; role swap, preserved spelling/identity/birth and changed phones; source vs intent metadata revisions verified",
+        "threeCrateRegression": {
+          "suiteCountIncludingZeroTestExampleHarnesses": 43,
+          "nonemptySuiteCount": 33,
+          "passed": 341,
+          "failed": 0,
+          "filtered": 7,
+          "excluded": "six process_exit groups running separately; one139.4s cumulative-deictic test already passed separately",
+          "oldCompatibilityObservations": 126,
+          "oldCompatibilityTests": 4,
+          "oldCompatibilitySuiteSeconds": 137.59,
+          "exit": 0
+        },
+        "realProcessExits": {
+          "executable": "/home/weiser/code/telysta_diachron_engine/target/debug/deps/telysta_storage-ac7315c06eda5eb5",
+          "sha256Before": "079c53378854125b1ce563086c2ed4e0ae6c2d594355a0071ea2db1ae99a48c7",
+          "childPid": 337322,
+          "status": "passed",
+          "expectedActualExits": 960,
+          "sourceSubject": "target/reference-storage-closure/v6-subject-v1.json",
+          "returncode": 0,
+          "elapsedSeconds": 2710.501,
+          "sha256After": "079c53378854125b1ce563086c2ed4e0ae6c2d594355a0071ea2db1ae99a48c7",
+          "assertedRealProcessExitsFromCompletedLoops": 960,
+          "completedCaseBreakdown": {
+            "legacyCreateAppend": 48,
+            "branches": 72,
+            "canon": 96,
+            "configured": 168,
+            "lexical": 192,
+            "reference": 384
+          }
+        },
+        "differentRustTestItemsAcrossRuns": {
+          "total": 348,
+          "regular": 341,
+          "separateCumulativePronounCase": 1,
+          "separateExitTestGroups": 6,
+          "note": "disjoint test items in three actual invocations; not claimed one348-test invocation"
+        }
+      },
+      "pendingChecks": {},
+      "savedExample": "target/reference-storage-closure/saved-dialogue-5y8suduo",
+      "realExitExecution": "target/reference-storage-closure/v6-exits-v1/execution.json",
+      "limits": [
+        "All bounded core/storage checks and two independent implementation reviews closed; no full product or new v8/desktop claim",
+        "no v8 complete application projection or scene desktop",
+        "no native IPC or cross-platform release verification",
+        "no author study, naturalness or complete grammar acceptance",
+        "full persistent product goal remains active"
+      ],
+      "passedCheckLogs": "target/reference-storage-closure/v6-checks-v1",
+      "implementationReviews": [
+        {
+          "reviewer": "/root/reference_scene_storage_review",
+          "author": false,
+          "verdict": "accept_bounded_full_v6_core_storage_writer_and_old_app_guards",
+          "openFindings": [],
+          "report": "/home/weiser/.cache/telysta-ai-reviews/reference-v6-writer-v1-20261106/review.md",
+          "reportSha256": "1bee17d24789af3f3a9f4c65d5d6d28196b8c37e9d8a83b20dc69f4a2b144345",
+          "archived": "target/reference-storage-closure/review-v6-storage-v1",
+          "actualChecks": {
+            "coreReference": 11,
+            "independentWriterCases": 4,
+            "canonicalLedgerAndPrefixRefinementRerun": 1,
+            "oldAppGuards": 2,
+            "storageFaults": 1,
+            "recoveryLimitPreflight": 1
+          },
+          "limits": "No new v8/desktop/native/naturalness; does not sign author126/960 terminal results"
+        },
+        {
+          "reviewer": "/root/reference_kernel_independent_review",
+          "author": false,
+          "verdict": "accept_full_core_source_canon_scene_semantics_and_saved_examples",
+          "openFindings": [],
+          "report": "/home/weiser/.cache/telysta-ai-reviews/reference-v6-semantic-20261106/review-v6-semantics-v1.md",
+          "reportSha256": "ba9be406826a13f62202304937ea025e463a08d3766d8b22e1c5e34e9afa9676",
+          "archived": "target/reference-storage-closure/review-v6-semantics-v1",
+          "actualChecks": {
+            "existingFiniteReferenceCoreAndStorage": 12,
+            "independentCases": 7,
+            "uniqueTotal": 19,
+            "typedNegativeOracleRefinementRerun": 1,
+            "savedExampleProfiles": 2
+          },
+          "limits": "No current_exe exit/recovery matrix, long global-capacity case, v8/desktop/native/naturalness"
+        }
+      ],
+      "nextApplicationPreparation": {
+        "implementationStatus": "isolated adapter preparation; production request routing unchanged",
+        "sourceSha256": {
+          "experiments/reference-scenes/application_projection.rs": "eb90ac3f5c1e61daa115eb83910756f1cbb58b333fd7afa13cb6ec0c2db76325",
+          "experiments/reference-scenes/application_projection_tests.rs": "f006d087909ac960071b28937c383081ebf48f17559b97054a6deecf9be94d8e",
+          "experiments/reference-scenes/run_application_projection.py": "0f5ff51120182ed44ea48a34f8187c4fd6c8533427e87e8ff78dd548b28c02ed"
+        },
+        "reproducibleCommand": ".venv/bin/python -I experiments/reference-scenes/run_application_projection.py",
+        "actualRun": "target/reference-application-prep/run-mvf06qmb",
+        "actualProjectionTests": 2,
+        "eachTestProfiles": 2,
+        "strictClippy": "Rust1.88 isolated application all targets passed",
+        "inputDrift": [],
+        "dependencyLockVerification": {
+          "productionPackages": 432,
+          "retainedPackages": 45,
+          "unexpected": []
+        },
+        "scope": "actual source-ID resolution and original Context; actual Bootstrap/Lexical/Reference heads; checked display equals core evidence; independent inverse reading preserves true Name/Common ambiguity",
+        "limits": "No v8 closed envelope, complete project projection/catalog/canon/compare/impact/manual, desktop or new independent implementation acceptance yet",
+        "retiredAfterProductionIntegration": {
+          "date": "2026-11-07",
+          "archive": "target/reference-application-prep/retired-preparation-v1",
+          "reason": "actual production module replaces the isolated preparation; no parallel projection copy retained"
+        }
+      },
+      "completedAt": "2026-11-07",
+      "postReviewStatusAnnotations": {
+        "date": "2026-11-07",
+        "files": {
+          "docs/adr/ADR-018-names-reference-and-short-scenes.md": {
+            "reviewedSha256": "e7a835e7ff391c070dfd8d14cddcf90d2e9d7e4e71794d481f7e72653804eea4",
+            "annotatedSha256": "47bf68214c5827d64880ba5d1f80b746df03fac798d1c3af57e8edeedd8618d2"
+          },
+          "experiments/reference-scenes/README.md": {
+            "reviewedSha256": "0dce8e9972d30e4bf17f1a49ab83fbb70bea9462f90e49384889beb4f0d6e1b9",
+            "annotatedSha256": "e0665815214134ab9ecc1286d38926578a97a9d954fae4f4cc7d03c1c95e9b82"
+          },
+          "experiments/reference-scenes/WRITER_INTEGRATION.md": {
+            "reviewedSha256": "aef1dd3fda5f903c2b5f22bf81def69b074f7e8bedae0febebf2fa2d06e3a0a5",
+            "annotatedSha256": "54a2d98b2a4f04fef01921c6d978b5e1c30b5d2b72c7f5393e041864ce716140"
+          }
+        },
+        "note": "status/execution documentation only; reviewed original125 inputs remain in v6-source-v1, no claim these added notes were independently read",
+        "laterDocumentationChanges": {
+          "experiments/reference-scenes/README.md": {
+            "date": "2026-11-07",
+            "currentSha256": "61030ab2c62410678d4ae83ef50d988c4e043a4cf78f63bb18818bf85a085d80",
+            "reason": "isolated application preparation retired; production read6/response8 integration described; original writer annotation hashes retained as historical states"
+          }
+        }
+      }
+    },
+    {
+      "slice": "reference_v8_application_integration",
+      "date": "2026-11-07",
+      "decision": "accepted_bounded_full_reference_application",
+      "implementationStatus": "read6/response8 integrated into the sole Rust application; core/storage unchanged from accepted v6 writer",
+      "subject": "target/reference-application-closure/subject-v1.json",
+      "subjectSha256": "1b208dd8a332cd6ec57137ad850ea058d52389c5caa4f29bbb4acceb356dd48c",
+      "subjectInputs": 134,
+      "subjectDrift": [],
+      "scope": [
+        "full ordinary/name/current-role relation and word peers",
+        "actual saved source Context independent of canon intent Context",
+        "Scene/Referent current and immutable history; retained source pool",
+        "actual three-head LCA comparison; pure typed candidate impact and command drafts",
+        "formal saved-project manual with snapshot-generated independently analyzed examples",
+        "completed-output Bridge adaptation distinguishes representation changes from real ambiguity"
+      ],
+      "actualChecks": {
+        "rustApplication": {
+          "uniquePassed": 69,
+          "nonemptySuites": 10,
+          "zeroTestHarnesses": 4,
+          "bridgeOracleRefinementRerun": 1,
+          "logs": "target/reference-application-closure/main-checks-v1"
+        },
+        "stdio": {
+          "calls": 140,
+          "cases": 4,
+          "perCase": 35,
+          "artifacts": "target/reference-application-rpc/run-1xmzn1ws",
+          "limits": "exact original retry simulates lost local acknowledgement; no new process-restart or native IPC claim"
+        },
+        "legacyBytes": {
+          "identicalRawResponses": 76,
+          "identicalManuals": 4,
+          "proof": "target/reference-application-closure/legacy-raw-byte-comparison.json"
+        },
+        "strictClippy": "Rust1.88 three crates all targets passed, application rechecked after stronger Bridge oracle",
+        "nativeWorkspace": "Linux dependency wrapper all-targets cargo check passed; not native IPC acceptance",
+        "python": {
+          "passed": 744,
+          "existingStrictXfailed": 8,
+          "collected": 752,
+          "executed": 752,
+          "log": "target/reference-application-closure/main-checks-v1/python-check.log"
+        },
+        "javascriptBeforeBoundaryGuard": {
+          "passed": 61,
+          "failed": 0,
+          "log": "target/reference-application-closure/main-checks-v1/javascript-baseline.log"
+        },
+        "javascriptWithBoundaryGuard": {
+          "passed": 63,
+          "failed": 0,
+          "log": "target/reference-application-closure/main-checks-v1/javascript-guard.log"
+        }
+      },
+      "desktopBoundary": {
+        "subject": "target/reference-application-closure/desktop-boundary-subject-v1.json",
+        "subjectSha256": "92312ed7d6011341deef51609be2cc86290a3fec4e3ecb542018c9b29ff85331",
+        "scope": "temporary fail-closed desktop boundary until full reference scene UI; known receipts acknowledged and old write session cleared; no scene UI acceptance",
+        "independentReview": "accepted_historical_two_input_guard_snapshot_only; later full UI changes require separate acceptance"
+      },
+      "implementationReviews": [
+        {
+          "reviewer": "/root/reference_kernel_independent_review",
+          "author": false,
+          "verdict": "accept_bounded_read6_response8_application",
+          "openFindings": [],
+          "report": "/home/weiser/.cache/telysta-ai-reviews/reference-application-independent-20261107/review-application-v1.md",
+          "reportSha256": "c7fbfc0ead261c2587c9f639d640f04108e927e10e30f7d7afd7324f713670ef",
+          "archived": "target/reference-application-closure/review-application-v1",
+          "actualChecks": {
+            "existingRust": 69,
+            "independentRust": 5,
+            "uniqueRustTotal": 74,
+            "oracleRefinementReruns": 2,
+            "strictClippy": "Rust1.88 application all targets passed",
+            "newReferenceStdio": 140,
+            "legacyStdio": 76,
+            "identicalLegacyRawResponses": 76,
+            "identicalLegacyManuals": 4,
+            "historicalGuardExistingJS": 31,
+            "historicalGuardIndependentJS": 3
+          },
+          "limits": "No new full desktop/native/naturalness/writer exit matrix acceptance; old producer reference bytes archived before v8, reviewer independently ran new producer only"
+        }
+      ],
+      "limits": [
+        "full scene desktop workflows not yet implemented",
+        "native IPC/download, cross-platform installation/recovery and actual author study not accepted",
+        "combined progressive REON/Lalox/Hymmnos tutorial and richer grammar remain",
+        "no rerun of accepted v6 writer 960-exit matrix in this application slice",
+        "no full-project completion or linguistic naturalness claim"
+      ],
+      "completedAt": "2026-11-07",
+      "nextDesktopWork": {
+        "status": "in_progress_not_accepted",
+        "plan": "experiments/reference-scenes/DESKTOP_INTEGRATION.md",
+        "client": "apps/desktop/web/reference.js",
+        "driver": "scripts/check_reference_browser.py",
+        "note": "finite.js integration now consumes full reference report when module is present; historical guard remains fallback if module absent; final UI not covered by historical two-file supplement"
+      },
+      "postReviewStatusAnnotations": {
+        "date": "2026-11-07",
+        "files": [
+          {
+            "path": "docs/adr/ADR-018-names-reference-and-short-scenes.md",
+            "reviewedSha256": "47bf68214c5827d64880ba5d1f80b746df03fac798d1c3af57e8edeedd8618d2",
+            "currentSha256": "cfbaf5d798a93c693cf79e9074a6145d1787a8eea875ee5f6423def07839e738"
+          },
+          {
+            "path": "docs/architecture/FINITE_REFERENCE_APPLICATION.md",
+            "reviewedSha256": "3e7ae3f746035f8d15c819c6027b5021d4579ce94bd2a90d1cbba39575c4d05d",
+            "currentSha256": "b84189c1cba067699e818aaf20838e5ab8a3d4465c5781f11b2890204b7a10b7"
+          }
+        ],
+        "note": "accepted implementation status/ADR13 only; original134 bytes retained, no claim reviewer read these post-review annotations; production Rust and lock unchanged"
+      }
+    },
+    {
+      "slice": "reference_scene_desktop",
+      "date": "2026-11-07",
+      "decision": "implementation_under_final_browser_verification_and_independent_review",
+      "subject": "target/reference-desktop-closure/subject-v1.json",
+      "subjectSha256": "a20a5828c6fd15b67ae26d14d06aa0260445de44f5dc85356dac35ef98fc4307",
+      "subjectInputs": 157,
+      "subjectDrift": [],
+      "actualChecks": {
+        "javascript": 66,
+        "legacyBrowser": {
+          "cases": 4,
+          "calls": 192,
+          "pageErrors": [],
+          "artifacts": "target/lexical-browser/run-9zu5ozb5"
+        },
+        "preliminaryBrowser": {
+          "cases": 4,
+          "calls": 232,
+          "artifacts": "target/reference-browser/run-2vygplvt",
+          "limits": "pre-final verifier; optional missing-write-context diagnostic strengthened before final freeze, so this is not the frozen six-case result"
+        },
+        "frozenBrowser": {
+          "status": "passed",
+          "exit": 0,
+          "cases": 6,
+          "calls": 348,
+          "finiteCalls": 336,
+          "submitCalls": 111,
+          "lostReplyReloadExactRetries": 6,
+          "artifacts": "target/reference-browser/run-97pkh8dz",
+          "resultSha256": "af9fa9463f058fdc574f481216c52b705181fc1f7243903c492a78a8d4fb5b22",
+          "log": "target/reference-desktop-closure/checks-v1/frozen-browser.log",
+          "inputAndBinaryDrift": [],
+          "limits": "Chromium to real Rust stdio; not native IPC/download or human usability"
+        },
+        "nativeLinuxBuild": {
+          "status": "passed",
+          "exit": 0,
+          "elapsedSeconds": 39.17,
+          "binary": "target/native-msrv-1.88/debug/telysta-desktop",
+          "binarySha256": "9b444a2fd1b650ff922c7e014632a757cd36ac64c15442bb0c87b1ecdac25b15",
+          "log": "target/reference-desktop-closure/checks-v1/native-build.log",
+          "limits": "build only; no native IPC/download task acceptance"
+        }
+      },
+      "implementationReviews": [
+        {
+          "reviewer": "/root/reference_kernel_independent_review",
+          "author": false,
+          "verdict": "pending",
+          "scope": "full thin scene UI; distinct from accepted app134 and historical guard2"
+        }
+      ],
+      "research": {
+        "repository": "YarnSpinnerTool/YarnSpinner",
+        "commit": "bf84f299173e34afdb9f69038a3e0d2fd3034532",
+        "artifact": "target/reference-desktop-research/bf84f299173e34afdb9f69038a3e0d2fd3034532/sources.json",
+        "scope": "actually read Line.ID/Substitutions and VM RunLine; identity/presentation separation only, no production source copy or dependency"
+      },
+      "limits": [
+        "no full desktop acceptance until actual independent report",
+        "no native IPC/download, cross-platform installation/recovery or human task acceptance",
+        "no richer grammar or complete combined tutorial acceptance",
+        "no new writer exit matrix claim"
+      ]
     }
   ]
 }

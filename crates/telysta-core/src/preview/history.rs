@@ -103,6 +103,7 @@ pub enum HistoryError {
     InvalidRule,
     TooManyRules,
     InvalidWord { rule_id: String },
+    UnsupportedSegment { rule_id: String, segment: Segment },
 }
 impl fmt::Display for HistoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -326,7 +327,12 @@ impl PreviewLanguage {
         self.spelling_mode
     }
     pub fn ancestor(&self) -> Self {
-        Self::generate_for(self.profile(), self.seed)
+        // Rebuilding from profile/seed alone would silently discard configured
+        // roots. This pure kernel already owns the validated ancestral roots.
+        let mut ancestor = self.clone();
+        ancestor.rules.clear();
+        ancestor.spelling_mode = SpellingMode::Phonemic;
+        ancestor
     }
 
     /// Validate every surface-bearing paradigm before returning a new value.
@@ -338,6 +344,21 @@ impl PreviewLanguage {
     ) -> Result<Self, HistoryError> {
         if self.rules.len() + append.len() > MAX_RULES {
             return Err(HistoryError::TooManyRules);
+        }
+        // A rule definition belongs to the language's explicit segment domain
+        // even when its environment happens not to match. Keep v1/v2 proofs
+        // complete; only configured roots enable the new sixteen-sound domain.
+        if self.generation().is_none() {
+            for rule in append {
+                if let Effect::Replace(segment) = rule.effect {
+                    if !Segment::ALL.contains(&segment) {
+                        return Err(HistoryError::UnsupportedSegment {
+                            rule_id: rule.id.clone(),
+                            segment,
+                        });
+                    }
+                }
+            }
         }
         let mut candidate = self.clone();
         candidate.rules.extend_from_slice(append);

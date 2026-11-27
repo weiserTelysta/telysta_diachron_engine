@@ -3,6 +3,7 @@ use crate::{
     identity::{EntityId, EntityKind},
     preview::{
         history::{BuiltinChange, SpellingMode},
+        sound_design::SoundDesign,
         PreviewLanguage, ProfileId,
     },
     rng,
@@ -13,8 +14,14 @@ use std::{error::Error, fmt};
 
 pub const HISTORY_SCHEMA: &str = "telysta-finite-history.v1";
 pub const HISTORY_SCHEMA_V2: &str = "telysta-finite-history.v2";
+pub const HISTORY_SCHEMA_V3: &str = "telysta-finite-history.v3";
+pub const HISTORY_SCHEMA_V4: &str = "telysta-finite-history.v4";
+pub const HISTORY_SCHEMA_V5: &str = "telysta-finite-history.v5";
 pub const PROOF_SCHEMA: &str = "telysta-finite-state-proof.v1";
 pub const PROOF_SCHEMA_V2: &str = "telysta-finite-state-proof.v2";
+pub const PROOF_SCHEMA_V3: &str = "telysta-finite-state-proof.v3";
+pub const PROOF_SCHEMA_V4: &str = "telysta-finite-state-proof.v4";
+pub const PROOF_SCHEMA_V5: &str = "telysta-finite-state-proof.v5";
 pub(super) fn state_proof_schema(profile: ProfileId) -> &'static str {
     match profile {
         ProfileId::AgglutinativeV1 => PROOF_SCHEMA,
@@ -22,15 +29,29 @@ pub(super) fn state_proof_schema(profile: ProfileId) -> &'static str {
     }
 }
 pub const DEPENDENCIES_SCHEMA: &str = "telysta-finite-dependencies.v1";
+pub const DEPENDENCIES_SCHEMA_V2: &str = "telysta-finite-dependencies.v2";
 pub const LEDGER_SCHEMA: &str = "telysta-finite-ledger.v1";
 pub const LEDGER_SCHEMA_V2: &str = "telysta-finite-ledger.v2";
+pub const LEDGER_SCHEMA_V3: &str = "telysta-finite-ledger.v3";
+pub const LEDGER_SCHEMA_V4: &str = "telysta-finite-ledger.v4";
+pub const LEDGER_SCHEMA_V5: &str = "telysta-finite-ledger.v5";
+pub const LEDGER_SCHEMA_V6: &str = "telysta-finite-ledger.v6";
 pub const SAMPLES_SCHEMA: &str = "telysta-finite-samples.v1";
+pub const SAMPLES_SCHEMA_V2: &str = "telysta-finite-samples.v2";
+pub const SAMPLES_SCHEMA_V3: &str = "telysta-finite-samples.v3";
+pub const SAMPLES_SCHEMA_V4: &str = "telysta-finite-samples.v4";
 pub const COMMAND_SCHEMA: &str = "telysta-finite-command.v1";
 pub const COMMAND_SCHEMA_V2: &str = "telysta-finite-command.v2";
+pub const COMMAND_SCHEMA_V3: &str = "telysta-finite-command.v3";
+pub const COMMAND_SCHEMA_V4: &str = "telysta-finite-command.v4";
+pub const COMMAND_SCHEMA_V5: &str = "telysta-finite-command.v5";
+pub const COMMAND_SCHEMA_V6: &str = "telysta-finite-command.v6";
 pub const ROOT_RAW_DRAW_BUDGET: u64 = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FiniteError {
+    Reference(crate::preview::lexical::reference::ReferenceError),
+    Lexical(crate::preview::lexical::LexicalError),
     Invalid(String),
     ReplayMismatch(&'static str),
     IdempotencyConflict,
@@ -38,6 +59,16 @@ pub enum FiniteError {
     ExpectedHeadMismatch,
     PrefixMismatch,
     RngStreamExhausted,
+}
+impl From<crate::preview::lexical::reference::ReferenceError> for FiniteError {
+    fn from(error: crate::preview::lexical::reference::ReferenceError) -> Self {
+        Self::Reference(error)
+    }
+}
+impl From<crate::preview::lexical::LexicalError> for FiniteError {
+    fn from(e: crate::preview::lexical::LexicalError) -> Self {
+        Self::Lexical(e)
+    }
 }
 impl fmt::Display for FiniteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -69,6 +100,11 @@ pub(super) fn required_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     Option::<T>::deserialize(d)
+}
+pub(super) fn present_option<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 pub(super) fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, FiniteError> {
     serde_json::from_slice(bytes).map_err(|e| invalid(e.to_string()))
@@ -145,15 +181,15 @@ impl<'de> Deserialize<'de> for LanguageId {
 }
 
 /// Profile-local enum tags retain identity through changes and homophony.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FiniteLexemeId {
     language_id: LanguageId,
     profile: String,
     lexeme: crate::preview::Lexeme,
 }
 impl FiniteLexemeId {
-    pub(super) fn new(
+    pub(crate) fn new(
         language_id: LanguageId,
         profile: ProfileId,
         lexeme: crate::preview::Lexeme,
@@ -209,6 +245,17 @@ pub struct RootSpec {
     seed: RootSeed,
     creative_origin: String,
     spelling: SpellingMode,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null_option"
+    )]
+    generation: Option<SoundDesign>,
+}
+fn non_null_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 impl RootSpec {
     pub fn new(
@@ -229,12 +276,31 @@ impl RootSpec {
             seed: RootSeed(seed),
             creative_origin: creative_origin.into(),
             spelling,
+            generation: None,
         };
         value.validate()?;
         Ok(value)
     }
     pub fn seed(&self) -> u64 {
         self.seed.0
+    }
+    pub fn configured(
+        profile: ProfileId,
+        seed: u64,
+        creative_origin: impl Into<String>,
+        spelling: SpellingMode,
+        generation: SoundDesign,
+    ) -> Result<Self, FiniteError> {
+        let mut value = Self::for_profile(profile, seed, creative_origin, spelling)?;
+        value.generation = Some(generation);
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn generation(&self) -> Option<&SoundDesign> {
+        self.generation.as_ref()
+    }
+    pub fn is_configured(&self) -> bool {
+        self.generation.is_some()
     }
     pub fn profile(&self) -> &str {
         &self.profile
@@ -249,8 +315,14 @@ impl RootSpec {
         self.spelling
     }
     pub(super) fn validate(&self) -> Result<(), FiniteError> {
-        self.profile_id()?;
-        text(&self.creative_origin, "creative origin", 2048)
+        let profile = self.profile_id()?;
+        text(&self.creative_origin, "creative origin", 2048)?;
+        if let Some(generation) = &self.generation {
+            generation
+                .validate_for(profile)
+                .map_err(|e| invalid(e.to_string()))?;
+        }
+        Ok(())
     }
 }
 
@@ -272,6 +344,18 @@ pub struct DependencyLock {
     root_raw_draw_budget: u64,
     builtin_rule_definitions: Vec<String>,
     empirical_data: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "non_null_option"
+    )]
+    generation: Option<GenerationLock>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct GenerationLock {
+    algorithm: String,
+    segment_definitions: String,
 }
 impl DependencyLock {
     pub fn current() -> Self {
@@ -300,11 +384,46 @@ impl DependencyLock {
             .map(|c| json(&c.rule()))
             .collect(),
             empirical_data: vec![],
+            generation: None,
         }
+    }
+    fn configured_for(profile: ProfileId) -> Self {
+        let mut value = Self::for_profile(profile);
+        value.schema_version = DEPENDENCIES_SCHEMA_V2.into();
+        value.generation = Some(GenerationLock {
+            algorithm: "telysta-weighted-root-selection.v1".into(),
+            segment_definitions: "telysta-segments.v2".into(),
+        });
+        value.materialization_schema = "telysta-finite-materialization-proof.v3".into();
+        value.rng_stream = crate::preview::sound_design::rng_path(profile).into();
+        value
+    }
+    pub fn for_spec(spec: &RootSpec) -> Result<Self, FiniteError> {
+        spec.validate()?;
+        Ok(if spec.is_configured() {
+            Self::configured_for(spec.profile_id()?)
+        } else {
+            Self::for_profile(spec.profile_id()?)
+        })
+    }
+    pub(super) fn is_configured(&self) -> bool {
+        self.generation.is_some()
+    }
+    pub(super) fn state_proof_schema(&self) -> Result<&'static str, FiniteError> {
+        Ok(if self.is_configured() {
+            PROOF_SCHEMA_V3
+        } else {
+            state_proof_schema(self.profile_id()?)
+        })
     }
     pub fn validate(&self) -> Result<(), FiniteError> {
         let profile = self.profile_id()?;
-        if self != &Self::for_profile(profile) {
+        let expected = if self.is_configured() {
+            Self::configured_for(profile)
+        } else {
+            Self::for_profile(profile)
+        };
+        if self != &expected {
             return Err(invalid("unsupported or altered dependency lock"));
         }
         Ok(())
@@ -325,9 +444,36 @@ impl DependencyLock {
     deny_unknown_fields
 )]
 pub enum LanguageAction {
-    CreateRoot { spec: RootSpec },
-    AppendSoundChanges { changes: Vec<BuiltinChange> },
-    SetSpelling { spelling: SpellingMode },
+    CreateRoot {
+        spec: RootSpec,
+    },
+    AppendSoundChanges {
+        changes: Vec<BuiltinChange>,
+    },
+    SetSpelling {
+        spelling: SpellingMode,
+    },
+    EnableLexicon {
+        spec: super::lexical::LexicalContract,
+    },
+    CoinNoun {
+        request: crate::preview::lexical::CoinNoun,
+    },
+    AddNounSense {
+        request: crate::preview::lexical::AddNounSense,
+    },
+    EnableReference {
+        spec: super::reference::ReferenceContract,
+        #[serde(deserialize_with = "required_option")]
+        pronouns: Option<crate::preview::lexical::reference::DeicticWords>,
+    },
+    CoinName {
+        request: crate::preview::lexical::reference::CoinName,
+    },
+    SetDeicticWords {
+        #[serde(deserialize_with = "required_option")]
+        pair: Option<crate::preview::lexical::reference::DeicticWords>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -422,15 +568,22 @@ pub(super) struct ProofDocument {
     pub materialization: String,
 }
 
+pub(super) fn validate_root_materialization(
+    spec: &RootSpec,
+    preview: &PreviewLanguage,
+) -> Result<(), FiniteError> {
+    if spec.profile_id()? != preview.profile() || spec.generation() != preview.generation() {
+        return Err(invalid("root/materialization profile mismatch"));
+    }
+    Ok(())
+}
 pub(super) fn semantic(
     project: &ProjectId,
     language: &LanguageId,
     spec: &RootSpec,
     preview: &PreviewLanguage,
 ) -> Result<(FiniteStateSemanticHash, String), FiniteError> {
-    if spec.profile_id()? != preview.profile() {
-        return Err(invalid("root/materialization profile mismatch"));
-    }
+    validate_root_materialization(spec, preview)?;
     let proof = preview
         .materialization_proof()
         .map_err(|e| invalid(e.to_string()))?;
@@ -493,4 +646,5 @@ pub struct FiniteObjects {
     pub dependencies: CanonicalObject,
     pub ledger: CanonicalObject,
     pub samples: CanonicalObject,
+    pub reference_workspace: Option<CanonicalObject>,
 }

@@ -8,6 +8,8 @@ owner: "ai:/root (implementation coordinator)"
 reviewers:
   - ai:/root/d3_architecture_review
   - ai:/root/d3_linguistic_review
+  - ai:/root/canon_contract_storage_review
+  - ai:/root/canon_contract_language_review
 ---
 
 # ADR-015：有限语言项目的正式保存闭环
@@ -284,3 +286,79 @@ Registry/Blueprint/仿真平台。用户已将音频生产后置，语言发音�
 工程参考：[Git glossary](https://git-scm.com/docs/gitglossary.html)的命名head/parent
 区分及[git-fsck](https://git-scm.com/docs/git-fsck)的可达对象完整性检查启发本节；
 Telysta采用自己的typed事务与语言重放，不调用Git当项目数据库，也不把分支当语言学模型。
+
+## 12. D5-C1 来源绑定的作者确认（Accepted / locally implemented，2026-11-04）
+
+本节设计先由独立架构与语言学AI接受，随后生产writer、客户端、完整回放及故障
+恢复已完成本地验证和独立代码复审。接受范围限该有限模型，不包含通用canon
+约束编译器、原生IPC、跨平台发行或作者可用性认证。审阅输入与接受记录见
+[AI本地开发记录](../evidence/AI_LOCAL_DEVELOPMENT_V1.json)。
+产品任务：作者先保存材料，明确选择保留原拼写/未决意义，或关联现有词项/有限
+Meaning，再确认；关闭重开仍可区分来源、作者决定和程序分析。撤销留痕，不能
+默改旧决定。本节仅增加作者意图记录，不增加词项、别名、发音、语法或语言修订。
+
+### 12.1 身份、来源与决定
+
+- `CanonId`为项目内唯一、非空、有界ASCII本地标识，永不重用。确认只引用已经
+  保存且当前存在的SampleId，并提交`expectedSourceHash`：以独立域
+  `telysta-finite-canon-source.v1`对完整规范SampleRecord求SHA256。来源hash不是
+  新SampleId或语言身份；显示文字、词形、注释均不作词项身份。
+- 每条确认保存完整不可变SampleRecord快照、source hash、确认时的当前head与
+  BranchId、OperationId/RunId、非空作者原因和显式binding。来源head/profile/
+  dependencies/原分析仍取该样例真正来源，不能换成确认时head。确认时branch仅
+  是决定来源；确认在项目workspace内有效，不随切支丢失，也不声称共享head由
+  某分支独占。同一SampleId最多一条活跃确认。
+- binding为闭集：`UndecidedSpelling`、`Lexeme { id }`、`Meaning { meaning }`。
+  UndecidedSpelling仅适用于SurfaceText，明确含义及读音未定。Lexeme仅关联
+  SurfaceText，typed id必须严格属于该项目LanguageId/profile/现有Lexeme；
+  Meaning必须通过确认时有限profile的验证。MeaningRequest样例只能关联自身
+  完全相同的Meaning，不得假借确认改写其typed输入。
+- SurfaceText的显式词项/Meaning关联是作者意图，不宣称文本已可生成/分析。
+  原文的独立gap/歧义必须同时显示；关联不能消除gap、导入词库或指定未给出的
+  发音。拒绝foreign LanguageId/profile、未知词项/字段/版本、不支持Meaning、
+  缺失样例、source hash失配和不适用的binding。telysta/weiser默认保持原拼写、
+  未决含义/读音，不替作者自动选择任何语义格位。
+- 撤销只引用已有且活跃CanonId，追加独立撤销记录，含撤销时head/branch、
+  execution IDs及作者原因；旧确认和来源快照不修改。重复撤销拒绝；原key重试
+  按原幂等规则返回旧receipt。撤销后可用新CanonId再次确认同一样例。
+- 活跃确认的来源样例不能删除，语言/样例组合请求也不能暗中删除；必须先显式
+  撤销，再单独删除。删除后仍保留决定及来源快照，SampleId/CanonId均不重用。
+
+### 12.2 有界格式与唯一事务
+
+- 首次确认显式使用`telysta-finite-command.v3`的`CanonConfirm`，后续可用
+  `CanonRevoke`；沿用全项目幂等键、expectedAuthority、expectedHistory、
+  必填expectedBranch（未分支也填main）和现有唯一事务。新v3不得用于新建根；
+  未启用canon的项目首次v3必须是实际确认，不隐式提升普通语言/样例请求。
+- 样例对象显式提升为`telysta-finite-samples.v2`，保留原samples，另含只追加
+  的canon决定日志；首次确认前不写空日志。旧samples.v1字节及旧请求/ledger项
+  保持，旧读取不自动提升；v1夹带canon或v2缺日志必须拒绝。
+- 首次确认同时将ledger提升为`telysta-finite-ledger.v3`。新增CanonCommit receipt
+  绑定当前language head、active branch、原/结果samples root和CanonId。确认/
+  撤销仅改workspace与包authority，不新增语言revision，不改state proof、词项、
+  原依赖锁或RNG。历史schema仍按是否有分支使用现有v1/v2，不因canon强行改史。
+- 启用后的项目所有新请求用command.v3；旧v1/v2准确重试仍先lookup返回原结果。
+  Canon全部撤销也不降级。之后fork/select照原规则显式形成history.v2，ledger
+  保持v3；branch/head/authority检查及所有分支全图重放继续执行。
+- manifest与authority域显式提升为`telysta-finite-project.v3`和
+  `telysta-finite-project-authority.v3`，保留原有五个核心文档的内容寻址根、显式空
+  usage corpus根和一个可变发布点。
+  loader核对canon samples/ledger/manifest版本一致，按完整ledger从零重建所有
+  确认/撤销、来源与分支，再比较五文档；不能信任缓存或仅验证活跃确认。
+- 复用原lease/CAS/no-replace/恢复协议；pre v1/v2→post v3、v3追加与撤销均需
+  故障矩阵。旧reader应明确拒绝v3，不自动丢canon后当旧项目打开。语言proof
+  及既有language revision/Run对象不重写，不把作者决定混成语言学变化。
+
+### 12.3 查询、客户端与验收
+
+查询应明确来源样例/旧分析、binding、确认与撤销位置/原因和当前派生分析；
+客户端从Rust获取source hash及可关联的typed词项/Meaning，不能自行推断语义。
+确认使用实际选择的来源及所查看authority，写前进入原持久pending，未知结果先
+恢复/原key重试。作者文字用textContent/安全fence；修改输入或项目使迟到结果失效。
+旧纯读envelope和正式存储版本分开，不把envelope v3误称新manifest已启用。
+
+验收：两profile的telysta/weiser未决原文确认→保存重开→切支/继续音变后确认
+原文与来源不变→显式撤销→重开保留历史；合法词项/Meaning意图及独立gap并列；
+伪绑定、重复ID/撤销、source hash/branch/authority失配、删除活跃来源、旧key重试、
+篡改撤销/非活跃图、旧对象字节和升级/追加/撤销崩溃边界全部检查。D5-C2再把
+已确认内容接入修改影响检查；本节不宣称canon形式约束编译、任意翻译或自然度。

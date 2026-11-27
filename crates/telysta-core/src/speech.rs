@@ -15,6 +15,7 @@ const MAX_FRAMES: u32 = SAMPLE_RATE * 30;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpeechError {
     UnsupportedProfile,
+    UnsupportedSegment(Segment),
     EmptyWord,
     BudgetExceeded,
 }
@@ -95,7 +96,7 @@ impl PronunciationPlan {
             }
             let mut phones = vec![];
             for (segment_index, segment) in segments.into_iter().enumerate() {
-                let count = duration_ms(segment) * SAMPLE_RATE / 1000;
+                let count = duration_ms(segment)? * SAMPLE_RATE / 1000;
                 phones.push(PlannedPhone {
                     segment,
                     segment_index,
@@ -146,15 +147,53 @@ impl PronunciationPlan {
         render(self)
     }
 }
-fn duration_ms(segment: Segment) -> u32 {
-    use Segment::*;
-    match segment {
+// The v1 acoustic preset has a frozen twelve-phone domain. New typed language
+// sounds remain fully pronounceable as representations but are rejected before
+// producing an audio plan; no inherited acoustic table is invented for them.
+#[derive(Clone, Copy)]
+enum AcousticPhone {
+    P,
+    T,
+    K,
+    M,
+    N,
+    S,
+    A,
+    I,
+    U,
+    B,
+    D,
+    G,
+}
+impl TryFrom<Segment> for AcousticPhone {
+    type Error = SpeechError;
+    fn try_from(segment: Segment) -> Result<Self, Self::Error> {
+        Ok(match segment {
+            Segment::P => Self::P,
+            Segment::T => Self::T,
+            Segment::K => Self::K,
+            Segment::M => Self::M,
+            Segment::N => Self::N,
+            Segment::S => Self::S,
+            Segment::A => Self::A,
+            Segment::I => Self::I,
+            Segment::U => Self::U,
+            Segment::B => Self::B,
+            Segment::D => Self::D,
+            Segment::G => Self::G,
+            other => return Err(SpeechError::UnsupportedSegment(other)),
+        })
+    }
+}
+fn duration_ms(segment: Segment) -> Result<u32, SpeechError> {
+    use AcousticPhone::*;
+    Ok(match AcousticPhone::try_from(segment)? {
         A | I | U => 160,
         M | N => 110,
         S => 120,
         P | T | K => 100,
         B | D | G => 90,
-    }
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -215,10 +254,10 @@ impl Resonator {
     }
 }
 fn formants(segment: Segment) -> [f64; 3] {
-    use Segment::*;
+    use AcousticPhone::*;
     // Original engineering defaults. They are not copied synthesizer tables or
     // fitted measurements of this fictional language; changing them versions preset.
-    match segment {
+    match AcousticPhone::try_from(segment).expect("validated acoustic plan") {
         A => [750.0, 1200.0, 2500.0],
         I => [300.0, 2200.0, 3000.0],
         U => [350.0, 800.0, 2200.0],
@@ -246,11 +285,12 @@ fn voiced(frame: u32) -> f64 {
     }
 }
 fn render(plan: &PronunciationPlan) -> RenderedSpeech {
-    use Segment::*;
+    use AcousticPhone::*;
     let mut samples = vec![0.0; plan.total_samples as usize];
     let mut rng = 0x6d2b_79f5;
     for word in &plan.words {
         for (index, phone) in word.phones.iter().enumerate() {
+            let acoustic = AcousticPhone::try_from(phone.segment).expect("validated acoustic plan");
             let formants = formants(phone.segment);
             let mut filters = [
                 Resonator::new(formants[0], 80.0),
@@ -258,7 +298,7 @@ fn render(plan: &PronunciationPlan) -> RenderedSpeech {
                 Resonator::new(formants[2], 160.0),
             ];
             let mut burst = Resonator::new(
-                match phone.segment {
+                match acoustic {
                     P | B => 700.0,
                     T | D => 4500.0,
                     K | G => 2000.0,
@@ -276,7 +316,7 @@ fn render(plan: &PronunciationPlan) -> RenderedSpeech {
                 let time = f64::from(offset) / f64::from(SAMPLE_RATE);
                 let n = noise(&mut rng);
                 let source = voiced(at);
-                let mut sample = match phone.segment {
+                let mut sample = match acoustic {
                     A | I | U | M | N => {
                         // Brief place-conditioned F2 transition after consonants.
                         // Scheduling remains unchanged; no extra phone or silence.
@@ -298,7 +338,7 @@ fn render(plan: &PronunciationPlan) -> RenderedSpeech {
                         burst.step(high) * 0.7
                     }
                     P | T | K | B | D | G => {
-                        let voiced_stop = matches!(phone.segment, B | D | G);
+                        let voiced_stop = matches!(acoustic, B | D | G);
                         // At the next phone boundary: voiced stops have 20ms
                         // release-to-onset, voiceless stops 40ms in this preset.
                         let release = if voiced_stop { 0.070 } else { 0.060 };
@@ -326,7 +366,7 @@ fn render(plan: &PronunciationPlan) -> RenderedSpeech {
                 };
                 let fade = (f64::from(offset) / 120.0).min(1.0)
                     * (f64::from(phone.sample_count - 1 - offset) / 120.0).min(1.0);
-                if matches!(phone.segment, M | N) {
+                if matches!(acoustic, M | N) {
                     sample *= 0.7;
                 }
                 // Per-phone DC removal keeps declared inter-word silence exact;
@@ -343,7 +383,7 @@ fn render(plan: &PronunciationPlan) -> RenderedSpeech {
                 [phone.start_sample as usize..(phone.start_sample + phone.sample_count) as usize];
             let rms =
                 (slice.iter().map(|x| x * x).sum::<f64>() / f64::from(phone.sample_count)).sqrt();
-            let target = match phone.segment {
+            let target = match acoustic {
                 A | I | U => 0.12,
                 M | N => 0.09,
                 S => 0.06,
@@ -480,10 +520,10 @@ mod tests {
                     segment,
                     segment_index: 0,
                     start_sample: 720,
-                    sample_count: duration_ms(segment) * SAMPLE_RATE / 1000,
+                    sample_count: duration_ms(segment).unwrap() * SAMPLE_RATE / 1000,
                 }],
             }];
-            plan.total_samples = 720 + duration_ms(segment) * SAMPLE_RATE / 1000 + 2400;
+            plan.total_samples = 720 + duration_ms(segment).unwrap() * SAMPLE_RATE / 1000 + 2400;
             let sound = plan.render();
             assert!(sound.pcm.iter().any(|s| *s != 0), "{segment:?}");
             assert!(

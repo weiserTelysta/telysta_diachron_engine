@@ -5,7 +5,7 @@ const { runInNewContext } = require("node:vm");
 const test = require("node:test");
 const source = readFileSync(join(__dirname, "../web/preview.js"), "utf8");
 
-function client(invoke) {
+function client(invoke, soundDesign = null) {
   const elements = new Map();
   function element() {
     return { value:"", checked:false, hidden:true, disabled:false, textContent:"", dataset:{}, listeners:{}, children:[],
@@ -14,7 +14,7 @@ function client(invoke) {
     };
   }
   const document = { querySelector(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); }, createElement: element };
-  const window = {__TAURI__:{core:{invoke}}};
+  const window = {telystaSoundDesign:soundDesign,__TAURI__:{core:{invoke}}};
   runInNewContext(source, {document, window});
   return { el: id => document.querySelector(`#${id}`), click: id => document.querySelector(`#${id}`).listeners.click(), api: window.telystaPreview };
 }
@@ -26,6 +26,25 @@ function report() {
     analyzed:null, manualMarkdown:"same-version manual",
   }};
 }
+test("configured preview carries current parameters and suppresses a response after sound edits",async()=>{
+  let generation={schemaVersion:"telysta-sound-design.v1",phonemes:{L:8},rootShapes:{CV:1}};
+  let resolve;const calls=[];
+  const ui=client(async(_,args)=>{calls.push(JSON.parse(args.requestJson));return new Promise(yes=>{resolve=yes;});},
+    {read:()=>generation,invalidateReport(){},renderReport(){}});
+  const pending=ui.click("generate-preview");
+  assert.equal(calls[0].schemaVersion,"telysta-language-preview-request.v4");
+  assert.equal(calls[0].generation.phonemes.L,8);
+  generation={...generation,phonemes:{L:16}};ui.api.invalidate();
+  const data=report();data.data.schemaVersion="telysta-language-preview-report.v4";data.data.soundDesign={configuration:calls[0].generation};
+  resolve(data);await pending;
+  assert.equal(ui.el("sentence-result").hidden,true);assert.equal(ui.el("export-preview").disabled,true);
+  assert.equal(ui.api.request().generation.phonemes.L,16);
+});
+test("invalid sound weights stop a request without a fallback to legacy generation",async()=>{
+  let calls=0;const ui=client(async()=>{calls++;return report();},{read(){throw new Error("integer weight required");},invalidateReport(){}});
+  await ui.click("generate-preview");assert.equal(calls,0);
+  assert.equal(ui.el("preview-status").dataset.kind,"error");
+});
 test("sends exact seed strings and selected meanings only to Rust", async () => {
   const calls=[];
   const ui=client(async (command,args) => { calls.push([command,JSON.parse(args.requestJson)]); return report(); });

@@ -92,7 +92,7 @@ fn view(
     meaning: &Meaning,
 ) -> Result<ComparisonView, FiniteApplicationError> {
     let language = project
-        .language_at(head)
+        .bootstrap_language_at(head)
         .ok_or_else(|| invalid("unknown view head"))?;
     let revision = project
         .revisions()
@@ -160,13 +160,13 @@ pub(super) fn build(
         .common_ancestor(&current_id, other_id)
         .map_err(invalid)?;
     let ancestor_language = project
-        .language_at(&ancestor_head)
+        .bootstrap_language_at(&ancestor_head)
         .ok_or_else(|| invalid("missing ancestor"))?;
     let current_language = project
-        .language_at(current.head())
+        .bootstrap_language_at(current.head())
         .ok_or_else(|| invalid("missing current language"))?;
     let other_language = project
-        .language_at(other.head())
+        .bootstrap_language_at(other.head())
         .ok_or_else(|| invalid("missing other language"))?;
     let lexemes = Noun::ALL
         .into_iter()
@@ -185,7 +185,7 @@ pub(super) fn build(
         project_id: project.project_id().clone(),
         language_id: project.language_id().clone(),
         authority_hash: loaded.authority.clone(),
-        profile: project.language().profile().as_str(),
+        profile: project.bootstrap_language().profile().as_str(),
         ancestor: view(
             project,
             "最近共同祖先",

@@ -2,38 +2,42 @@
 
 [English README](./README.md)
 
-Telysta Diachron Engine 是一个仍处于早期基础建设阶段、面向**架空语言与历时语言演化**
-的本地优先、可审计工作台。当前受限创作方案可生成/分析词句、追踪作者指定音变、
-保存并重开本地档案、导出语言说明和基础合成 WAV。通用语言设计、第二结构方案、
-分支及 canon 影响编辑仍在开发，不把受限方案称为最终成品。
+Telysta 是面向架空世界创作者的离线语言工作台。你可以从种子生成祖语，为角色造句，
+再用可追溯的音变规则发展后继语言。Linux 桌面工作台目前处于工程 Alpha 阶段。
 
-使用入口见[桌面工作台](./apps/desktop/README.md)，实际进度见[唯一产品队列](./docs/PRODUCT_DEVELOPMENT_PLAN.md)。
+## 试用桌面工作台
 
-它用于严肃世界观创作场景：语言不是静态词表，而是会随着时代推进、分支分化与结构漂移不断演进的历史系统。
+按 Linux 发行版安装所需系统依赖，再在仓库根目录运行以下命令。
+[Tauri 系统依赖](./docs/DEVELOPMENT_SETUP.md#3-rust-与-tauri-工具链)
 
-## 这个项目解决什么问题
+```bash
+rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
+cargo +1.88.0 run -p telysta-desktop --locked
+```
 
-多数造语工具停留在随机音节拼接或平面语法模板。Telysta 的目标是建模：
+1. 选择种子和语言结构方案，生成预览。试着改变句子的主宾角色、单复数、时态或肯否。
+2. 在新的本地目录创建祖语项目。先预览音变或拼写修改的影响，再确认保存。重新打开同一目录可继续创作。
+3. 进入名字与场景工作区，填写创作原因并启用词汇和指称层。添加专名、把名字关联到角色，再保存一段短场景。创建后继分支后可以对照祖语，并导出对应修订的语言手册。
 
-- 跨时代音变（磨损、同化、弱化等）
-- 语法化路径（实词降级为语法标记）
-- 分域形态漂移（按语法域独立状态迁移）
-- 分支语言独立演化（Branch profiles）
-- 基于 CSG 的生成管线（语义图作为稳定外部 API）
+当前支持有限范围的组句和分析。你可以选择 SOV 黏着型或 SVO 分析型方案，调整声音偏好，
+查看从该语言推导的实际词句读音。自由翻译、更多语法、安装包和作者试用仍在计划中。
+项目写入与恢复目前支持 Linux。[桌面指南](./apps/desktop/README.md) · [产品执行计划](./docs/PRODUCT_DEVELOPMENT_PLAN.md) · [验证记录](./docs/WORK_LOG.md)
+
+### 在终端运行 Rust 示例
+
+```bash
+cargo +1.88.0 run -p telysta-core --example language_preview --locked -- 42
+cargo +1.88.0 run -p telysta-core --example reference_tutorial --locked -- svo conservative manual
+```
+
+两条命令分别输出生成语言的 Markdown 手册和专名、指称与短场景的教程。可在命令末尾添加
+`> language.md` 保存输出。
 
 ## 核心架构
 
-Rust 是唯一生产权威，Tauri 是桌面客户端，Python 只保留为 legacy/research 基线。当前
-Rust 地基已经具备版本化状态、确定性 RNG、项目事务和存储，但生产 Genesis 编译器和
-LanguageState v3 尚未实现。详见 [Current Architecture](./docs/architecture/CURRENT.md)
-与 [ADR-006](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md)。
-
-以下条目描述 Python 研究原型能力，不代表已经交付的 Rust 产品能力：
-
-- **符号层**：可测试、可复现的语言学规则算子（音系/形态/句法）
-- **神经层**：可选 LLM 侧车用于受控叙事/注释（不直接覆写规则）
-- **Hot State + Delta 事件**：内存态演化与事件式历史记录
-- **Epoch 编排**：多纪元历史演化与偏置控制
+Rust 负责音系、语法、生成、分析与持久化历史。Tauri 提供桌面操作并调用 Rust 应用服务。
+Python 保留旧引擎和研究工具。Rust 桌面工作流无需 Python 或 API key。
+[当前架构](./docs/architecture/CURRENT.md) · [ADR-006](./docs/adr/ADR-006-rust-native-core-python-research-bridge.md)
 
 ## 仓库结构
 
@@ -46,78 +50,32 @@ LanguageState v3 尚未实现。详见 [Current Architecture](./docs/architectur
 - `main.py` — 旧引擎研究 CLI
 - `streamlit_app.py` — 旧引擎研究界面
 
-## 快速开始
-
-### 环境要求
-
-- Rust 1.88.0，用于生产核心和桌面质量检查
-- Python 3.10–3.14（推荐 Python 3.13），用于 legacy/research 检查
-
-### 安装依赖
+## 本地检查
 
 ```bash
-python -m venv .venv
-uvx --from poetry==2.4.1 poetry sync --no-interaction
-```
-
-Windows 与 Unix 的具体激活命令见[开发环境与质量检查](./docs/DEVELOPMENT_SETUP.md)。
-Poetry 在隔离的工具环境中运行，以保证项目 `.venv` 与 `poetry.lock` 精确一致。
-
-安装锁定的 Rust 工具链：
-
-```bash
-rustup toolchain install 1.88.0 --component rustfmt --component clippy
-```
-
-### 运行旧引擎研究 CLI
-
-Python 输出是研究材料，不是正式 Rust 项目。已知回放信息损失见
-[旧引擎覆盖账本](./docs/LEGACY_EVENT_COVERAGE.md)。
-
-```bash
-python main.py
-```
-
-### 运行测试
-
-```bash
-python -I scripts/check.py
 cargo +1.88.0 fmt --all --check
 cargo +1.88.0 test --workspace --locked
 cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.88.0 build -p telysta-desktop --locked
-node --check apps/desktop/web/app.js
-node --test apps/desktop/tests/app.test.cjs
+node --test apps/desktop/tests/*.test.cjs
 ```
 
-Python 命令只覆盖 legacy/research 基线和文档治理，不能替代 Rust 与桌面质量门。
+Workspace 命令需要 Tauri 的系统依赖。开发指南还列出了仅运行 Rust 核心检查的方法、浏览器
+作者流程检查及 Python 研究环境配置。[开发环境与质量检查](./docs/DEVELOPMENT_SETUP.md)
 
-Linux 桌面构建还需要[开发环境指南](./docs/DEVELOPMENT_SETUP.md)列出的 Tauri 系统依赖。
-Windows 上的精确 1.88.0 检查有既往本地记录；本轮 Linux 工作区检查见
-[执行记录](./docs/WORK_LOG.md)。运行与验证均在本地，GitHub 只保存代码。
-clean-checkout、决定接受和独立证据仍未闭合，G0A 保持 blocked。
+## 旧引擎研究工具
 
-### 运行旧引擎研究界面
+安装锁定的 Python 依赖并激活项目虚拟环境后，可运行旧引擎的命令行或 Streamlit 界面。
+[Python 环境](./docs/DEVELOPMENT_SETUP.md) · [旧引擎回放覆盖账本](./docs/LEGACY_EVENT_COVERAGE.md)
 
 ```bash
+python main.py
 python -m streamlit run streamlit_app.py
 ```
 
-### 运行 Tauri 基础外壳
+## 项目文档
 
-```bash
-cargo run -p telysta-desktop
-```
-
-它当前只提供项目/Blueprint 检查，不是未来的 Genesis 产品流程。
-
-## 当前状态
-
-项目处于“产品化地基”阶段。R0A 正在收口 G0A 所需的仓库、平台与 Project–Operation–Run–Job 合同，R0B 并行冻结 G0B 所需的 WS-1 Meaning/Grammar/Task/Canon 证据。只有 G0A 关闭后才能进入 R1；生产 LanguageState v3 与 Genesis 还必须同时等待 G1 和 G0B。首个产品切入口是 canon-safe、可审计的 Story Language Kit，之后再进入机制性变化和语言家族能力。
-
-规划与架构文档：
-
-- [当前状态](./docs/STATUS.md)
+- [G0A 历史证据摘要](./docs/STATUS.md)
 - [文档索引](./docs/README.md)
 - [产品开发执行计划](./docs/PRODUCT_DEVELOPMENT_PLAN.md)
 - [专业语言模拟器实施总计划](./docs/LANGUAGE_SIMULATOR_PLAN.md)

@@ -20,6 +20,9 @@
     revision += 1;
     window.telystaAudio?.invalidate();
     window.telystaComparison?.invalidate();
+    window.telystaImpact?.invalidate();
+    window.telystaCanon?.invalidateIntent();
+    window.telystaSoundDesign?.invalidateReport();
     report = null;
     exporter.disabled = true;
     el("sentence-result").hidden = true;
@@ -47,8 +50,10 @@
     };
   }
   function request(withAnalysis) {
+    const generation = window.telystaSoundDesign?.read();
     return JSON.stringify({
-      schemaVersion: "telysta-language-preview-request.v3",
+      schemaVersion: generation ? "telysta-language-preview-request.v4" : "telysta-language-preview-request.v3",
+      ...(generation ? { generation } : {}),
       profile: el("preview-profile").value || "telysta-preview-agglutinative.v1",
       soundChanges: [1, 2, 3].map((i) => el(`history-step-${i}`).value).filter(Boolean),
       spellingMode: el("history-spelling").value || "Phonemic",
@@ -82,9 +87,10 @@
     return `主语：${describe(m.subject)}；动作：${verb}${m.object ? `；宾语：${describe(m.object)}` : ""}；${m.polarity === "Negative" ? "否定" : "肯定"}；${m.tense === "Past" ? "过去" : "现在"}`;
   }
   function render(data) {
-    if (!["telysta-language-preview-report.v1", "telysta-language-preview-report.v2", "telysta-language-preview-report.v3"].includes(data.schemaVersion)) {
+    if (!["telysta-language-preview-report.v1", "telysta-language-preview-report.v2", "telysta-language-preview-report.v3", "telysta-language-preview-report.v4"].includes(data.schemaVersion)) {
       throw new Error("不支持的语言预览报告版本。");
     }
+    if (data.schemaVersion === "telysta-language-preview-report.v4" && !data.soundDesign) throw new Error("声音设计报告缺失，请重新生成。");
     lexicon = data.lexicon;
     const nouns = lexicon.filter((e) => e.id.Noun);
     options("preview-subject", nouns.filter((e) => e.animate), "Noun", "Hunter");
@@ -114,6 +120,7 @@
     el("preview-details").textContent = JSON.stringify({
       profile: data.profile, rootSeed: data.rootSeed, previewSha256: data.previewSha256,
       analysis: data.sentence.analysis, history: data.history,
+      ...(data.soundDesign ? { soundDesign: data.soundDesign } : {}),
     }, null, 2);
     if (data.analyzed) {
       const ok = data.analyzed.status === "ok";
@@ -143,13 +150,16 @@
       }));
     }
     report = data;
+    window.telystaSoundDesign?.renderReport(data.soundDesign);
     exporter.disabled = false;
     window.telystaAudio?.setAvailable(!!window.telystaProject?.isOpen());
   }
   async function run(withAnalysis) {
     if (busy) return;
     const currentRevision = revision;
-    const requestJson = request(withAnalysis);
+    let requestJson;
+    try { requestJson = request(withAnalysis); }
+    catch (error) { status(error?.message || String(error), "error"); return; }
     busy = true;
     report = null;
     generate.disabled = true;
@@ -231,7 +241,7 @@
       el("history-controls-help").textContent = open
         ? "当前结果来自档案中已保存的变化链。请在上方创作档案追加音变或修改拼写；合流歧义会明确报告。"
         : "选择后点击「生成语言」，比较变化。合流可能让句子出现多种解释；分析器会明确报告歧义。";
-      generate.textContent = open ? "更新句子 ↗" : "生成语言 ↗";
+      generate.textContent = open ? "更新句子" : "生成语言";
       el("export-context").textContent = open
         ? "说明来自当前保存的语言修订，并区分样例的来源与当前分析。修改语言请使用上方档案中的追加操作。"
         : "当前是内存预览。打开或创建档案后，可以保存修订与样例。词汇与规则是明确的创作选择，语音播放将在后续阶段加入。";

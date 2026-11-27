@@ -1,0 +1,541 @@
+{
+  "cases": [
+    {
+      "profile": "telysta-preview-agglutinative.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "authorityHash": "8d2cc9dcf1a8717f8e001b0d8d323a66fe7ae6ea48ea3ee2ec2cf45bca461190",
+          "historyHead": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+          "manifestSha256": "eb1785ea4e1ec3b5f506a5a3705eb17252020daf11dd425e8a2cee4b640cd86b",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "f266ba26b7e3130769635857b52c444d00c224db97b6618f67a161aa52aa854d",
+            "ledger": "2e7c89ac7719020e6c93a9f3c53857e6fb47921b776076d8f5df27b3b1f84b1b",
+            "proof": "3d98cd562bba8f8c6a2094f22dbb7130666939f1203c1245fab5c0d5bf4ea528",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-canon origin",
+                  "profile": "telysta-preview-agglutinative.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": [
+                {
+                  "annotation": "原拼写保留，含义和读音未定",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "原拼写保留，含义和读音未定",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "d0e6ee41a34e2ca6f497dbd0b6b8fc21033c91e56922e18477f70758d1d613cb",
+          "stateSemanticHash": "60c7d7598edb615effde87a9e957673cbe4dec02da17c924385332c2c72fead4"
+        },
+        {
+          "authorityHash": "3ed0ee6d2738a3fbce7d64f23dca7b539b72d256203bb68fcb996423e48accd6",
+          "historyHead": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+          "manifestSha256": "0ec37d9a327f147de19c57853440e60156d420697d8f614c009ab69e3dfffde2",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "ea95e56c8ae5f4088682fca27e0647410287cae1430380f5c2d37edfc5f57342",
+            "ledger": "7728ce7ada3f03e01381c17ae3f26d36bfa740082a8187117910e038d9c6cb57",
+            "proof": "3d98cd562bba8f8c6a2094f22dbb7130666939f1203c1245fab5c0d5bf4ea528",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "north",
+              "kind": "forkBranch",
+              "label": "北方支系",
+              "sourceBranch": "main",
+              "sourceHead": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "8d2cc9dcf1a8717f8e001b0d8d323a66fe7ae6ea48ea3ee2ec2cf45bca461190",
+            "expectedBranch": "main",
+            "expectedHistory": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+            "idempotencyKey": "fork",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:fork",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:fork"
+          },
+          "requestHash": "49da4c3f62efc0a87794953bd1784f385103deb9d1572ee02e154f6a3825f56d",
+          "stateSemanticHash": "60c7d7598edb615effde87a9e957673cbe4dec02da17c924385332c2c72fead4"
+        },
+        {
+          "authorityHash": "0b78711991be1b5bee31d706a0b0ccdf98b1bfbb284684188ce784d60d470a2b",
+          "historyHead": "a84484185eb93fe3d05116f35a22bb1d6c3fc156823b4de53339574d624a7875",
+          "manifestSha256": "3e791c636a4500db578210276979167a62702bb72463f81575419782aa115013",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "3d67669d31fd821b32472b5c2476af079a8ce0e3167d80ed73bcadc8779ff6fd",
+            "ledger": "9056a7ba6d6ecf3d48762ee556c4a1671c4071ec109febbbe317f43ee69494da",
+            "proof": "06354d38459fd6e26fc5d555603499698529a59662e62694b71d323f35670ad8",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "3ed0ee6d2738a3fbce7d64f23dca7b539b72d256203bb68fcb996423e48accd6",
+            "expectedBranch": "north",
+            "expectedHistory": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+            "idempotencyKey": "voice",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:voice",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:voice"
+          },
+          "requestHash": "e019a29fc952adf4d038f15fb9a479004fb0ef6087c51dfac14feba4f104436a",
+          "stateSemanticHash": "3d39ec8ff0055b67e5109bdb3b240bddc90568231a42907d4a25c1e1ba634739"
+        },
+        {
+          "authorityHash": "0f589f078d91787084b7c0bca5e50a44fde5288f69ae3d12d74f8049a60acd7e",
+          "historyHead": "6c2af7b3d9793914041710e439a69d9eb235655ba348b1c01356aee9593c6772",
+          "manifestSha256": "cd879c755a61723edcf55922eaf7268ba96f08e30c056e5c6e05ba75a69476cf",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "089864e90ada3d62a3654852a13e47ef77ac2b59ede91536613434270f1c4ba8",
+            "ledger": "9494a93dc2cb09da2d94325ece4ccd3aa0998917af2ee990a90e16a769af3c70",
+            "proof": "d088667029d36149bcbc2d38eb02e631409f644786e2e07b0df540fe8a81588e",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "0b78711991be1b5bee31d706a0b0ccdf98b1bfbb284684188ce784d60d470a2b",
+            "expectedBranch": "north",
+            "expectedHistory": "a84484185eb93fe3d05116f35a22bb1d6c3fc156823b4de53339574d624a7875",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "cfd85dc36d160955e8fe640b4b2b5b3f65498fb67642c3ee6af994ccd263605b",
+          "stateSemanticHash": "4c00fe28c5ddd043b8cc299d10e40982e93bc2f44efa09aedc641f266a4f4e33"
+        },
+        {
+          "authorityHash": "94fca3e2d51a2409da428923fc0d4fcdbc79473fe137903b45550fd97ddc9c35",
+          "historyHead": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+          "manifestSha256": "22c489db4498e2558106cb1ca723706136e0d9903a0c836e7422db6d2804a074",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "2619362d328e92634f7fe5ce2d0f5537cd13d5d41b7a0f2702893698b8b771a0",
+            "ledger": "1750bd18b334e4251b3a692493e614885a6cb07f0051afd566f31b58bfbc66b6",
+            "proof": "3d98cd562bba8f8c6a2094f22dbb7130666939f1203c1245fab5c0d5bf4ea528",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "main",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "0f589f078d91787084b7c0bca5e50a44fde5288f69ae3d12d74f8049a60acd7e",
+            "expectedBranch": "north",
+            "expectedHistory": "6c2af7b3d9793914041710e439a69d9eb235655ba348b1c01356aee9593c6772",
+            "idempotencyKey": "main",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:main",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:main"
+          },
+          "requestHash": "2668578e2ecda0155b5006da76968497a112e229032e2058614ab2bcca32913b",
+          "stateSemanticHash": "60c7d7598edb615effde87a9e957673cbe4dec02da17c924385332c2c72fead4"
+        },
+        {
+          "authorityHash": "de6afd2bbfabf25c877b476902402411301b9e52004d7fea64600b66cb448a15",
+          "historyHead": "861e8a24473d41c92004e15e4b4a245569cc9a7e857963b41041a4988a2b2e8a",
+          "manifestSha256": "1e77cfbd327eb8a872cc665bf3c8eb74ad5554f0bee5b11362919d8d3567d265",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "7ec74dddb569b2cec8376511a6513f1d22f0b59fa1a9b55083bee38dbba3c500",
+            "ledger": "6b4bd54c0578f09951a2f804f5032e0cc3eba0a88ea66dbd2669bcca2644525c",
+            "proof": "495e6484117e1bc6f0604019b543ad85736ee60fc3c10137a66cf56d85b03a4e",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "94fca3e2d51a2409da428923fc0d4fcdbc79473fe137903b45550fd97ddc9c35",
+            "expectedBranch": "main",
+            "expectedHistory": "a8fcb2bb4d5c521889d9a38dd084ae6fe193db629764ffb332473b65c4f57927",
+            "idempotencyKey": "loss",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:loss",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:loss"
+          },
+          "requestHash": "74b65c0d15c006686bcdbac721835344ab27ba7a56873e345236018d24784634",
+          "stateSemanticHash": "7d388b81c94d0e6828a4f79a145cb67aac3c886c77dc429b2e2fb07db493f4eb"
+        },
+        {
+          "authorityHash": "5da33ff0b13f041fd9e45fa92c58e6f371c4dc779f80f5402a999131383a132b",
+          "historyHead": "6c2af7b3d9793914041710e439a69d9eb235655ba348b1c01356aee9593c6772",
+          "manifestSha256": "7d8e986f420c9f01d147165e4b47935ac9ed09ace7348e7745b47de8e1e260e6",
+          "objectHashes": {
+            "dependencies": "a0e71a3d1150da594e3e5c5496a260e5e1b17c31c203de504905a1c5b1d66f11",
+            "history": "82f62f68ead71a1531fe07e932d848fc37393ab49c4b043ad5bfc456187c006d",
+            "ledger": "333125e79531656ee2eb03890271e3e08f38d46fd748a336c37d237b81b313c1",
+            "proof": "d088667029d36149bcbc2d38eb02e631409f644786e2e07b0df540fe8a81588e",
+            "samples": "b23e36dfd851e964647bb6a9d0991190a356b0ec10000d8fd5ed80a5297a1073"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "north",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "de6afd2bbfabf25c877b476902402411301b9e52004d7fea64600b66cb448a15",
+            "expectedBranch": "main",
+            "expectedHistory": "861e8a24473d41c92004e15e4b4a245569cc9a7e857963b41041a4988a2b2e8a",
+            "idempotencyKey": "north",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:north",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:north"
+          },
+          "requestHash": "eae2ddca3d6bf44cf6f8ba015b983ddef8fc34875d75b6f6ba16ecb37b1d7bc2",
+          "stateSemanticHash": "4c00fe28c5ddd043b8cc299d10e40982e93bc2f44efa09aedc641f266a4f4e33"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-isolating-svo.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "authorityHash": "27dd85c832ce664a9ee7e2d71309ecce34f0a955077ff223461571ae5b34134f",
+          "historyHead": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+          "manifestSha256": "9d020785f329b36eb357dc0a67ecd337c870bf935be17d0d5f509639a51e5a4c",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "3e8d66b89825aec6d4dfe956d59bc4b16f3788dae74d080f7c3e1857b0a72668",
+            "ledger": "dbbf2e08bde20a0bf96ffb6498e38344fcf6074ff4a351dc929d009ed0f68ba3",
+            "proof": "ac4a830eebdd3c6d9bfa82bca0475895e00ea2d386e4d2f69c4f382545cb8c93",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "frozen pre-canon origin",
+                  "profile": "telysta-isolating-svo.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": [
+                {
+                  "annotation": "原拼写保留，含义和读音未定",
+                  "id": "telysta",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "telysta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "原拼写保留，含义和读音未定",
+                  "id": "weiser",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "weiser"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v1",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "532b9f1596a1cbb9d33e058b2e3c8d3ac3ec3acb59d012131443ac7530255bf6",
+          "stateSemanticHash": "e694e4a9ef01bf6940c1e32920192eb55ca92b1d6546aeb9f726c3a27b679b1a"
+        },
+        {
+          "authorityHash": "950ccfd3ed84ef98a6b0633c458f8ff648b43bd07534cf2965bb3a6f93f51965",
+          "historyHead": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+          "manifestSha256": "bc76620257b366f586a70f6e6bf29432f99d24335dfa0355c1401eb0d16a2d4e",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "1d172f67b18bc4705ea00d86943cd1b3f1df609b4fdc1c6ee05e5249c366cde8",
+            "ledger": "882438e91989f8b6eda0cd8c5e185b5663479b866d868c9da426ed46de96f15d",
+            "proof": "ac4a830eebdd3c6d9bfa82bca0475895e00ea2d386e4d2f69c4f382545cb8c93",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "north",
+              "kind": "forkBranch",
+              "label": "北方支系",
+              "sourceBranch": "main",
+              "sourceHead": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "27dd85c832ce664a9ee7e2d71309ecce34f0a955077ff223461571ae5b34134f",
+            "expectedBranch": "main",
+            "expectedHistory": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+            "idempotencyKey": "fork",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:fork",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:fork"
+          },
+          "requestHash": "d1b2931b85c430335a64062c3c2898e28b726e4cbd64bfe355916a7ea001d71e",
+          "stateSemanticHash": "e694e4a9ef01bf6940c1e32920192eb55ca92b1d6546aeb9f726c3a27b679b1a"
+        },
+        {
+          "authorityHash": "a66d9f38dc78714f5548d53365d79cf5b64b919a131a0bd4985486d375007ab6",
+          "historyHead": "ea6d4cae9486ae1c19482de2b756c8416b2818496cfeee869e07706dbc038a69",
+          "manifestSha256": "6638a7991b25a14a7972ee2ed78de2b04bf760484dc915e3edcfa199d4cf5b0d",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "1c7c8a1081cb32b482a15bf9d617805c255c157b1f54900dbea856b0fe0d0ae5",
+            "ledger": "bb429426a4caa37cfe1847c79d11788fa1726e53035562dd128171a43b63e6ea",
+            "proof": "574b86436478c2ceebf8e86e711e1b40d2310ce7114ea1b24780968c9046fb17",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "950ccfd3ed84ef98a6b0633c458f8ff648b43bd07534cf2965bb3a6f93f51965",
+            "expectedBranch": "north",
+            "expectedHistory": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+            "idempotencyKey": "voice",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:voice",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:voice"
+          },
+          "requestHash": "c6774e630510e886504efaeb19d7c55b3003c7f13e45642702f41183c6f7eb92",
+          "stateSemanticHash": "ef8a9b22c673d210153e5d7d0a4867897083574a76c9485003b2dfb095f6cf8c"
+        },
+        {
+          "authorityHash": "b79fe8a4c8fce7ed522ad53d4ac35678466a5fdf24c703946bb1e9072eb8e523",
+          "historyHead": "fe5339c5bf9d7ff416b8b076e04b4f1d67f104d300763fed5d1f41167402eed0",
+          "manifestSha256": "3761064d6879ba001cdc32d3e93ec2eec743ace2f80f31d071906f8dfbbbdc4f",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "19eba06d8314628e5b1860cb4e6569a6efb10aafeba6ad05e5fa35c5e8161fcf",
+            "ledger": "3994e89877a5380be295963486e6cdecd4505eee6b4302585383ad2e08de2582",
+            "proof": "1777efd0c979498c1941e09fb1e49d0ae7c8ff855a4b2eed08ef47f68452ee3a",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "kind": "setSpelling",
+                "spelling": "Conservative"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "a66d9f38dc78714f5548d53365d79cf5b64b919a131a0bd4985486d375007ab6",
+            "expectedBranch": "north",
+            "expectedHistory": "ea6d4cae9486ae1c19482de2b756c8416b2818496cfeee869e07706dbc038a69",
+            "idempotencyKey": "spelling",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:spelling",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:spelling"
+          },
+          "requestHash": "3c926ed8ce103db511ec3a177135473ef45439da5c9c11e0a5143cbd04d6626d",
+          "stateSemanticHash": "fbc538ff76ed71a6ac95c9db3659fe32a2cda8d217c7e8b5794e6f8145a45ae1"
+        },
+        {
+          "authorityHash": "28b517d5b60d63cd4f43e862e4fd53e7adbc571b44cdacfbee54e59833f6d38a",
+          "historyHead": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+          "manifestSha256": "1e2a5e9f4bb914fc71287de21ea4d343739c8c134202a2ca77efaa55205c03d1",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "02eef28c0d23b0b812abfa0996a9f1215aedf99f52b98f364324f2466268f14a",
+            "ledger": "c15a73fcc953fca6105872dce0e06770c2a58e43b6df5360bf6f9961660536bd",
+            "proof": "ac4a830eebdd3c6d9bfa82bca0475895e00ea2d386e4d2f69c4f382545cb8c93",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "main",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "b79fe8a4c8fce7ed522ad53d4ac35678466a5fdf24c703946bb1e9072eb8e523",
+            "expectedBranch": "north",
+            "expectedHistory": "fe5339c5bf9d7ff416b8b076e04b4f1d67f104d300763fed5d1f41167402eed0",
+            "idempotencyKey": "main",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:main",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:main"
+          },
+          "requestHash": "8bf41e67d49d380f421ee04aef9e5ee1e76962fcf2d8f3ef13ea171832cfe1cf",
+          "stateSemanticHash": "e694e4a9ef01bf6940c1e32920192eb55ca92b1d6546aeb9f726c3a27b679b1a"
+        },
+        {
+          "authorityHash": "477bc353f055d49e119b4e704b88d924de85c3d21bde9d8966e8759a9ef8eddf",
+          "historyHead": "7245042905ae6ceed9e680e51cd119a119c325355aed2d81951da4127e2d1be0",
+          "manifestSha256": "5489366b4fa1fe6769f99b9b0a61afdc0696bb2401d1abbca803d8a5262a6a27",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "0d25e8443cdcfe713e34508814c43d220a258587dfa22d591196c92fe4b7141a",
+            "ledger": "4e77addc95f164708135570a1b64ad2a986e8c6e4147d1be944aa8cb2f8b4a07",
+            "proof": "60c37a555225bac295069320c5a36025f604d36cfb590d0415dadc48a2c5f707",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "action": {
+                "changes": [
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "28b517d5b60d63cd4f43e862e4fd53e7adbc571b44cdacfbee54e59833f6d38a",
+            "expectedBranch": "main",
+            "expectedHistory": "f4ba721648c8dd8c3e0682744f41c6d32cd3c4c09e38257bee443a994ac08001",
+            "idempotencyKey": "loss",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:loss",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:loss"
+          },
+          "requestHash": "ad606f0493c6171018cb2b3cc4baecde51b0dd8a58e57d966bff128ede8c1012",
+          "stateSemanticHash": "b1f8642bea134637426273e3f942864c831cf7eaca99fe29cc22ff4cbfb7cfdb"
+        },
+        {
+          "authorityHash": "e18a332578ccf9e3c2ca8c2865ddb2639816d38e355086e8b805056405f25350",
+          "historyHead": "fe5339c5bf9d7ff416b8b076e04b4f1d67f104d300763fed5d1f41167402eed0",
+          "manifestSha256": "05ef1f668894119c7593798e76128aa46bc66fe477acea722c7e1b15651ea7ba",
+          "objectHashes": {
+            "dependencies": "a91b62a55d6c65a432fa731757066292212c2cb24890c5b58fc897fd0268c32b",
+            "history": "29a45b786c291bd524c9ce4d9d35dbd803e0d4dbeb91f6fac01b21699cd035de",
+            "ledger": "ac2f9067b12e25e61eb1678a21a0e9ebadb61c69bbd050d39e7edc75e355bfdb",
+            "proof": "1777efd0c979498c1941e09fb1e49d0ae7c8ff855a4b2eed08ef47f68452ee3a",
+            "samples": "a42c8d023429ac09c7f2ea33e0af4e1fe64d5c7d055dd8dc71cad758a256e148"
+          },
+          "request": {
+            "authorReason": "frozen pre-canon author choice",
+            "command": {
+              "branchId": "north",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v2",
+            "expectedAuthority": "477bc353f055d49e119b4e704b88d924de85c3d21bde9d8966e8759a9ef8eddf",
+            "expectedBranch": "main",
+            "expectedHistory": "7245042905ae6ceed9e680e51cd119a119c325355aed2d81951da4127e2d1be0",
+            "idempotencyKey": "north",
+            "languageId": "telysta:language:pre-canon-fixture",
+            "operationId": "telysta:operation:north",
+            "projectId": "telysta:project:pre-canon-fixture",
+            "runId": "telysta:run:north"
+          },
+          "requestHash": "e5fb515b2227886bb4a14cde17b6cce4c4c343f9fe1630e5f8822b333b0de65a",
+          "stateSemanticHash": "fbc538ff76ed71a6ac95c9db3659fe32a2cda8d217c7e8b5794e6f8145a45ae1"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": "telysta-pre-canon-byte-baseline.v1"
+}

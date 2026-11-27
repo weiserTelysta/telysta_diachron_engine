@@ -94,7 +94,10 @@ fn canonical_root_reopens_and_seed_is_lossless_string() {
     let text = serde_json::to_string(&root).unwrap();
     assert!(text.contains("\"seed\":\"18446744073709551615\""));
 
-    assert_ne!(root.state_hash().as_str(), root.language().fingerprint());
+    assert_ne!(
+        root.state_hash().as_str(),
+        root.bootstrap_language().fingerprint()
+    );
 }
 
 #[test]
@@ -103,7 +106,10 @@ fn scope_is_part_of_semantic_state_identity() {
     let mut req = root_request(42, vec![]);
     req.language_id = LanguageId::new("other").unwrap();
     let b = FiniteTransaction::create(req).unwrap().into_project();
-    assert_eq!(a.language().fingerprint(), b.language().fingerprint());
+    assert_eq!(
+        a.bootstrap_language().fingerprint(),
+        b.bootstrap_language().fingerprint()
+    );
     assert_ne!(a.state_hash(), b.state_hash());
     let mut req = root_request(42, vec![]);
     req.project_id = ProjectId::new("other").unwrap();
@@ -135,9 +141,15 @@ fn append_and_spelling_preserve_complete_history_prefix() {
     )
     .unwrap()
     .into_project();
-    assert_eq!(c.language().rules(), b.language().rules());
+    assert_eq!(
+        c.bootstrap_language().rules(),
+        b.bootstrap_language().rules()
+    );
     assert_ne!(c.state_hash(), b.state_hash());
-    assert_eq!(c.language().spelling_mode(), SpellingMode::Conservative);
+    assert_eq!(
+        c.bootstrap_language().spelling_mode(),
+        SpellingMode::Conservative
+    );
     assert_eq!(
         FiniteProject::load_objects(&c.objects()).unwrap().objects(),
         c.objects()
@@ -311,7 +323,11 @@ fn strict_loading_rejects_unknown_duplicate_and_noncanonical_seed() {
 #[test]
 fn samples_retain_original_source_and_analysis_while_current_results_derive() {
     let base = root();
-    let sentence = base.language().realize(&meaning()).unwrap().surface();
+    let sentence = base
+        .bootstrap_language()
+        .realize(&meaning())
+        .unwrap()
+        .surface();
     let changes = vec![
         SampleChange::Add {
             id: "surface".into(),

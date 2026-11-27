@@ -5,6 +5,7 @@ use std::{
 };
 use telysta_core::{
     execution_identity::{OperationId, RunId},
+    finite::{canon_source_hash, CanonBinding, CanonId, SampleChange, SampleInput, SourceBinding},
     preview::{
         history::{BuiltinChange, SpellingMode},
         ProfileId,
@@ -100,6 +101,57 @@ fn branch_request(p: &LoadedFiniteProject, mode: &str) -> FiniteRequest {
         OperationId::new(&key).unwrap(),
         RunId::new(&key).unwrap(),
         "explicit branch test",
+        command,
+    )
+    .unwrap()
+}
+fn root_with_canon_sources(profile: ProfileId) -> FiniteRequest {
+    let mut request = root_request_for(profile);
+    if let FiniteCommand::Language { sample_changes, .. } = &mut request.command {
+        *sample_changes = ["telysta", "weiser"]
+            .into_iter()
+            .map(|name| SampleChange::Add {
+                id: name.into(),
+                input: SampleInput::SurfaceText { text: name.into() },
+                annotation: "原拼写保留，含义/读音未定".into(),
+                source: SourceBinding::BindToResult,
+            })
+            .collect();
+    }
+    request
+}
+fn canon_request(p: &LoadedFiniteProject, mode: &str) -> FiniteRequest {
+    let command = if mode == "revoke" {
+        FiniteCommand::CanonRevoke {
+            id: CanonId::parse("confirmed-telysta").unwrap(),
+        }
+    } else {
+        let sample_id = if mode == "append" {
+            "weiser"
+        } else {
+            "telysta"
+        };
+        FiniteCommand::CanonConfirm {
+            id: CanonId::parse(format!("confirmed-{sample_id}")).unwrap(),
+            sample_id: sample_id.into(),
+            expected_source_hash: canon_source_hash(
+                p.project
+                    .samples()
+                    .iter()
+                    .find(|s| s.id == sample_id)
+                    .unwrap(),
+            ),
+            binding: CanonBinding::UndecidedSpelling {},
+        }
+    };
+    let key = format!("canon-{mode}");
+    FiniteRequest::canon_request(
+        &p.project,
+        p.authority.clone(),
+        &key,
+        OperationId::new(&key).unwrap(),
+        RunId::new(&key).unwrap(),
+        "作者明确确认或撤销",
         command,
     )
     .unwrap()
@@ -421,7 +473,21 @@ fn crash_child() {
         return;
     }
     let at = std::env::var("TELYSTA_FINITE_CRASH_AT").unwrap();
-    let request = if let Ok(mode) = std::env::var("TELYSTA_FINITE_BRANCH_MODE") {
+    let request = if let Ok(mode) = std::env::var("TELYSTA_FINITE_REFERENCE_MODE") {
+        reference::request(&store.load().unwrap(), &mode)
+    } else if let Ok(mode) = std::env::var("TELYSTA_FINITE_LEXICAL_MODE") {
+        lexical::request(&store.load().unwrap(), &mode)
+    } else if let Ok(mode) = std::env::var("TELYSTA_FINITE_CONFIGURED_MODE") {
+        if mode == "create" {
+            configured_root_request(
+                ProfileId::parse(&std::env::var("TELYSTA_FINITE_PROFILE").unwrap()).unwrap(),
+            )
+        } else {
+            configured_request(&store.load().unwrap(), &mode)
+        }
+    } else if let Ok(mode) = std::env::var("TELYSTA_FINITE_CANON_MODE") {
+        canon_request(&store.load().unwrap(), &mode)
+    } else if let Ok(mode) = std::env::var("TELYSTA_FINITE_BRANCH_MODE") {
         branch_request(&store.load().unwrap(), &mode)
     } else if std::env::var("TELYSTA_FINITE_CHILD_APPEND").is_ok() {
         append_request(&store.load().unwrap(), "append")
@@ -439,6 +505,206 @@ fn crash_child() {
         })
         .unwrap();
     panic!("fault boundary was not reached");
+}
+
+mod lexical;
+mod reference;
+
+fn configured_root_request(profile: ProfileId) -> FiniteRequest {
+    use telysta_core::preview::sound_design::{RootShape, SoundDesign};
+    let mut request = root_with_canon_sources(profile);
+    if let FiniteCommand::Language {
+        action: LanguageAction::CreateRoot { spec },
+        ..
+    } = &mut request.command
+    {
+        *spec = RootSpec::configured(
+            profile,
+            42,
+            "configured crash fixture",
+            SpellingMode::Phonemic,
+            SoundDesign::all_sounds([(RootShape::Cvcv, 1)]),
+        )
+        .unwrap();
+    }
+    request.command_schema = COMMAND_SCHEMA_V4.into();
+    request.validate().unwrap();
+    request
+}
+fn configured_request(prior: &LoadedFiniteProject, mode: &str) -> FiniteRequest {
+    if ["confirm", "revoke"].contains(&mode) {
+        return canon_request(prior, mode);
+    }
+    if ["fork", "select"].contains(&mode) {
+        return branch_request(prior, mode);
+    }
+    let command = if mode == "append" {
+        FiniteCommand::Language {
+            action: LanguageAction::AppendSoundChanges {
+                changes: vec![BuiltinChange::IntervocalicVoicing],
+            },
+            sample_changes: vec![],
+        }
+    } else if mode == "workspace" {
+        FiniteCommand::Workspace {
+            sample_changes: vec![SampleChange::Add {
+                id: "configured-workspace".into(),
+                input: SampleInput::SurfaceText {
+                    text: "unresolved addition".into(),
+                },
+                annotation: "saved sample".into(),
+                source: SourceBinding::BindToResult,
+            }],
+        }
+    } else {
+        panic!("unknown configured crash mode")
+    };
+    let key = format!("configured-{mode}");
+    FiniteRequest::branch_request(
+        &prior.project,
+        prior.authority.clone(),
+        &key,
+        OperationId::new(&key).unwrap(),
+        RunId::new(&key).unwrap(),
+        "configured publication check",
+        command,
+    )
+    .unwrap()
+}
+
+#[test]
+fn configured_v4_creation_and_all_commit_kinds_survive_real_process_exits() {
+    for profile in [ProfileId::AgglutinativeV1, ProfileId::IsolatingSvoV1] {
+        for mode in [
+            "create",
+            "append",
+            "workspace",
+            "fork",
+            "select",
+            "confirm",
+            "revoke",
+        ] {
+            for point in [
+                Boundary::RecoveryRegistered,
+                Boundary::ObjectsSynced,
+                Boundary::CandidateSynced,
+                Boundary::Prepared,
+                Boundary::Attempting,
+                Boundary::Renamed,
+                Boundary::DirectorySynced,
+                Boundary::Reloaded,
+                Boundary::BeforeCleanup,
+                Boundary::CandidateRemoved,
+                Boundary::RecoveryRemoved,
+                Boundary::CleanupSynced,
+            ] {
+                let tmp = Temp::new();
+                let store = tmp.store();
+                let mut prior = if mode == "create" {
+                    None
+                } else {
+                    Some(
+                        store
+                            .submit(configured_root_request(profile))
+                            .unwrap()
+                            .loaded,
+                    )
+                };
+                if mode == "select" {
+                    let before = prior.as_ref().unwrap();
+                    prior = Some(
+                        store
+                            .submit(configured_request(before, "fork"))
+                            .unwrap()
+                            .loaded,
+                    );
+                }
+                if mode == "revoke" {
+                    let before = prior.as_ref().unwrap();
+                    prior = Some(
+                        store
+                            .submit(configured_request(before, "confirm"))
+                            .unwrap()
+                            .loaded,
+                    );
+                }
+                let request = prior.as_ref().map_or_else(
+                    || configured_root_request(profile),
+                    |p| configured_request(p, mode),
+                );
+                assert_eq!(request.command_schema, COMMAND_SCHEMA_V4);
+                let candidate = if let Some(p) = &prior {
+                    FiniteTransaction::apply(&p.project, request.clone()).unwrap()
+                } else {
+                    FiniteTransaction::create(request.clone()).unwrap()
+                }
+                .into_project();
+                let output = child(&tmp)
+                    .env("TELYSTA_FINITE_CONFIGURED_MODE", mode)
+                    .env("TELYSTA_FINITE_PROFILE", profile.as_str())
+                    .env("TELYSTA_FINITE_CRASH_AT", format!("{point:?}"))
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    output.status.code(),
+                    Some(77),
+                    "{profile:?}/{mode}/{point:?}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                // The first publication may have been interrupted around the
+                // no-replace link. Preserve this existing unknown-outcome
+                // contract rather than guessing that absence proves failure.
+                if mode == "create" && point == Boundary::Attempting {
+                    assert!(matches!(
+                        store.recover(),
+                        Err(FiniteStorageError::RecoveryRequired(_))
+                    ));
+                    assert!(!store.path(PROJECT_FILE_NAME).exists());
+                    assert!(store.path(FINITE_RECOVERY_FILE_NAME).exists());
+                    assert!(matches!(
+                        store.submit(request),
+                        Err(FiniteStorageError::RecoveryRequired(_))
+                    ));
+                    continue;
+                }
+                let committed = matches!(
+                    point,
+                    Boundary::Renamed
+                        | Boundary::DirectorySynced
+                        | Boundary::Reloaded
+                        | Boundary::BeforeCleanup
+                        | Boundary::CandidateRemoved
+                        | Boundary::RecoveryRemoved
+                        | Boundary::CleanupSynced
+                );
+                assert_eq!(
+                    store.recover().unwrap(),
+                    if matches!(point, Boundary::RecoveryRemoved | Boundary::CleanupSynced) {
+                        RecoveryOutcome::NoPendingPublication
+                    } else if committed {
+                        RecoveryOutcome::Committed
+                    } else {
+                        RecoveryOutcome::NotPublished
+                    }
+                );
+                if committed {
+                    let loaded = store.load().unwrap();
+                    assert_eq!(loaded.project.objects(), candidate.objects());
+                } else if let Some(p) = &prior {
+                    let loaded = store.load().unwrap();
+                    assert_eq!(loaded.project.objects(), p.project.objects());
+                    assert_eq!(loaded.authority, p.authority);
+                } else {
+                    assert!(!tmp.0.join(PROJECT_FILE_NAME).exists());
+                }
+                let retry = store.submit(request).unwrap();
+                assert_eq!(retry.replayed, committed);
+                assert_eq!(retry.loaded.project.objects(), candidate.objects());
+                assert!(retry.loaded.project.is_configured());
+                assert_eq!(store.load().unwrap().project.objects(), candidate.objects());
+            }
+        }
+    }
 }
 fn child(tmp: &Temp) -> Command {
     let mut cmd = Command::new(std::env::current_exe().unwrap());
@@ -677,4 +943,199 @@ fn same_head_branch_selection_still_conflicts_on_authority_and_v2_version_is_bou
     manifest.project_authority_hash = manifest.authority().unwrap();
     fs::write(store.path(PROJECT_FILE_NAME), json(&manifest).unwrap()).unwrap();
     assert!(store.load().is_err());
+}
+
+#[test]
+fn canon_upgrades_reopens_and_uses_authority_even_when_language_head_is_unchanged() {
+    for profile in [ProfileId::AgglutinativeV1, ProfileId::IsolatingSvoV1] {
+        for branched in [false, true] {
+            let tmp = Temp::new();
+            let store = tmp.store();
+            let root_request = root_with_canon_sources(profile);
+            let root = store.submit(root_request.clone()).unwrap();
+            let mut prior = root.loaded.clone();
+            if branched {
+                prior = store.submit(branch_request(&prior, "fork")).unwrap().loaded;
+            }
+            let first_request = canon_request(&prior, "confirm");
+            let first = store.submit(first_request.clone()).unwrap().loaded;
+            assert_eq!(first.project.head(), prior.project.head());
+            assert_eq!(first.project.state_hash(), prior.project.state_hash());
+            assert_ne!(first.authority, prior.authority);
+            assert_eq!(first.project.objects().proof, prior.project.objects().proof);
+            assert_eq!(first.project.samples(), prior.project.samples());
+            let manifest_bytes = fs::read(store.path(PROJECT_FILE_NAME)).unwrap();
+            let manifest = Manifest::decode(&manifest_bytes).unwrap();
+            assert_eq!(manifest.schema_version, MANIFEST_SCHEMA_V3);
+            assert_eq!(manifest.authority_hash_schema, AUTHORITY_SCHEMA_V3);
+            assert_eq!(
+                store
+                    .load()
+                    .unwrap()
+                    .project
+                    .canon()
+                    .unwrap()
+                    .active()
+                    .len(),
+                1
+            );
+            let retry = store.submit(root_request).unwrap();
+            assert!(retry.replayed);
+            assert_eq!(retry.original_result, root.original_result);
+            assert_eq!(retry.loaded.authority, first.authority);
+            let stale = canon_request(&prior, "append");
+            assert_eq!(
+                store.submit(stale).unwrap_err(),
+                FiniteStorageError::WriteConflict
+            );
+            let mut remove = canon_request(&first, "remove");
+            remove.command = FiniteCommand::Workspace {
+                sample_changes: vec![SampleChange::Remove {
+                    id: "telysta".into(),
+                }],
+            };
+            assert!(store.submit(remove).is_err());
+            assert_eq!(
+                fs::read(store.path(PROJECT_FILE_NAME)).unwrap(),
+                manifest_bytes
+            );
+            let revoked = store
+                .submit(canon_request(&first, "revoke"))
+                .unwrap()
+                .loaded;
+            let retry = store.submit(first_request).unwrap();
+            assert!(retry.replayed);
+            assert!(retry.loaded.project.canon().unwrap().active().is_empty());
+            assert_eq!(retry.loaded.authority, revoked.authority);
+            let mut removed = canon_request(&revoked, "remove");
+            removed.command = FiniteCommand::Workspace {
+                sample_changes: vec![SampleChange::Remove {
+                    id: "telysta".into(),
+                }],
+            };
+            let removed = store.submit(removed).unwrap().loaded;
+            assert_eq!(removed.project.samples().len(), 1);
+            assert_eq!(
+                store
+                    .load()
+                    .unwrap()
+                    .project
+                    .canon()
+                    .unwrap()
+                    .decisions()
+                    .len(),
+                2
+            );
+            let mut downgraded =
+                Manifest::decode(&fs::read(store.path(PROJECT_FILE_NAME)).unwrap()).unwrap();
+            downgraded.schema_version = if branched {
+                MANIFEST_SCHEMA_V2
+            } else {
+                MANIFEST_SCHEMA
+            }
+            .into();
+            downgraded.authority_hash_schema = if branched {
+                AUTHORITY_SCHEMA_V2
+            } else {
+                AUTHORITY_SCHEMA
+            }
+            .into();
+            downgraded.origin.schema_version = downgraded.schema_version.clone();
+            downgraded.project_authority_hash = downgraded.authority().unwrap();
+            fs::write(store.path(PROJECT_FILE_NAME), json(&downgraded).unwrap()).unwrap();
+            assert!(store.load().is_err());
+        }
+    }
+}
+
+#[test]
+fn canon_v1_v2_upgrades_appends_and_revocations_survive_real_process_exits() {
+    for profile in [ProfileId::AgglutinativeV1, ProfileId::IsolatingSvoV1] {
+        for mode in ["upgrade-linear", "upgrade-branched", "append", "revoke"] {
+            for point in [
+                Boundary::RecoveryRegistered,
+                Boundary::ObjectsSynced,
+                Boundary::CandidateSynced,
+                Boundary::Prepared,
+                Boundary::Attempting,
+                Boundary::Renamed,
+                Boundary::DirectorySynced,
+                Boundary::Reloaded,
+                Boundary::BeforeCleanup,
+                Boundary::CandidateRemoved,
+                Boundary::RecoveryRemoved,
+                Boundary::CleanupSynced,
+            ] {
+                let tmp = Temp::new();
+                let store = tmp.store();
+                let mut prior = store
+                    .submit(root_with_canon_sources(profile))
+                    .unwrap()
+                    .loaded;
+                if mode == "upgrade-branched" {
+                    prior = store.submit(branch_request(&prior, "fork")).unwrap().loaded;
+                }
+                if ["append", "revoke"].contains(&mode) {
+                    prior = store
+                        .submit(canon_request(&prior, "confirm"))
+                        .unwrap()
+                        .loaded;
+                }
+                let req = canon_request(&prior, mode);
+                let candidate = FiniteTransaction::apply(&prior.project, req.clone())
+                    .unwrap()
+                    .into_project();
+                let output = child(&tmp)
+                    .env("TELYSTA_FINITE_CANON_MODE", mode)
+                    .env("TELYSTA_FINITE_CRASH_AT", format!("{point:?}"))
+                    .output()
+                    .unwrap();
+                assert_eq!(
+                    output.status.code(),
+                    Some(77),
+                    "{profile:?}/{mode}/{point:?}: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                let committed = matches!(
+                    point,
+                    Boundary::Renamed
+                        | Boundary::DirectorySynced
+                        | Boundary::Reloaded
+                        | Boundary::BeforeCleanup
+                        | Boundary::CandidateRemoved
+                        | Boundary::RecoveryRemoved
+                        | Boundary::CleanupSynced
+                );
+                assert_eq!(
+                    store.recover().unwrap(),
+                    if matches!(point, Boundary::RecoveryRemoved | Boundary::CleanupSynced) {
+                        RecoveryOutcome::NoPendingPublication
+                    } else if committed {
+                        RecoveryOutcome::Committed
+                    } else {
+                        RecoveryOutcome::NotPublished
+                    }
+                );
+                let loaded = store.load().unwrap();
+                assert_eq!(
+                    loaded.project.objects(),
+                    if committed {
+                        candidate.objects()
+                    } else {
+                        prior.project.objects()
+                    }
+                );
+                assert_eq!(
+                    loaded.project.has_canon_history(),
+                    prior.project.has_canon_history() || committed
+                );
+                if !committed {
+                    assert_eq!(loaded.authority, prior.authority);
+                }
+                let retry = store.submit(req).unwrap();
+                assert_eq!(retry.replayed, committed);
+                assert_eq!(retry.loaded.project.objects(), candidate.objects());
+            }
+        }
+    }
 }

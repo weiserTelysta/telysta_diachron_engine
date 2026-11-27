@@ -114,10 +114,10 @@ fn both_profiles_fork_from_saved_old_state_and_reopen_independent_continuations(
         );
         assert_eq!(north.revisions()[2].parent_head.as_ref(), Some(r0.head()));
         assert_eq!(north.revisions()[2].sequence, 2);
-        assert_eq!(north.language().rules().len(), 1);
+        assert_eq!(north.bootstrap_language().rules().len(), 1);
         assert_ne!(
-            north.language().pronunciation(Lexeme::Noun(noun)),
-            main.language().pronunciation(Lexeme::Noun(noun))
+            north.bootstrap_language().pronunciation(Lexeme::Noun(noun)),
+            main.bootstrap_language().pronunciation(Lexeme::Noun(noun))
         );
         assert_eq!(
             north
@@ -130,8 +130,8 @@ fn both_profiles_fork_from_saved_old_state_and_reopen_independent_continuations(
         assert_eq!(selected.head(), main.head());
         assert_eq!(selected.revisions().last().unwrap().head, *north.head());
         assert_eq!(
-            selected.language().report_json(),
-            main.language().report_json()
+            selected.bootstrap_language().report_json(),
+            main.bootstrap_language().report_json()
         );
         let spelled = apply(
             &selected,
@@ -145,7 +145,10 @@ fn both_profiles_fork_from_saved_old_state_and_reopen_independent_continuations(
         );
         let restored = apply(&spelled, "select-north", select("north"));
         assert_eq!(restored.head(), north.head());
-        assert_eq!(restored.language().spelling_mode(), SpellingMode::Phonemic);
+        assert_eq!(
+            restored.bootstrap_language().spelling_mode(),
+            SpellingMode::Phonemic
+        );
         assert_eq!(restored.samples(), r0.samples());
         let reopened = FiniteProject::load_objects(&restored.objects()).unwrap();
         assert_eq!(reopened.objects(), restored.objects());
@@ -252,6 +255,9 @@ fn all_branch_metadata_inactive_revisions_and_receipts_are_rebuilt() {
             "{which}:{from}"
         );
     }
-    assert_eq!(p.language().report_json(), r0.language().report_json());
+    assert_eq!(
+        p.bootstrap_language().report_json(),
+        r0.bootstrap_language().report_json()
+    );
     assert_eq!(p.objects(), objects);
 }

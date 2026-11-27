@@ -53,6 +53,7 @@ pub fn render_speech(
         return Err(error("unsupported_schema", "不支持的基础语音请求版本。"));
     }
     let loaded = FiniteProjectStore::new(r.project_root)?.load()?;
+    crate::finite::reference_protocol(&loaded.project)?;
     if loaded.project.project_id() != &r.project_id
         || loaded.project.language_id() != &r.language_id
     {
@@ -67,17 +68,47 @@ pub fn render_speech(
     if revision.result_state != r.state_semantic_hash {
         return Err(error("source_mismatch", "来源修订的状态证明不匹配。"));
     }
+    if loaded
+        .project
+        .lexical_component_at(&r.history_head)
+        .is_some()
+    {
+        return Err(error(
+            "unsupported_lexical_protocol",
+            "词汇扩展的语音输出尚未接入。",
+        ));
+    }
     let language = loaded
         .project
-        .language_at(&r.history_head)
+        .bootstrap_language_at(&r.history_head)
         .expect("validated history revision state");
     let utterance = match r.input {
+        SampleInput::ReferenceSurfaceText { .. } | SampleInput::ReferenceMeaningRequest { .. } => {
+            return Err(error(
+                "unsupported_reference_protocol",
+                "指称项目的语音输出尚未接入。",
+            ))
+        }
         SampleInput::MeaningRequest { meaning } => language.realize(&meaning),
         SampleInput::SurfaceText { text } => language.analyze(&text),
+        SampleInput::LexicalMeaningRequest { .. } => {
+            return Err(error(
+                "unsupported_lexical_protocol",
+                "需要词汇扩展版语音请求。",
+            ))
+        }
     }
     .map_err(|gap| error("unpronounceable_input", gap.to_string()))?;
-    let plan = PronunciationPlan::from_utterance(&utterance)
-        .map_err(|e| error("speech_budget_exceeded", e.to_string()))?;
+    let plan = PronunciationPlan::from_utterance(&utterance).map_err(|e| {
+        error(
+            if matches!(e, telysta_core::speech::SpeechError::UnsupportedSegment(_)) {
+                "unsupported_segment"
+            } else {
+                "speech_budget_exceeded"
+            },
+            e.to_string(),
+        )
+    })?;
     let sound = plan.render();
     Ok(CommandResponse::new(
         "render_speech",

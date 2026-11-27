@@ -3,7 +3,7 @@ document_type: runbook
 decision_status: not-applicable
 implementation_status: in-progress
 normative_scope: current
-last_verified: 2026-11-04
+last_verified: 2026-11-28
 ---
 
 # 执行记录与恢复入口
@@ -12,9 +12,842 @@ last_verified: 2026-11-04
 [执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)决定，Gate 状态只读
 [证据](./G0A_GATE_EVIDENCE_2026-07-17.json)。不得把本记录当成评审批准。
 
+## 2026-11-28 进度复盘与 Linux Alpha 收口
+
+- Git 远端跟踪点原为 `2a0784b`，只到 D5-B2。本地工作树已跨过作者确认与影响、
+  声音设计、词汇扩展，以及 ADR-018 名字、指称与短场景的保存、应用和桌面接线。
+  产品处于 D5 工程 Alpha。中英文 README 和开发指南更新为可直接尝试的 Rust
+  桌面与终端入口，计划补齐 Linux Alpha 的任务、范围与工期估算。
+- 桌面首屏现在提供按可用工作区显示的导航、分明的主次按钮和并排的建档与预览区。
+  继续用 Rosé Pine，接入六枚离线 Material Symbols，随应用保留 Apache 2.0 许可和
+  上游版本。独立检查发现 `file://` 下 CSS mask 取图失败，改用普通 CSS 背景取图，
+  覆盖原有 Chromium 验证路径和 Tauri 自身资源策略。
+- 精确 Rust 1.88.0 下，借助本机已有的 WebKitGTK SDK，Linux 原生构建、workspace
+  严格 Clippy 和 2 项桌面 Rust 测试通过。JavaScript 66 项通过，Python 总检查
+  744 项通过、8 项既有 xfail。原生测试和浏览器桥接覆盖的范围分别记录。
+- 在隔离的 Xvfb/WebKitGTK 环境，用最终 Linux 调试构建和原生 Tauri IPC 完成一次
+  SOV 档案建档、启用词汇与指称、保存名字和个体、造句及两行场景。关闭并重开后，
+  档案 authority、语言 head、场景行和作者原文保持。接着从所选修订创建后继分支，
+  追加一次音变。核对了来源及当前 head。原生下载的 197,280 字节 Markdown 与该
+  后继修订的 Rust 报告逐字节一致。构建散列和下载散列留在本机
+  `target/product-alpha-2026-11-28/native-branch-result.json`。
+- 首个安装目标定为 Debian 系 Linux x86_64。待交付安装包、干净环境的安装与中断恢复、
+  安装版原生作者任务及实际作者反馈。语法接续优先在 Rust 中交付可生成和独立分析的
+  有界是非问句，再根据创作任务推进修饰和更多句法机制。
+
+## 2026-11-07 续作：完整场景应用已独立接受，薄桌面接续
+
+后续状态：独立完整应用已建议接受，原134项零漂移。报告
+`reference-application-independent-20261107/review-application-v1.md`实际hash为
+`c7fbfc0ead261c2587c9f639d640f04108e927e10e30f7d7afd7324f713670ef`，
+顶层反例、日志及索引已归档target/reference-application-closure/review-application-v1。
+独立69既有+五新增为74个不同Rust项，另两项oracle补强复跑，严格Clippy、
+140新stdio及76旧stdio通过；旧76原始响应/四手册等于冻结前旧producer档案，
+未冒称reviewer重建了旧producer。历史guard另31既有+三独立JS通过，只覆盖
+原两文件快照。完整桌面现在开始接线，后续finite.js与新reference.js不继承
+该guard接受；具体作者任务与实际浏览器计划见DESKTOP_INTEGRATION。
+
+薄桌面已接完整read6/response8、实际writeContext及原pending/recovery/retry：
+词项/义项/名字、个体、可选角色词、独立Context、逐行捕获/替换/排序/移除、
+指定历史场景、来源原语境与独立意图、真实LCA、候选影响和正式手册。表单
+按任务折叠，有导航，当前表达不使用的字段隐藏；已实际看过截图。新增三项
+传输测试后全部JS66通过。预验证四组合232真实RPC通过；旧词汇页面四组合
+192RPC、零page error通过。初期两次历史场景selector严格匹配错误和一次
+Node VM跨realm深比较错误均为新增verifier问题，修正后取得上述终态，不计
+为产品通过项。首个任务还实际写成功后丢响应、页面重载并逐字重试原请求。
+
+最终157输入已冻结为target/reference-desktop-closure/subject-v1.json，SHA为
+`a20a5828c6fd15b67ae26d14d06aa0260445de44f5dc85356dac35ef98fc4307`。
+完整桌面独立实施审阅已启动；最终六组合（含两声音预设）主句柄2265已exit0，
+实际348次RPC、六次成功后丢响应/页面重载准确重试全部通过；开始/结束的
+前端/脚本及三个Rust二进制SHA保持，157输入零漂移。实际项目/调用/手册/
+截图/result.json在target/reference-browser/run-97pkh8dz，日志归档
+target/reference-desktop-closure/checks-v1。Linux native
+build主句柄34357已exit0/39.17s；实际产物位于wrapper指定的
+target/native-msrv-1.88/debug/telysta-desktop，SHA为
+`9b444a2fd1b650ff922c7e014632a757cd36ac64c15442bb0c87b1ecdac25b15`。
+独立桌面仍未取得最终结论，不从上述结果推导原生IPC完成。
+当前源Rust runtime与已接受应用相同，没有重跑960 writer退出矩阵。
+
+- read6/response8已由隔离准备接入正式Rust application，包含全类词形伙伴、
+  真实来源原Context与独立canon意图、资料/场景历史、保留来源、实际LCA、
+  typed候选影响、命令草稿及正式同版手册。临时投影副本已归档退役；下方
+  较早的“生产未开放v8”是当时状态，不再代表当前断点。
+- 主应用69项通过；增强同一跨层Bridge测试的实际Accepted/读法/分层计划
+  断言后定点重跑1项通过，不计作新增测试。四组合140次真实stdio任务通过；
+  冻结旧producer与新实现的76个原始响应及四份旧手册逐字一致。精确1.88三
+  crate严格Clippy、Linux native workspace check通过，Python744passed及
+  八个既有strict xfailed保持。原134输入冻结索引及实际日志在
+  target/reference-application-closure，独立会话已核对输入并开展反例审阅，
+  尚未取得结论。core/storage未改，不重用960退出结果冒充新片重跑。
+- 同时发现旧桌面可能将无自定义声音配置的response8当旧语言档案显示；
+  增加临时完整性保护：拒绝不完整场景显示、关闭旧写入会话，准确旧重试已
+  确认时先清除pending再提示显示限制。新增两项检查，全部JS共63项通过。
+  该两文件单独冻结，不改变原134项应用受审输入；仍待独立补充审阅。
+- 完整场景桌面流程、更多语法、三份参考综合渐进教程、native IPC/下载、
+  目标平台发行恢复及真实作者任务继续推进，未宣称整个ADR或产品完成。
+
+## 2026-11-07 续作：v6正式writer收口，接续完整应用
+
+- 上一轮为progress：两路独立实施建议已实际取得并核对hash；隔离应用投影
+  准备两个反例及Clippy通过。继续同一命名/场景交付，没有取消完整应用、
+  桌面/教程及产品目标。接续同一live退出句柄24497，没有因观察等待重启。
+- 六组实际退出测试已取得exit0：旧创建/追加48、分支72、canon96、配置168、
+  词汇192、新Reference384，共960次；新两profile×16操作×12边界的32组均
+  完成。实际2710.49s，current_exe前后SHA相同，主125冻结输入在状态注记前
+  全部匹配。没有与运行中的current_exe竞争编译。完整execution.json及原始
+  matrix.log在target/reference-storage-closure/v6-exits-v1，旧兼容126观测
+  与341常规/累计额度1/退出6组的348个不同Rust项为分开运行，不伪称一轮全量。
+- 依据实际两份独立建议和本地软件终态，收口有界v6 core/storage/旧应用保护
+  实施。ADR-018仍in-progress，只增补§12及§1状态；原受审正文/清单保留，
+  不声称reviewer已读取审后文字。没有新原生IPC、掉电/跨平台、自然度或真实
+  作者认证。下一片仍为完整v8关系/场景应用和薄客户端。
+- 完整应用当前在/tmp/telysta-reference-application-prep-ra5ae73s/workspace
+  独立工作副本实现，编译使用同级build目录：已增加普通/名字/当前代词全类
+  词形伙伴、完整历史形成证据、保留来源、Scene/资料修订、独立canon意图、
+  真LCA对照、全部typed候选的纯影响投影，以及正式手册和封闭read6/response8
+  接线。原Context/实际head/同形两个反例之外，新增两个project反例在两profile
+  通过（合计4passed/5.21s），检查raw source A/intent B/资料改名/删当前行仍保留，
+  及普通词-名字-当前代词跨类伙伴/退役历史。新的完整接口目前仅cargo check
+  通过，完整实际RPC、旧应用字节回归与独立实施审阅仍须完成；生产未开放v8。
+
+## 2026-11-06 续作：正式v6场景writer接线、独立复核与退出验证
+
+- 上一轮为progress：补验原始typed Context在缺未使用名字的兄弟支仍可确认，
+  10项正式reference检查实际通过。继续完整ADR-018保存纵切，不以私有模型
+  接受替代writer验收。ReferenceLanguage已接实际父head/branch/全图身份，
+  资料、Scene、来源Context及独立intent Context接入全账本从零回放。
+- history5/samples4与command/ledger/manifest/authority6显式升级，第七root
+  进入预检/对象安装/同一manifest，recovery2支持首升和后续。旧getter改名
+  为lexical_component，旧应用完整拒绝全局v6；准确旧重试仍返回原回执和
+  当前authority，投影失败不抹掉已知提交。新完整应用/桌面尚未交付。
+- 本轮新增实际两profile旧接口保护测试2项，覆盖workspace-first和选回旧支、
+  旧重试/恢复回执、不写档案、command6在创建目标目录之前拒绝。存储故障
+  测试2项覆盖第七root丢失/损坏、foreign主文件、recovery降级均保留材料，
+  以及各字段合法但JSON转义后超过128KiB恢复限额的场景，在准备/对象安装
+  前拒绝。初次测试用超长单字段只触发领域校验，已改为合法字段组合，不能
+  把原测试误称为存储预检通过。
+- 新增跨兄弟支64对代词的正式命令测试，含退役/停用后累计128身份仍保留，
+  下一对失败且原对象不变，最终完整回放；实际1passed/139.40s。新storage
+  reference_project示例在两profile实际创建/命名/保存两行/改资料/确认/演变/
+  重开，原对象及authority全等，四行独立读法unique；产物在
+  target/reference-storage-closure/saved-dialogue-5y8suduo。kernel教学篇仍
+  保留纯输入声明，外层JSON绑定真实保存身份，不声称完整v8应用手册完成。
+- 精确Rust1.88三crate all-targets Clippy、fmt、Linux native workspace
+  all-targets check通过；Python hermetic744passed/8既有strict xfailed，
+  collected/executed均752。本轮未重新声称native IPC/掉电/跨平台或作者验收。
+- 冻结125输入v6-subject-v1.json，SHA256为
+  8018fe3bddf1ede5c7ce3d958c5a8e5c3a1e9f36552a1fce745a8ef62170b49f，
+  原字节在v6-source-v1。两个既有独立reviewer已接新完整实施任务并核实清单，
+  只在仓库外副本/独立target测试；新结论待回传。主workspace常规回归在跑，
+  六组旧/新960次真实退出矩阵已启动（exec会话24497），二者未取得终态前
+  不记通过。退出测试运行期间不重编同一current_exe；恢复日志保留在
+  target/reference-storage-closure/v6-exits-v1。完整产品目标保持active。
+- 直接复核saved示例四行输出：当前求值与同源report见证全等，独立读法均unique，
+  主宾个体随说话者交换正确；保守拼写utu/apa及词项/形成位置不改，当前音段
+  分别由U-T-U/A-P-A变为U-D-U/A-B-A。来源显示资料仍是旅人甲，确认意图的
+  资料快照为归来的旅人甲；两者语义Context相等。实际审计结果在示例目录的
+  actual-output-audit.json。已终态的lint/native/Python日志另存v6-checks-v1。
+- 实现研究继续对照[Git fsck官方说明](https://git-scm.com/docs/git-fsck)区分
+  对象连通性与内容有效性。本项目的应用是新root既验原始hash/可达对象，又
+  从真实命令完整重放，不将“文件都存在”当作语义有效；本轮新增root损坏及
+  伪来源反例检验该边界。未复制外部代码或增加Git运行时依赖。
+- 三crate常规回归已取得exit0：341passed/33个非空套件，另10个示例harness为
+  0测试，不充作测试套数。显式排除运行中的六组退出矩阵和此前单独通过的
+  累计代词测试，没有伪称该轮全量348项。旧126留存观测的四项兼容检查全部
+  通过（137.59s），来源hash、五对象、manifest及原回执保持；真实存储两项
+  reference回归也完成。终态日志与计数在v6-checks-v1/three-crate-tests.*。
+- 两路独立实施审阅均已给出有界接受建议，无开放P0–P3。语言审阅报告
+  /home/weiser/.cache/telysta-ai-reviews/reference-v6-semantic-20261106/review-v6-semantics-v1.md
+  SHA256 ba9be406826a13f62202304937ea025e463a08d3766d8b22e1c5e34e9afa9676；
+  实际19项（既有12+独立7），含12个双profile真实保存任务、八次缓存source/
+  intent篡改及两个实际示例；收紧typed负例避免被已有活跃确认提前挡住，
+  定点重跑通过。存储审阅报告
+  /home/weiser/.cache/telysta-ai-reviews/reference-v6-writer-v1-20261106/review.md
+  SHA256 1bee17d24789af3f3a9f4c65d5d6d28196b8c37e9d8a83b20dc69f4a2b144345；
+  独立core11（含140.70s跨支额度）、真实writer4、规范ledger五种篡改及扩展
+  前缀定点、旧app2、root故障与超限预检通过。两者都核对冻结125输入，均未
+  触碰主target，也没有代签本会话960次退出结果。报告/源码/日志顶层文件
+  在reference-storage-closure/review-v6-{semantics,storage}-v1保留，实际保存
+  档案及完整索引仍在原报告目录。ADR整体仍in-progress，不称新应用已验收。
+- 等待同一live退出矩阵期间，在独立副本准备下一片完整应用投影。原Source ID
+  只从实际working/Scene池解析，显示使用原Context；按真实head选择完整关系，
+  输出与core Accepted证据JSON逐字核对，独立分析只收文本/Context。两个反例
+  各两profile验证原场景Context、metadata更新/旧支缺层及普通词转名后的
+  实际歧义，不把typed目标Meaning输入分析器。原临时副本2passed/5.04s及严格
+  Clippy；随后保留为experiments/reference-scenes/application_projection.rs、
+  application_projection_tests.rs和可重复runner，再运行2passed/5.29s及严格
+  Clippy。可重复产物target/reference-application-prep/run-mvf06qmb，45个保留
+  依赖与生产432包锁的version/source/checksum逐项相同，生产输入零漂移。
+  只有副本声明模块，主有限请求仍拒绝不完整v6投影；没有新v8协议/界面或
+  第二writer，后续接完整catalog/来源与意图/场景/比较/影响/同版手册。
+
+## 2026-11-06 续作：正式场景保存整合的旧字节基线与内部模型
+
+- 上一轮为progress：ReferenceLanguage纯内核已获独立接受。接续同一ADR-018
+  正式v6保存纵切，没有把目标缩为兼容工具或独立registry。实现前用隔离副本
+  的真实Rust1.88存储接口捕获四档案×18步骤共72状态，涵盖两profile、普通/
+  配置根、polysemy、旧来源与缺层分支、两支mint、canon撤销/移除及旧root准确
+  重试。原75输入/锁/捕获源码和实际档案保留；生产writer尚未修改。
+- 第一轮离线metadata尝试读取未缓存的Windows winapi而失败；随后按实际host
+  过滤metadata，保留依赖version/source/checksum不变，再完成真实捕获。fixture
+  `finite_pre_reference_bytes_v1.json` SHA256为
+  `abce12b7ed94feb2da96c87426134f8d5c2e620187208517e1daf54a5a714a05`。
+  新兼容test消费冻结请求，72状态逐manifest/五对象/来源hash/原回执/重开全等，
+  实际exit0、98.96s；另跑原三组54旧状态，3passed/19.46s，不把二者混为单次运行。
+  新测试不从待测实现重生成期望，captures与前缀输入在target/reference-storage-closure。
+- 内部reference_workspace reducer只经cfg(test)接线：不可变Ref资料修订、语义
+  Context与资料快照分开、SceneRevision/Line身份及不可变来源池，固定计数域、
+  旧来源复用/删除后保留/错误hash和多副本冲突检查。完整Scene候选先派生new
+  来源，再解析行引用，避免同次新来源复用受行序限制。builder/resolver必须由
+  后继实际聚合事务提供；当前测试不证明v6 source/DAG/canon已整合。
+- 初次编译暴露测试局部request变量遮蔽helper及过宽重导出，修正后10项通过；
+  随后加入resolver必须返回同source ID、同次来源前向引用反例，共11项通过。
+  两crate Rust1.88 all-targets Clippy `-D warnings`通过，捕获runner Ruff/docs/diff
+  通过。读取Gitoxide原仓库PreviousValue和prepare锁内实际旧值检查；只吸收
+  前置条件分离思路，保留本项目lease/CAS/单manifest，不复制源码或新增依赖。
+- 冻结85输入`reducer-subject-v1.json` SHA256
+  `91c986c75f7513ab24d48151aed136752e32d51933a6fc4b257826645d0f76d9`；
+  core完整lib终态84passed/
+  6.15s；没有重跑未改动的退出矩阵或声称新格式已通过恢复测试。
+- 独立保存会话建议接受“旧字节基线+私有reducer”，无开放P0–P3。它重算85
+  当前输入、75捕获前原输入，直接核对72份manifest（68个唯一manifest，另四次
+  retry观测）、360次核心对象引用、296次source hash及四旧root回执，全匹配；
+  没有将这些观测计成360个唯一对象或再次运行存储矩阵。独立加6项反例后17项
+  通过，随后其6项locked重跑通过；覆盖旧8192B注释保留、新2049B拒绝、127+2
+  首次锚定整体失败、后段失败不泄露预留、Line恢复、Context与独立revision hash。
+- 独立probe还确认private builder可回传伪head/language：当前无公开/发布入口，
+  此模型不承担DAG证明，所以不列当前缺陷；但正式聚合必须从实际状态派生
+  source/contract/evaluation，不能开放该回调或缓存导入。该边界已明确写入
+  experiments/reference-scenes/WRITER_INTEGRATION.md，不把17通过冒称正式来源正确。
+  实际独立报告SHA256 `c782735c65d594660133cbc4578810420c75d534c731ff9453ec8ed8a3671561`，
+  原路径`/home/weiser/.cache/telysta-ai-reviews/reference-storage-reducer-v1-20261106/review.md`；
+  报告/反例及原始字节审计随closure归档。接受不覆盖完整v6 writer或恢复。
+- 当前整合尚未完成：新模型未进入发布构建，正式FiniteProject、HeadState/
+  source/intentContext/canon、v6版本/ledger/第七root/全图重放/恢复/应用仍待接线。
+  下一步继续这一完整保存纵切，再做实际退出故障和独立实施审阅；原生IPC、
+  综合教程、丰富语法、发行与真实作者证据仍属原总目标，goal保持active。
+
+## 2026-11-06 续作：名字/指称/场景有界设计与纯内核
+
+- 前一片为progress：桌面词汇流程独立接受。本片先研究UD的专名/人称区分、
+  三参考实际相关范围；隔离Rust复用真实词形/句法/transform，15项最终通过。
+  初次缺复制data manifest、第二次10/11 JSON结构map key失败均保留，修正后
+  才完成15/15；副本不提供正式registry、DAG或writer权威。
+- 两个独立AI实际从冻结66输入审阅。语言会话独立加五反例共20通过，发现
+  D-REF-01；保存会话自编两项v5基线通过，发现F1版本/回执、F2 Context/canon、
+  F3全图计数三项P2。这些是Proposed决定缺口，没有冒称已有生产v6损坏。
+- v2明确sourceContext/intentContext分开：原文可有显式不同意图但原文分析
+  始终用原Context；typed须原Meaning和规范Context相等，显示资料改名不换义。
+  Source保留resolver、旧删除保护、逐对象首升/第七root/ReferenceCommit回执、
+  名字/代词分项累计额度和Line固定所有权均写定；未改既有125生产输入。
+- 独立保存会话对v2原反例逐项文字复核，关闭F1–F3，建议接受有界设计；报告
+  SHA256 `4a728e2a526886e405cea8f61b24ae32e65068e394e2fd3af2797f7c7b14789d`。
+  所审66源索引SHA256 `b2e6d89a84872662446c73a6b79bd286c7db7cc02effd534926a52924282275b`，
+  原文/初始与最终报告在target/reference-scene-design-closure保留。语言会话后续
+  额度终止，没有其v2接受；相同Context缺口据实际保存复审覆盖，不代签。
+  ADR Accepted仅表示设计授权，正式v6尚未实现。
+- 随后实现Rust纯ReferenceLanguage/ReferentId/checked Context、名字及可选独立
+  一二人称、完整普通词/名字/代词生成和逆分析、形成后演变、报告/同版教学篇。
+  读取MeCab原仓库tokenizer候选链及lattice示例，只采用保留多结构候选的思想，
+  未复制代码、词库或引入新依赖/概率最佳路径。语法贡献和音变仍取既有核心。
+- 新增22项公开接口测试及private同长异前缀反例通过。
+  初次编译暴露跨模块读取私有Context字段，改调用checked getter后通过。
+  v1完整core最终207 passed/20套；原全图Sense容量用例耗时，沿原handle观察
+  CPU活跃并等待，未因沉默重启。v1冻结66输入
+  `target/reference-kernel-closure/subject-v1.json`，SHA256
+  `96aaa9e3183d44f9fe97425bbbb774c1ec771d38b160e3dc8a3d5be27faa741c`。
+- v1 strict Clippy指出私有Slot的large_enum_variant，v2用Box保存固定词；实际
+  查看教学篇后，将标签/定义、说话者/受话者、主宾语/谓词/时态/否定及逐词用途
+  放入可读正文，完整结构证据折叠保留。v2只有reference/query和report两项改变，
+  索引SHA256 `64c314d2cb00d8e7a55fd3601bb62edd328caed585e010f4616f8d0330ffe59c`。
+  v1/v2全部输入字节分开保留；已改v1文件从独立副本按原hash恢复归档。
+- v2实际73 lib+22 reference+1旧byte+19旧lexical共115项/4套通过；精确Rust1.88
+  core all-targets Clippy `-D warnings`、application locked check、fmt/docs/diff
+  通过。8次CLI覆盖两profile×两拼写×manual/json，12台词独立读法均unique，
+  相同字面换角色指称正确变化，四JSON与v1逐字相等；人工查看可读篇，额外
+  实际脚本核对角色/逐词表/12读法及source guard。产物example-v2-kbw5q31r，
+  所有根测试handle均已观察exit0，旧失败日志单独保留。
+- 新独立会话`/root/reference_kernel_independent_review`接受有界v2实施，无开放
+  finding。v1实际122项不重复检查含7新增probe/640句有限oracle及8 CLI；v2
+  定点验证两delta、恶意metadata/fence/教学正文，按项目1.88另30项+1前缀及
+  strict Clippy、8 CLI通过。默认1.99的两项旧strict lint失败保留，不算通过或
+  本片finding；根与独立检查、v1全量与v2定向分别记，不推导v2全207重跑。
+  实际报告SHA256 `e8c215bead794245ca911a436d49b8647677e4bc40eb96b11796c8dcf3f2029b`，
+  原始路径`/home/weiser/.cache/telysta-ai-reviews/reference-kernel-independent-20261106/review-v2.md`，
+  两版原报告/源/日志/例子在target/reference-kernel-closure保留。
+- 当前只改变既有lexical/mod声明与query共享预算入口，新增reference模块/测试/
+  可运行reference_tutorial示例；原writer、fixtures和锁保持。下一断点按
+  Accepted合同实施正式v6全图来源/场景/
+  canon/恢复及薄客户端；丰富语法、综合教程、原生任务和发行总目标保持active。
+
+## 2026-11-06 续作：桌面同名义项反例修复与独立收口
+
+- 上一轮为progress：实现Web词汇流程并通过172请求，独立审阅实际running。
+  本轮接回该会话，未重启已结束检查；125源逐项匹配原冻结。审阅者在自己的
+  cache/真实Rust项目与Chromium复现P2 D-LANG-01：同owner、label=person、
+  不同definition的两个Sense在主语/材料/中心/宾语和canon下拉可见文字相同，
+  作者无法辨义；底层Ref未合并，实际生成也未丢身份。该使用任务仍不合格。
+- v2全部Sense选项给Rust definition摘要及纯显示目录序号，选中后给完整定义
+  和真实ref/owner/record；owner给所属全部义项，canon摘要与关联同样辨义。
+  目录序号仅在当前列表显示，不写身份或请求。未修改语言/ID/持久化语义。
+- 原125源及初始报告保留。最终v2索引subject-v2.json SHA256为
+  `c367f33fbc1cb1546df4b12b43f7b34ba9eff39cd0c46cbda78ae09ad00f162c`，
+  仅lexical.js、styles.css、check_lexical_browser.py三项delta；94应用源仍原字节。
+  最终61JS、四profile/配置组合192真实Rust请求/64submit调用、0 Rust错误/
+  0页面异常、Linux native build通过。新增同名两义项逐一选择/定义/typed生成/
+  canon意图回归；原丢回复精确重试、句用、历史/缺席和输入/迟到任务仍通过。
+  v1旧完整页面及Python744+8结果单独保留，没有冒称全部在v2再跑。
+- 独立AI`/root/lexical_formation_design_review`对v1实际61JS、6+12输入/提交/
+  恶意metadata/字节导出断言、两profile六个PL/PST/NEG及物句用/19次Rust调用、
+  同根重开迟到检查通过；v2重新执行61JS及26断言，原双义项反例定点闭合。
+  它逐项重算最终125源，并核对94源未变，建议接受有界Web片，无开放P0–P3。
+  原始脚本selector/折叠innerText/先后顺序失误均保留并只计实际重跑终态。
+- 最终报告
+  `/home/weiser/.cache/telysta-adr17-desktop-language-review-20261106/review-final.md`，
+  SHA256 `169e6e277459131ede5cd723635f4a452d76cef3b0302f8400cb5e9233eca2f3`；
+  初始报告、所有反例与分版本结论均归档。另一个会话服务额度错误仍不计接受；
+  本片默认一次独立审阅已真实完成，不为此重启无关长矩阵。
+- 最终v2桌面/390px选中义项截图已查看；额外真实只读打开前后全部项目文件
+  hash一致。checks-v2、源码、原报告和调用产物在target/lexical-desktop-closure，
+  四真实档案在target/lexical-browser/run-px1ka0ap。未改变历史Gate状态、
+  未宣称原生IPC/真人可用性/自然度或ADR017整体完成，全目标保持active。
+- 下一纵切按PDP §22.9接续专名/参与者指称与短场景；先明确可检验的身份、
+  指称、表达及同版教学合同，新持久化须独立接受后实现。丰富语法、三参考
+  完整教程、实际原生任务和发行仍在原目标中，没有改成只交付词汇工具。
+
+## 2026-11-06 续作：薄桌面完成可扩充词汇作者任务
+
+- 上轮为progress：v7应用已接受。本轮直接接入实际页面任务，没有新增Rust
+  语言/身份/历史/保存语义；前片94源逐项仍匹配。研究Tauri官方GitHub命令
+  示例和calling-rust文档的serde/命名/异步返回及错误边界，复用当前命令桥，
+  不引入外部源码、依赖或新的writer。
+- 新lexical.js工作区提供显式启用、自定当前音段新根、材料复合/参与者名词化、
+  同owner独立义项、生产式真实主宾语、独立原文分析及完整SG/PL/PRS/PST。
+  模块只选择typed输入和渲染Rust报告，stable key为非显示随机键，Lexeme/Sense
+  ID及sourceHash均取Rust；没有JS语言生成、词缀实现、读法猜测或hash算法。
+- 既有finite.js继续唯一客户端保存协调，prepare/纯preview/确认复用同一完整
+  请求、原durable pending、精确重试和恢复；只有显式Enable请求升级5。
+  v7读取与真实写格式分别处理，缺层旧支仍command5；配置根锁实际参数。
+  旧固定composer保留给legacy项目，完整v7不投影成祖语组件。
+- 来源/当前原输入分析和作者关联意图另列，未知weiser不自动得到关联义项
+  的读音。当前缺Sense/未启用支仍能撤销全局确认；日志/样例不丢。真实LCA
+  与义项缺席、候选作品影响及同次Rust手册均可查看/导出。
+- UI会话对象、project/language/authority/head、同一请求和输入快照分别核对。
+  输入事件/直接改值、同根关闭重开或迟到返回均不能恢复旧候选/导出；只读
+  返回不覆盖正式state。已确认提交但显示失败时保留已确认结论、清除该pending
+  并要求重开，避免新键重写。新增5项协调器回归，连同既有套共61项JS通过。
+- 最终`check_lexical_browser.py`真实Chromium+Rust stdio四组共172请求、60次
+  submit调用通过（含每组一次原请求精确重试），Rust错误响应0、页面异常0。
+  覆盖SOV/SVO×普通/配置根、Phonemic→Conservative、复数过去否定、两种
+  productive表达的实际句用、纯预览无写入、多义独立歧义、source/intent、
+  缺席支撤销、真LCA、导出及三种迟到/改值防护。四次真实提交后丢响应并重载，
+  原JSON重试，回执replayed且词项未重复。实际目录/调用/8幅全页截图在
+  target/lexical-browser/run-vlduclv7，最终日志在closure归档。
+- 第一轮完整148请求已通过；其后新增复数/过去/否定、生产式句用、独立未知
+  分析与无input事件改值反例，再跑最终172请求。前两次早期实测发现并修复
+  新LexicalMeaning用speechAct而非旧speech_act、CanonImpact保留snake_case
+  字段的接入错误；第三次是测试在重载后未勾选新增义项有生性，core正确消除
+  非有生主语候选，修正验证脚本场景后再跑。失败日志保留，不算通过或独立关闭。
+- 既有完整finite-project Chromium任务、Linux原生desktop build、diff及Python
+  compile/ruff/docs与hermetic744 passed+8既有strictxfail（752执行）通过。
+  新旧页面任务不是原生Tauri IPC；本片未重跑core/storage退出矩阵。三个实际
+  只读viewport截图已查看，390px无页面横溢，截图前后项目全部文件hash保持。
+- 冻结125源索引SHA256为
+  `83eece9574b56220a67f00a4fcfef155021971235c22ae3a5dac3abe79409401`，
+  原字节/源索引/检查/截图在target/lexical-desktop-closure。独立复核已请求，
+  `/root/impact_preview_independent_review`返回服务额度至Nov11的错误，未计接受；
+  `/root/lexical_formation_design_review`当前实际running，继续原冻结范围审阅。
+  桌面片尚未独立接受，不能沿用前片Rust应用结论；全目标保持active。
+- 当前断点：取得桌面实际独立结论并按反例修复/复查，再继续主线表达能力、
+  三参考渐进教程、命名/短场景及发行。原生IPC/目标平台与真人任务仍待实证。
+
+## 2026-11-06 续作：完整词汇应用关系与真实作者任务
+
+- 接续v5保存断点，已实现response.v7和封闭只读request.v5：实际当前/历史
+  查询、临时构词、全部Sense/owner/完整范式、canon来源与意图、真实LCA对照、
+  纯候选影响、正式同版手册及Rust派生命令草稿。提交/打开/恢复继续原writer，
+  没有新持久化语义。read版本、实际commandSchema、当前head启用状态和canon
+  历史分别报告。协议与作者流程见[接口说明](./architecture/FINITE_LEXICAL_APPLICATION.md)。
+- 复核完整词界：SVO过去谓词为真实多词VP，伙伴覆盖登记的全部SG/PL、PRS/PST
+  及跨词类，不以裸根/相同number替代。临时构词预览复用同一伙伴关系；整句
+  独立分析与表面伙伴分别报告。新增词句用于原四谓词，不宣称开放语法已完成。
+- 来源/原分析、当前读法与作者意图分开。旧Meaning保留原输入类型，在未启用
+  旧头仍可求值；真正新LexicalMeaning在缺层/缺Sense头返回typed gap。未知原文
+  不因关联Sense而得到假读音。SavedSampleView提供真实canon_source_hash供
+  薄客户端确认，不要求JS重写hash。空新项目有四条实际head教学句，临时输入
+  保留且不自动保存；formal手册不误带pure对象的保存状态说明。
+- 独立反例已推动修正P2构词预览伙伴漏报、P2旧Meaning被偷换输入类型、P2
+  新启用项目缺教学例句及P3临时未知输入丢失；原反例和定点复查均保留。两位
+  审阅者在服务额度中断后续接已有任务，已分别提交针对最终冻结范围的接受
+  建议，无开放P0–P3，中断本身不计接受。
+- 94源冻结索引SHA256为
+  `bde56f580fcea0024663e4d7c60bd3098b7e8189090629bee5d176cb27d761b7`。
+  与前片87源相比只改应用/其测试、两个core只读展示出口并新增验证脚本；
+  core有限事务及storage无delta，Cargo.lock及四份旧fixture未刷新。
+  原字节、delta和检查日志在target/lexical-app-closure。
+- 最终root core184项/19 suites、application58项/9 suites、storage旧兼容3项
+  通过；后者覆盖54真实旧状态。三crate all-target Clippy -D warnings、fmt、
+  diff检查与Linux原生workspace check通过。Python compile/ruff/docs及hermetic
+  744 passed+8既有strictxfail（752执行）通过；这不是本轮重跑576退出矩阵或
+  JS页面任务。没有修改writer，不复用旧证据声称新原生IPC/跨平台验收。
+- `scripts/check_lexical_application.py`通过实际Rust stdio执行两profile×两拼写
+  共76请求，涵盖创建/启用/草稿/同请求预览与提交/新句生成与独立分析/保存/
+  canon/增义歧义/旧支缺席/原键重试/重开/手册；四真实档案、调用原文及输出
+  在target/lexical-application-rpc/run-er1prugs，未实现第二套语言生成或ID算法。
+- 语言/形式审阅由`/root/lexical_formation_design_review`完成，报告位于
+  `/home/weiser/.cache/telysta-adr17-app-language-review-20261106/review-final.md`，
+  SHA256为`9514b14a47bef1bc1ae362aa5e518e1c30cba50d9c80814af12491ebe9dbbeec`。
+  独立完整槽位对照、12构词预览、实际多词过去范式/跨数跨类伙伴、来源/意图/
+  缺席/无命中候选、两profile的4行sourceHash、10项最终应用测试及四pure手册
+  原字节均通过；未将root的76请求称自己重跑。复制件保留mtime曾使Cargo复用
+  旧rlib，实际重编译后通过；作为实验缓存问题记录，不算产品finding。
+- 身份/应用边界审阅由`/root/impact_preview_independent_review`完成，报告位于
+  `/home/weiser/.cache/telysta-app-v7-review-88img0a8/review-final.json`，SHA256为
+  `6e1e43194d6dcad9dcc6abd09c836fb6895dd2d7d31257a00f1e22f78f889845`。
+  最终10应用测试、8独立探针/8作者场景、76实际stdio请求、54旧状态的252完整
+  响应及四pure手册字节保持通过。四组40次投影故障调用验证已提交回执/精确
+  重试/当前未启用支上下文/已提交恢复仍保留；故障仅在外部副本注入，并从
+  实际Rust前后manifest/请求/hash重建合法已发布协调记录，不能称实际crash
+  或新耐久矩阵。双方均核对94/94源并明确本片范围，原报告及日志归档到closure。
+- 用户再次澄清英语式独立否定/助动词。重读WALS 112/143/144，核对现有两方案
+  均为独立nu，SVO另有独立PL/PST；产品计划§1.6补do not do与not to do、
+  he went→he did not go的形式选择/特征分配区别。助动词机制仍待后继实际实现，
+  不以SOV/SVO或一个形态类型标签代替。
+- 当前后继为薄桌面v7接入、启用/造词/增义项/新意义组合，以及既有pending/
+  精确重试/迟到结果保护、完整canon/比较/影响/手册的实际页面任务。当前旧
+  finite.js仅识别v6配置写上下文，必须接入真实v7后再声称桌面支持新词汇。
+  三参考综合语法/渐进教程、命名/短场景和发行目标继续active。
+
+## 2026-11-06 续作：新增词汇进入正式v5保存与恢复
+
+- 上一轮属于progress：已实现v5代码、实际例子、跨支与退出测试；本轮先接回
+  已有运行handle，核实终态，没有按日志静默或额度中断重新启动长测试。
+  核对ADR-017 §8/§9及原lease/CAS/恢复、全图重放，再按实际代码/测试收口。
+- 新HeadState逐head保存Bootstrap或Lexical状态。EnableLexicon只从实际父head/
+  active branch启用，Coin/AddSense只引用当前祖先可用义项；不能导入birth缓存。
+  全部历史累计保留ID和128新增Sense/owner上限，切支不释放额度或导入兄弟支词。
+  后继仍复用完整词形/未来音变规则，不在正式层另写构词或生成器。
+- 格式为command/ledger/manifest/authority.v5、history.v4、samples.v3，实际
+  有词汇层的head用state/materialization proof.v4；未启用支保持原state/proof。
+  不创建v5 root、不改base dependencies、不追溯激活旧支。旧键精确重试先于
+  schema/CAS，返回原receipt和当前档案，原五核心对象/usage根及单manifest发布
+  点不变。新格式不能降级，所有结果、范式、来源、历史/分支和回执全图重建。
+- Sample新增LexicalMeaningRequest及实际source LexicalContract，旧来源值/
+  sourceDependencies/原分析保持。Sense/LexicalMeaning canon在确认head验证，
+  晚确认不强求新义项在旧原文source head存在；typed请求禁止被重新释义。
+  切旧支或缺Sense支的当前投影分别返回LayerNotEnabled/SenseUnavailable gap，
+  不使有效来源/确认损坏。缺席支仍能撤销全局canon，日志与原文快照保留。
+- 独立审阅复现API关系缺口：无限定language()/language_at()可返回bootstrap
+  唯一读法，扩展关系却应歧义。已移除旧名称，组件显式更名bootstrap_language/
+  bootstrap_language_at，evaluate/evaluate_at使用完整关系。旧应用明确拒绝
+  新写入及不完整读/语音投影；尚无新v7应用/桌面，不把组件报告称完整语言。
+- 128全图额度压力检查暴露重复祖语证明求值开销。私有Arc缓存仅由enable/
+  base变化的evolve重建，coin/add共享不变组件，不入identity、不可导入；重开
+  从账本重新求值，词形和来源继续逐项验证。新增fresh proof对照；真实两个
+  profile各21个manifest/对象文件在缓存前后逐字节相同，不能从此推断性能数值。
+- 可直接运行storage/examples/lexical_project.rs，传新目录和sov/svo，实际创建/
+  启用/造词/保存句子/晚确认旧原文/追加音变，再新store重开逐对象比较。两份
+  真实v5档案和原始结果在target/lexical-v5-closure/final-sov、final-svo。
+- root Rust1.88三crate完整套已真实exit0：294 passed/31 suites，含9项新正式
+  core测试、缓存失效、旧384+新192个实际退出、54个冻结旧状态、保存重开/
+  跨支canon/同head CAS/旧key及128跨支Sense容量。三个crate all-target Clippy
+  -D warnings及Linux原生workspace check通过；未重跑JS或声称原生IPC/跨平台。
+  旧fixtures和Cargo.lock未刷新。冻结87源索引SHA256为`21d63e…854a`，原字节
+  与日志归档在target/lexical-v5-closure。
+- 第一次192退出测试因作者在运行期间重编译同一target，已运行exe被unlink，
+  后续child启动ENOENT，735.45秒后FAILED。它是测试编排失败，保留原日志；
+  只有冻结产物完整套重跑的真实终态计通过。未缓存128容量首测1116.96秒通过；
+  不因长运行/额度静默误判终止，也不将并发机器上的时长包装为性能基准。
+- 重读Git update-ref旧值核验与SQLite atomic-commit恢复测试的官方说明，
+  用于核对同head authority CAS、准备/发布/清理边界及真实退出检查；没有
+  移植第三方源码或新增运行依赖，不据此扩大文件协议的支持平台/掉电保证。
+- 两位独立AI在额度中断前已执行具体反例；Nov6 02:12核对已过服务提示的
+  02:11重试点后续接原任务。两位最终均明确建议接受冻结87源的本片范围，无
+  开放P0–P3；中断本身不算接受。语言审阅四组磁盘序列/实际prefix/晚生词/
+  候选整体拒绝/跨支撤销/缓存重开及9项core+1旧app guard通过，原P2已独立
+  关闭，原记录SHA256为7227ab…a916。存储审阅独立192退出（缓存前主体）/
+  全图128Sense额度/54旧状态/多批公共API反例及最终缓存失效通过；32状态224
+  文件逐字节一致。最终87源与主体/delta分别核实，原记录fedaf0…7e2f，未将
+  缓存前主体笼统称最终hash运行。原始结论、源/实验/装配边界均归档。
+- 下一断点为ADR-017 §9：新应用v7/封闭只读lexical关系、构词预览、完整词典/
+  比较/影响/canon/manual投影及薄桌面造词。正式保存本片已收口，
+  完整目标保持active，三参考综合语法、命名/短场景、发行和真人证据继续推进。
+  Python compile/ruff/docs及hermetic744 passed+8既有strict xfailed（752执行）
+  通过；最终文档更新后再做doc-only检查，不无故重启长矩阵。
+
+## 2026-11-05 续作：可扩充词汇进入生产纯内核
+
+- 上一轮属于progress：ADR-017经独立设计接受，出生时点原型及真实v4旧字节
+  基线已准备。本轮按§10.3实施typed图→完整范式→句用/独立分析→教程→审阅，
+  没有再以设计稿或另一张固定词表代替造词。重读foma GitHub官方组合/逆向/
+  词界示例及CLDF Entry/Sense定义，不引入第三方词库、源码或运行依赖。
+- 新`preview::lexical::LexicalLanguage`实现独立Lexeme/Sense、多义、字面名词、
+  显式材料/中心复合及四谓词主语参与者名词化。查询生产式无需先登记词条，
+  不分配永久ID；词汇化保存birth的完整SG/PL计划，仅施形成之后的规则。
+  有序来源、零贡献、词界、实际trace和canonical base各自保留；同音不合并。
+  新名词/生产式进入两profile的真实主宾语及SG/PL/PRS/PST/否定句。
+- 分析器无目标Meaning提示，以完整词形和生产式逆向分割建立实际关系；额外
+  Sense和已词汇化/临时表达重合均按身份报告歧义，先检查配价/有生性再组合。
+  默认每NP65536检查，句子输入和实际生成拼写均≤2048B/7词；不足明确gap。
+  immutable修改失败保留原值；旧PreviewLanguage及v1-v4路径不隐式启用。
+- 同版报告`telysta-lexical-kernel-report.v1`含所有owner范式/birth计划、
+  独立义项、16音特征及当前关系的实际见证读法；内嵌旧proof明确仅bootstrap
+  组件。手册展示实际发音/分段、构词配方/角色、SG/PL、形成先后和四题答案/
+  独立读法，作者metadata用动态fence。实际运行core的`lexical_tutorial`
+  示例，四份产物在`target/lexical-kernel-closure/tutorial-*.md`。
+  原型源/锁/9项结果原字节归档后移除副本算法，仅保留生产内核和历史README。
+- 最终冻结14源索引SHA256为`534fae…d971`。独立语言实现审阅
+  `/root/lexical_formation_design_review`发现并复现P1（SOV末i删除后手册把绑定
+  PL当独立词而panic）、P2（保守生成2309B却无法分析）；分别改为完整范式
+  贡献投影与生成侧InputTooLong，加入回归，两项已独立关闭。其41088个不同
+  不及物表面的完整正向关系oracle、四种针对性反例组合、19项集成测试及四份
+  教程通过，最终建议接受本纯内核切片，无开放P0–P3。
+- 独立身份/查询/兼容审阅`/root/impact_preview_independent_review`也建议接受
+  同一冻结源，无开放P0–P3。独立10项探针含10624不及物及384及物/换序表面，
+  检查serde、身份、容量/深度、查询纯度、预算、metadata、歧义及配置祖根；
+  实际执行19+1测试、54旧保存状态、旧profile/v1字节3项及四份教程。语言/
+  报告导入编译探针按预期E0277拒绝。两份原始结论/装配问题/范围在缓存证据，
+  此轮冻结索引和闭合材料在`target/lexical-kernel-closure`，未自审代替独立接受。
+- root最终Rust1.88 core全套174项/18 suites（含7 doctests）通过；19项生产
+  集成含2688句新词/复合/名词化的双向矩阵、两profile的全部256对内置名词
+  复合、最大128新增同音词/预算、owner深度和历史反例。内部另有等长异前缀
+  拒绝测试。core all-target Clippy -D warnings、workspace fmt通过；54真实
+  旧保存状态的3项精确manifest/request/五对象/authority/重开仍通过。旧fixture
+  和Cargo.lock未刷新。Python compile/ruff/docs及hermetic744 passed+8既有
+  strict xfailed（752执行）通过。本片未改JS/Tauri/正式writer，无新退出矩阵或
+  原生IPC/跨平台结论。
+- **下一断点是ADR-017 §8/§9的正式v5保存纵切**：显式启用/造词/增义项；
+  实际parent/branch来源、全图ID累计/引用/深度重放、旧键优先/CAS/lease、
+  跨支缺席typed gap、保存重开/恢复/真实退出，再接新应用关系和桌面作者任务。
+  当前FormationPoint仅声明值，本片不验证实际DAG或全局保留ID，也不能保存
+  扩展语言；ADR保持in-progress、持续goal active。三参考综合语法/教程、
+  命名/场景、发行和真人证据仍保留在完整目标中。
+
+## 2026-11-05 续作：词项/义项与形成时点的有界合同
+
+- 上一轮属于progress：声音参数/预设/保存/桌面纵切已收口。本轮按PDP §22.9
+  开始真正可扩充词汇，重读ADR-014和当前Lexeme/Meaning/范式/样例/回放；没有
+  把旧20词字典换成另一张固定表，也未在Proposed阶段修改生产持久化语义。
+- 实际阅读foma官方教程与GitHub组合代码例、HFST官方lexc/twolc例及CLDF
+  Entry/Sense定义，并重新核对Lalox关系间缀/词根/意义未决段落。采用结构与
+  表面分层、合法歧义保留、词项/义项分离；不引入第三方代码、词库或运行依赖。
+  [ADR-017](./adr/ADR-017-extensible-lexicon-and-word-formation.md)收口独立
+  身份、多义、显式材料复合、主语参与者名词化、真实句用、当前构词与历史词汇化、
+  canonical base及显式v5升级；不替代ADR-014或宣称通用v3/完整语法已实现。
+- 两个独立AI已建议接受修订设计。语言/形式/历史审阅
+  `/root/lexical_formation_design_review`独立复用实际transform枚举9841条≤8步
+  builtin序列，验证所限PL/na性质、ati→at/atim而非atm、a+pa形成先后的aba/
+  apa及共享保守base的不同读音；另检验8条既有core句子，不冒称新API通过。
+  身份/升级审阅`/root/impact_preview_independent_review`发现一项跨支缺席P2：
+  A的已确认新Sense在B不存在时不能损坏全局workspace/canon或自动adopt。§8
+  补source/confirmation/current head分开校验及typed gap，原反例已独立关闭。
+  修订接受源SHA256为`b7b536…b282`，原字节在target/lexical-design-closure；
+  ADR只作本地设计接受，生产实现仍not-started。
+- `experiments/lexical-expansion`仅在隔离core副本注入test模块，复用真实私有
+  transform，出生完整范式/词界/有序重复/零贡献/前缀/保守拼写等9项通过。
+  首次运行遇workspace锁裁剪及缺少测试manifest；已用offline metadata保留
+  生产锁的精确package/version/checksum并补齐manifest后重跑。曾尝试重新生成
+  lock选择较新缓存包，被守卫拒绝，未改生产Cargo.lock。原型不含完整ID图、
+  head可达性、LexicalMeaning分析或writer，不能用9项通过代替它们的实施验证。
+- 在任何词汇v5生产改动前，当前Rust1.88 CLI实际捕获两profile共20个v4状态，
+  采用当前elven/northern参数及CVCV根型，含canon/分支/音变/撤销/重新确认。
+  新fixture `finite_pre_lexicon_bytes_v1.json` SHA256为
+  `db14303ca125679f8cbc36475c266f03a8e0470a75309d82d52a66be16559e26`。
+  准确脏源码及binary hash存target/pre-lexicon-contract，新增兼容用例连同旧
+  14+20状态共54状态、3项精确manifest/request/五对象/authority/重开检查通过。
+- 本轮最终scoped storage Clippy、workspace fmt及隔离runner Ruff通过；Python
+  compile/ruff/docs与hermetic744 passed+8既有strict xfailed（752执行）通过。
+  未改生产Rust内核/应用/桌面代码，未重跑或冒称通过v5 writer/退出矩阵。
+- 下一断点为ADR-017 §10.3：先在Rust纯内核实现typed词项/义项和有形成时点的
+  完整范式，复用原贡献与transform，加入未登记构词/真实句用/独立分析与教学
+  例解；随后实现显式v5全图/保存/恢复和桌面。纯kernel和存储各审实际改动，
+  不先搭完整通用registry框架，不把设计接受写成已有生产造词功能。持续goal
+  active，三参考综合语法/教程、命名/场景、原生IPC/发行/真人证据仍在目标中。
+
+## 2026-11-05 续作：声音配置进入桌面作者流程
+
+- 前轮属于progress：已实现并独立接受v4保存及应用4/6投影，本轮按ADR-016 §7
+  推进剩余参数目录与桌面任务。既有core/storage writer、格式与算法未改；
+  不把上一片260项/384退出矩阵写成这一片重新执行。
+- 新application creation模块及同名Tauri/stdio入口提供封闭无路径request/
+  response.v1；从core查询实际语法必需音并读取typed特征。16音/五根型、整数
+  权重、default参数和两个完整可编辑预设由Rust提供，无随机生成或第二writer。
+  目录2项测试实际生成两profile×两个preset/default共6种配置并遍历完整范式，
+  排除必需音拒绝；路径/override/重复/未知请求均拒绝。
+- 桌面选择预设后传递实际参数；精确匹配标签，编辑变自定义。未勾选音不会
+  悄悄补回；坏权重不回退legacy。预览/创建4、正式6写上下文、canon独立事实与
+  分支继续原协议。旧档/默认仍是原路径，legacy不展示虚构的16音配置。
+  打开恢复并锁定，关闭保留未完成草稿；metadata/报告迟到不覆盖当前项目。
+- 本地application47项/8 suites、JS56项通过；workspace Clippy、最终app
+  Clippy、fmt及locked Linux原生build通过。旧完整页面任务与新两profile各选
+  elven/northern、改权重/排除音、冲突拒绝、确定性、实际保存后丢响应/重载/原
+  请求重试、canon、音变影响、分支对照、重开/同版导出已实际通过，新48次Rust
+  调用记录在target/sound-design-browser。桌面与390px截图实际查看；曾发现
+  number input content-box越出网格，已border-box/三列修正并重截；分布表可
+  键盘滚动。页面由真实Rust stdio驱动，不冒称Tauri IPC或真人可用性。
+- `/root/impact_preview_independent_review`独立明确建议接受，范围内无开放P0–P3。
+  其实际最终JS56/catalog2、两preset/profile48次真实Rust任务及旧全页面通过；
+  外部真实页面反例验证metadata A→B/关闭迟到、preview成功/失败迟到、invalid
+  草稿保留。另精确重建两份pre-sound v3冻结档案，经当前UI打开后全部文件字节/
+  manifest hash不变；默认创建仍v1且无generation。15文件最终hash结束时复核
+  未变，清单SHA256 `4f6387054862b71391fa3d3694aed25d5e01ebf7de63f264e97e7537f64f9524`，
+  外部产物及范围在AI本地记录登记。下一片为PDP §22.9有界词项/义项、
+  显式关系复合及派生，同片独立分析/读音/教学材料。持续goal active，三参考
+  共同词汇/语法/教程、命名/场景、本地发行目标保持。
+
+## 2026-11-05 续作：声音配置正式保存与应用投影
+
+- 依ADR-016 §6/§7推进显式配置新根；先核对旧基线、语法实际贡献与版本轴，
+  再实现RootSpec、依赖锁、图重放、存储发布和应用投影，最后检查真实退出/
+  旧字节与独立AI反例。没有新增writer或迁移入口，桌面预设仍是下一片。
+- 配置根采用command/ledger/manifest/authority.v4、dependencies.v2、history/
+  proof wrapper.v3；缺失generation保留旧路径，显式null和旧格式夹带拒绝。
+  后继显式expectedBranch（未分支时main）；v4不再暗示已有branch/canon。
+  样例启用canon时才升v2，撤销不降级，完整非当前分支/ledger仍重放。
+  旧key优先匹配原输入并返回原receipt/当前档案；参数和raw RNG证据持久保存。
+- 应用增加封闭preview request/report.v4与formal response.v6，返回同一配置
+  的实际计数/祖语/完整词句/手册及writeContext。投影失败保留保存回执、authority
+  和写上下文；只读inspectCanon/compare/impact保留各自旧envelope及实际canon
+  状态选择。旧响应不增空字段，查询/预览不写对象。
+- 两profile配置保存集成4项、旧14+20状态精确字节2项、168个新真实进程退出
+  场景通过。首次测试误将create/Attempting当作可清理的未发布状态，已修测试
+  保持旧RecoveryRequired未知合同及现场，生产恢复逻辑未改。新应用3项集成及
+  1项投影失败回执测试纳入application全量45项/7 suites通过。
+- `/root/impact_preview_independent_review`独立接受core/storage范围：自建5项
+  外部探针覆盖锁/参数/proof/RNG/非活跃修订篡改、重算authority后的旧版本伪装、
+  全20个旧key及同head切支CAS；独立168退出矩阵222.01s实际通过，无开放P0–P3。
+  原language审阅服务额度中断只记未接受，随后该独立代理另行完成应用投影复核：
+  外部3项复合探针，2profile×初始拼写×canon/branch四组合共16状态，祖语直接
+  对照真实保存根、音数从根和物化proof重计。外部response注入失败后真实submit/
+  recover/原key重试4组合保留context/receipt；8种旧正式状态不增空字段；核对
+  36个HEAD源/依赖文件编译旧binary，14组旧preview完整JSON逐字节相同。应用
+  范围亦明确建议接受、无开放P0–P3，未把遗留计划或父代理通过当作独立结果。
+- 最终完整workspace **260 passed、0 failed、29 suites**，含原216及新168共
+  **384次真实进程退出**；workspace全target Clippy、fmt、locked Linux原生
+  build、JS46及Python744 passed+8既有strict xfailed（752实际执行）通过。
+  结束状态均实际收取exit0；源码hash、日志及SHA索引已归档
+  `target/sound-design-persistence-closure/`，独立输入与具体范围记入既有AI记录。
+- 本轮/tmp tmpfs满导致一次应用编译及一次独立矩阵环境失败；旧审阅产物完整
+  移至target/review-archives并保留原/tmp路径符号链接，未删除证据。释放空间后
+  重新执行受影响检查，不把ENOSPC当作产品反例或隐去失败。
+- 下一断点仍是ADR-016 §7 creation-options、可编辑预设和薄桌面流程，创建前
+  调整/预览、保存后恢复并锁定，沿原pending/CAS/恢复路径提交；本轮尚未交付
+  配置语言桌面功能。§1.6/§22.9助动词/独立否定词及形式约束、三参考词汇/
+  语法/教程、命名/场景和发行继续保留，总goal active。
+
+## 2026-11-05 续作：声音配置进入唯一Rust内核
+
+- 上一goal轮完成整数原型、20状态兼容基线和独立设计审阅，属于实际进展。
+  ADR-016经两个独立AI明确建议接受后已注记Accepted。审阅输入`ffc840…b8d5`
+  与实际结论记录在AI本地开发记录，未把设计接受当作产品交付。
+- 原型7项测试通过，依赖固定到生产锁serde228/json150。算法与测试现已统一进
+  `preview/sound_design.rs`及唯一Segment；临时Sound枚举/重复实现已删除，准确
+  原型源码/锁/hash归档在`target/sound-design-adr/`，没有新增生产运行依赖。
+- 实现16音、五根型、GCD归一整数质量/不放回抽样、新路径与4096预算、严格
+  输入边界、完整词形禁音。语法要求取自同一grammatical_exponent定义，无隐藏
+  旧随机生成；配置进入identity/proof.v3/utterance.v3，ancestor保留原根/配置。
+  报告区分参数、20根计数、祖语/当前范式计数；手册含实际根型和完整形式例解。
+  旧十二音/九音生成冻结，新四音在音频plan阶段明确unsupported_segment。
+- 当前CLI真实捕获两profile共20个v1/v3保存状态，含确认/撤销/重新确认、分支和
+  音变。`finite_pre_sound_bytes_v1.json` SHA256为
+  `ee12c475ba4e24693d37eb1dd6341dde586e28608fd20dc6db0f6f4391a2e7ee`；
+  `target/pre-sound-contract/`保留准确脏源码、binary hash和原项目。它与原14状态
+  的manifest/request/五对象/authority精确字节回放已通过，旧24状态基线未刷新。
+- 新集成覆盖2profile×五种单根型及混合型，每组4224个Meaning，共50688次生成，
+  以完整表面分组校验独立分析的唯一/歧义结果。另检验禁音、祖语、音变、手册、
+  音频拒绝和CV失去唯一元音时拒绝且不突变。曾误预期CV根的SVO独立ta会元音间
+  浊化，已按真实词界修正测试：SOV绑定ta变化，SVO独立ta不变，未改规则迁就测试。
+- `/root/canon_contract_language_review`独立实现复核接受当前pure-core范围，
+  两项P2已修复并独立关闭：配置手册误写固定CVCV/音节CV；旧公开evolve引入
+  新音后仍出只含旧定义的proof。现配置说明按实际根型且不推断音节；legacy
+  对新域Replace目标无命中也拒绝，configured和旧域自定义规则保留。
+  独立8组Rust探针、21120个Meaning、368个真实歧义表面、70235候选逐项质量/
+  顺序、8条raw流与Python oracle、8组旧新report/manual/proof/utterance/WAV
+  hash对照均通过。产物在`/tmp/telysta-core-sound-implementation-review/`。
+  另一服务因额度中断原型代码复核，未伪记通过；未用作者自测替代上述独立结论。
+- 作者最终core/application195项、23 suites通过；三个crate全target Clippy及
+  fmt通过。Python compile/ruff/docs与hermetic744 passed、8既有strict xfailed
+  （752项执行）通过。公开API边界修复后完整workspace **251 passed、0 failed、
+  27 suites**，含原24状态及上述34状态基线和216次真实进程退出；workspace
+  全target Clippy、locked原生build、JS46项通过。日志位于
+  `/tmp/telysta-sound-kernel-{workspace-final,workspace-clippy,native-build,python,js}.log`。
+  未宣称原生IPC/跨平台/听辨验证。
+- **下一断点为ADR-016 §6/§7正式保存与产品流程**：RootSpec.generation的缺失/
+  非空区分，v4 command/ledger/manifest、v3 history/proof wrapper、dependencies
+  v2，全图/旧重试/恢复及崩溃验证；随后creation-options、预设、预览v4、正式
+  response v6 writeContext与桌面恢复/锁定/保存。当前普通项目仍走旧创建协议，
+  声音偏好尚未作为产品功能交付。持续goal active，三参考词汇/语法/教程、命名/
+  场景和本地发行目标未缩减。
+
+## 2026-11-04 续作：声音设计草案与语法维度澄清
+
+- 上一goal轮完成C1/C2生产实现、真实页面任务和独立接受，是实际进展。当前
+  转入PDP §22.8；新[ADR-016](./adr/ADR-016-author-sound-design.md)保持Proposed，
+  尚未改生产RootSpec/生成器/writer。草案包含16音、五根型、可编辑预设、按组
+  GCD归一的整数不放回分布、新RNG路径、完整词形硬约束，以及显式v4配置项目
+  的版本/重放/客户端上下文边界；旧默认输出和字节须保留。
+- 用户追问形态类型、独立否定词/助动词与SOV/SVO的关系。已重读现有grammar/
+  history、Proposed ADR-014复杂realization及长期能力地图，并核对
+  [WALS20](https://wals.info/chapter/20)、[21](https://wals.info/chapter/21)、
+  [22](https://wals.info/chapter/22)、[81](https://wals.info/chapter/81)和
+  [112](https://wals.info/chapter/112)。PDP新增§1.6：词序、词界/宿主、单一或
+  累积表达、线性/非线性及范畴是否必需分开；不以整门语言的类型标签代替构式。
+  独立语法词也属于语法表达；助动词支持还需主词汇动词形式/位置约束。
+- 实际Rust1.88 stdio查询两profile各三例（肯定现在、否定现在、否定过去），共
+  六例。断言两者Negation各占一个独立WordAnalysis且音段为N/U；SOV过去在词内
+  ta，SVO过去为独立ta。输出保留在
+  `target/grammar-typology-clarification/actual-kernel-examples.json`。没有把英语
+  do-support、负助动词、双标记或非线性形态说成已实现，也不把nu说成否定后缀。
+- ADR-016同步明确：m/i/t/a/n/u只来自当前所选语法的实际贡献，不是通用语言
+  必需音；未来其他语法须重算约束。PDP §22.9补入真实助动词/否定构式及有界
+  非线性机制的验收，不能靠再加固定词序模板满足用户要求。范畴不强制标记不等于
+  任务要求的信息可静默丢弃；语境/构式承担也须有证据，否则gap/未决。
+- 已请`/root/canon_contract_storage_review`与`/root/canon_contract_language_review`
+  独立审阅实际ADR-016草案，分别检查版本/重放与模型/分布；尚无接受结论。
+  下一动作是捕获真实前声音配置的v3 canon字节基线，完成隔离Rust候选及整数
+  区间/预算/分布反例，再收口设计审阅后进入生产。持续goal仍active。
+
+## 2026-11-04 续作：活跃确认的修改影响闭环
+
+- 完成D5-C2：沿用Accepted ADR-015 §12的作者意图语义和原只读事务预览，不改变
+  core/storage/持久化writer。无canon历史保留impact.v1原形状；有历史用impact.v2，
+  分别比较不可变来源分析及所绑定的词项/Meaning，全部撤销时仍明确返回零项。
+- 未决原拼写不猜词义或读音；关联Meaning使用每条确认自身的Meaning，独立分析
+  生成表面，不受页面当前选句替换。关联词项比较真实裸词根，分别报告所有20个
+  typed词项中的其他同音/同形伙伴；自身不变但伙伴新增/移除也算分析影响。合流不
+  合并词项，保守拼写不覆盖实际读音，未命中规则不凭trace变化虚报表达变化。
+- Rosé Pine界面与Markdown分别呈现来源与关联表达。客户端拒绝v2降级或遗漏确认区，
+  仍把查看过的原请求交给原pending/CAS/恢复路径；确认/撤销即使不改语言head，
+  也会改变authority并拒绝旧预览/提交。撤销日志仍留在正式项目，不列作活跃影响。
+- 两名独立AI均无开放P0–P3 finding：`/root/canon_contract_language_review`以
+  Rust1.88仓库外副本执行6个自写复合反例、4项Node VM/真实Rust bridge交互，
+  形成25份查询证据；覆盖跨词类、自身不变、伙伴移除、位置分离、Meaning独立、
+  撤销删除、all-revoked与旧v1形状。产物在
+  `/tmp/telysta-d5c2-linguistic-review/`，冻结输入和逐份报告hash均记录。
+  `/root/impact_preview_independent_review`独立运行application22、JS46、4组额外
+  JS反例和最新Rust examples支持的两profile完整浏览器任务，另复现同head撤销/
+  重新确认后的旧候选被拒绝；解析9份v1/4份v2导出，证据逐值等于原报告。
+  产物在`/tmp/telysta-c2-independent-review-hd9reksp/`。未用作者自测替代接受。
+- 协调者最终精确Rust1.88完整workspace **236 passed、0 failed、26 suites**，
+  包含原14/24状态字节基线与216次真实进程退出。workspace全target Clippy
+  `-D warnings`、fmt、locked原生桌面build、JS **46 passed**均通过。Python
+  compile/ruff/docs与hermetic **744 passed、8既有strict xfailed**，752项实际
+  执行，无新skip。Clippy指出新报告enum大小不均，已改Box后复跑；wire未改。
+  Node20不支持`--test-isolation=none`，最终采用文档中的`node --test`命令。
+- 重新构建examples后，实际页面完整两profile任务通过：三类确认→只读预览→
+  字节相同导出→原请求提交→关闭重开→原确认不变。已检查桌面和390px确认影响
+  截图；最终日志在`/tmp/telysta-canon-impact-{workspace,workspace-clippy,native-build,
+  app,js,python,browser-final}.log`，项目/截图/调用在`target/finite-project-browser/`。
+  这些不是原生窗口IPC/下载、跨平台或真实作者可用性认证。
+- 下一片声音偏好已做源代码准备：读现有RootSpec/DependencyLock、固定根空间洗牌
+  与ADR-013，以及[Lexifer声音定义](https://github.com/bbrk24/lexifer-ts/blob/master/docs/grammar.md)、
+  [wordgen实现](https://github.com/bbrk24/lexifer-ts/blob/master/src/wordgen.ts)与
+  [WeightedSelector](https://github.com/bbrk24/lexifer-ts/blob/master/src/WeightedSelector.ts)。
+  借鉴参数化音段类/相对权重/词形规则的组织思路；Telysta仍须独立版本化整数分布、
+  固定RNG路径和预算、完整语法词形约束验证，不能直接使用其Math.random或重试策略。
+  本片没有引入第三方源码、运行时或词库，也没有实现声音偏好。
+- **下一断点：PDP §22.8声音偏好与可编辑创作预设**。先给RootSpec/依赖锁/生成
+  分布/物化证明的有界版本化设计和不写正式项目的原型，独立接受后再生产实现；
+  明确祖语与后继目标、硬排除与软权重，完整词形及语法词素也须校验。随后落实
+  §1.5/§22.9三参考共同要求的可扩充词汇/语法和同版教程，再推进命名/短场景与
+  本地发行。持续goal保持active，不把此轮有限闭环当作最终产品完成。
+
+## 2026-11-04 续作：作者确认闭环与三参考成品要求
+
+- 用户的持续goal保持active，并明确允许独立审阅子代理。D5-C1先由
+  `/root/canon_contract_storage_review`和`/root/canon_contract_language_review`
+  独立接受ADR-015 §12设计，再实现生产写入。准确输入hash及原设计接受保留在
+  `AI_LOCAL_DEVELOPMENT_V1.json`，没有回填成实现接受或修改历史blocked Gate。
+- 实现来源绑定确认/撤销、不可复用CanonId、完整不可变来源快照、typed词项/Meaning
+  意图、活跃来源删除保护。启用后的command/ledger/manifest v3、samples v2与
+  history版本独立；旧键结果可重试，新写入不得降级。重开完整回放所有决定与分支。
+  未决名字telysta/weiser仍未决，词项关联不等于赋予名字读音或新增词条。
+- 客户端已通过实际Rust的查看来源→确认→重开→继续音变→撤销→重新确认与完整
+  说明导出。两profile、390px与桌面截图已检查。读模型inspectCanon不写入，不
+  隐式升级；确认沿用durable pending、幂等、CAS、恢复路径。程序性输入变化、
+  迟到读取、同head更新及撤销后的v3路由均有反例覆盖。
+- 本机精确Rust1.88完整workspace **234 passed**，all-targets Clippy `-D warnings`、
+  fmt通过；JS **43 passed**；Python compile/ruff/docs和hermetic **744 passed、
+  8既有strict xfailed**（752项实际执行）。14个前canon状态与原24状态精确字节
+  基线通过。新增canon升级/追加/撤销96次真实进程退出，既有120次仍通过。
+  日志在`/tmp/telysta-canon-{workspace-tests,workspace-clippy,python-check,browser}.log`。
+- 独立代码复核：storage reviewer在`/tmp/telysta-canon-storage-review.y7z5dvm8/`
+  验证HEAD产生的14状态基线、当前回放/身份/恢复，另做4组反例和canon后fork/select
+  16次进程退出，无开放finding。`/root/impact_preview_independent_review`在
+  `/tmp/telysta-canon-independent-review-uffo9nia/`运行20个application测试、43个JS
+  测试、5个额外客户端反例及两profile真实页面任务；另复现撤销→删除来源→重开
+  保留完整旧快照，无开放finding。两者均未认证原生IPC或实际作者可用性。
+- 新机GTK/WebKit开发依赖已在用户工具目录以222个固定包payload恢复，未执行系统
+  包安装脚本。`target/native-environment/`保留计划、包hash和wrapper；Rust1.88
+  locked原生桌面build及完整workspace检查通过。这里只证明构建，原生IPC/下载
+  仍未实跑。没有声称Windows/macOS、网络盘或断电保证。
+- 按用户纠正，成品须综合**REON、Laloxv15《格物心语15》、Hymmnos教程及词典**。
+  §1.5能力矩阵已纳入唯一产品计划：真实可扩充词汇/义项、生产性复合/派生、参与者/
+  修饰/作用域/有界复句、可选情感表达、声音控制和同版本渐进教程。不是另加固定
+  词序或只改手册排版。现内核16名词/4谓词及有限PL/PST/NEG不足以满足该要求。
+- 已提取三PDF全部10/113/69页与词典XML，原始资料未改。协调者读REON全文及另两份
+  相关章节，并检查REON p.2、Lalox p.18、Hymmnos p.28渲染。独立语言审阅检查
+  额外章节/字形和32组当前内核组合，报告在
+  `/tmp/telysta-reference-review-linguistic/review.md`；具体读取范围及源hash见报告，
+  不把全量提取当作逐页视觉阅读。参考的专有魔法/文字/语义音节不是所有语言默认。
+- **下一断点D5-C2**：把活跃确认绑定的词项/Meaning接入只读影响预览，原文与关联
+  表达分开比较，仍不猜未知读音。随后按计划推进声音偏好、可扩充词汇/语法和
+  同版教程，再完成命名/短场景、本地发行与真实作者任务。持续goal未完成。
+
+## 2026-11-04 续作：保存前工作样例影响预览
+
+- 从提交 `2a0784b` 的干净工作树接续。已阅读文档入口、当前计划/架构、换机断点、
+  ADR-015和实际有限项目样例/事务/存储/应用/网页实现。D5-C1仍需新的确认身份与
+  持久化合同；本片先完成D5-C2中可复用现有Accepted事务的工作样例影响流程，
+  未把它当成canon确认、语言新能力或独立审阅接受。
+- Rust application新增只读`previewChange`（request envelope v3、response v4、
+  impact v1），从一次加载的authority快照运行既有`FiniteTransaction::apply`。
+  仅音变追加/拼写修改且无sampleChanges；候选不发布对象或ledger。每条样例保留
+  原文、来源和原分析，另列当前/候选结果；同一Meaning、独立surface分析、20个
+  typed裸词根和完整分析证据一起导出。core/storage/持久化schema没有改动。
+- Rosé Pine客户端新增预览→检查→确认保存。确认使用查看过的完整原请求，再进入
+  既有持久pending/幂等/CAS/恢复流程；预览不落写意图。编辑、取消、关闭/重开使
+  旧报告及导出失效；迟到成功/失败丢弃，程序性改值也在确认时重验。只读预览保留
+  当前已保存句子的显示。原v1/v2响应不增加空impact字段。
+- 作者代码审阅按形式反例/历时追踪检查，不冒充独立AI：失去分析仅记analysis变化，
+  不伪报原文删除；no-hit规则不因trace/hash不同就虚报全部表达改变；保守拼写与
+  实际音段分开，合流保留typed词项身份和ambiguous_surface。测试明确检验两profile
+  原请求提交与候选head/state/样例结果相等，以及同head切支后旧候选被CAS拒绝。
+- 查阅了[Terraform的before/after模型](https://github.com/hashicorp/terraform/blob/main/internal/plans/changes.go)
+  和[执行时保留计划输入](https://github.com/hashicorp/terraform/blob/main/internal/terraform/context_apply.go)，
+  用于本片查看候选后提交同一请求；另读[Lexurgy的SoundChanger实现](https://github.com/def-gthill/lexurgy/blob/master/core/src/main/kotlin/com/meamoria/lexurgy/sc/SoundChanger.kt)
+  与[官方教程](https://github.com/def-gthill/lexurgy/blob/master/doc/source/sc-tutorial.rst)，
+  核对中间结果、拼写阶段与逐词错误的表达方式。只借鉴边界/展示思路，未复制第三方
+  源码、DSL、词库或引入运行依赖；本项目仍由既有Rust内核计算语言。
+- 本机精确Rust1.88.0下core/storage/application **216 passed**（含doc tests与既有
+  120次真实进程退出矩阵），三个crate的all-targets Clippy `-D warnings`及workspace
+  fmt通过；JS **37 passed**。首次新测试把复数-mi误写为不受词末i删除影响，已修正
+  预期为`kimum mat nu sutata`并完整复跑，不修改语言规则。初用本机stable1.99.1的
+  Clippy命中旧代码新增lint，未为此改动无关核心；最终质量结论绑定1.88.0。
+  Python compile/ruff/docs与hermetic全量 **744 passed、8既有strict xfailed**，
+  752项实际执行；没有新增skip。依赖在新机重新安装，未改仓库锁文件。
+- Node Playwright连接实际Rust stdio与当前页面，两profile创建→保存telysta/weiser/
+  来源原文/Meaning→候选前后所有存档文件字节相同→编辑失效→同版Markdown导出→
+  提交原请求→关闭重开→保守拼写/当前读音流程通过。390px无横向溢出；已看桌面与
+  移动截图。新机缺CJK字形，已在用户字体目录安装本机验证字体并重拍，没有打包
+  字体进产品。日志、调用、测试存档与截图保留在`target/d5-sample-impact/`。
+  随后使用1.88.0构建的两个stdio examples运行仓库完整
+  `scripts/check_finite_project_browser.py --chrome <本机Chromium>`，两profile的
+  预览/原请求提交、分支、三方LCA/导出和失效任务全部通过；脚本每次修改均比较
+  预览前后完整档案文件字节，并核对提交请求/候选head。完整任务产物保留在原
+  `target/finite-project-browser/`，没有运行后置音频。
+- 独立AI接受尚未执行，未改ADR状态或历史Gate结果；本轮不声称canon保护、真实
+  作者试用、原生Tauri IPC/下载或跨平台发行已验证。新系统缺GTK/WebKit开发环境，
+  未运行完整Tauri workspace构建。音频生产继续后置。
+- **下一断点仍为D5-C1**：收口并独立审阅来源绑定、确认/撤销身份和必要兼容合同，
+  实现原拼写/未决意义的显式作者确认与重开；随后将本片影响报告扩展到真实确认
+  内容，再推进命名/短场景和发行。旧换机资料与先前完成证据见下一节，不重开旧Gate。
+
 ## 跨系统续作断点（2026-11-04）
 
-本节是本次换系统的交接入口；下面按日期排列的旧“下一步”只代表当时记录。
+本节保留换系统时的历史交接；最新进度与断点先读本文最上方的续作记录。
+下面按日期排列的旧“下一步”只代表当时记录。
 当前产品队列只读 [PDP §22](./PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列)，
 实现状态只读 [CURRENT](./architecture/CURRENT.md)，不要从早期 Gate/历史路线另起队列。
 

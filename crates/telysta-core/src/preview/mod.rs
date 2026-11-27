@@ -6,9 +6,11 @@
 
 mod grammar;
 pub mod history;
+pub mod lexical;
 pub mod phonology;
 pub mod profile;
 pub mod proof;
+pub mod sound_design;
 pub use profile::ProfileId;
 
 pub use grammar::{
@@ -158,6 +160,7 @@ pub struct PreviewLanguage {
     roots: BTreeMap<Lexeme, Vec<Segment>>,
     rules: Vec<history::SoundRule>,
     spelling_mode: history::SpellingMode,
+    generation: Option<sound_design::SoundDesign>,
 }
 
 #[derive(Serialize)]
@@ -168,6 +171,8 @@ struct IdentityReport {
     root_seed: String,
     rng_schema: &'static str,
     rng_path: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation: Option<sound_design::SoundDesign>,
     entries: Vec<Entry>,
 }
 
@@ -222,11 +227,62 @@ impl PreviewLanguage {
             roots: lexemes.zip(pool).collect(),
             rules: Vec::new(),
             spelling_mode: history::SpellingMode::Phonemic,
+            generation: None,
         })
     }
 
     pub fn profile(&self) -> ProfileId {
         self.profile
+    }
+
+    pub fn generate_configured_for(
+        profile: ProfileId,
+        seed: u64,
+        generation: sound_design::SoundDesign,
+        max_raw_draws: u64,
+    ) -> Result<(Self, u64), sound_design::Error> {
+        let selected = generation.generate(profile, seed, max_raw_draws)?;
+        let lexemes = Noun::ALL
+            .into_iter()
+            .map(Lexeme::Noun)
+            .chain(Predicate::ALL.into_iter().map(Lexeme::Predicate));
+        let language = Self {
+            profile,
+            seed,
+            roots: lexemes
+                .zip(selected.roots.into_iter().map(|r| r.sounds))
+                .collect(),
+            rules: Vec::new(),
+            spelling_mode: history::SpellingMode::Phonemic,
+            generation: Some(generation),
+        };
+        // Verify real complete words and independent grammar words, not only
+        // roots or a second table of hypothetical morphemes.
+        let allowed = &language
+            .generation
+            .as_ref()
+            .expect("configured constructor")
+            .phonemes;
+        for sound in language.paradigm_inventory() {
+            if !allowed.contains_key(&sound) {
+                return Err(sound_design::Error::Invalid(
+                    "complete ancestral form uses excluded sound",
+                ));
+            }
+        }
+        Ok((language, selected.consumed_raw_draws))
+    }
+
+    pub fn generation(&self) -> Option<&sound_design::SoundDesign> {
+        self.generation.as_ref()
+    }
+
+    pub fn materialization_schema(&self) -> &'static str {
+        if self.generation.is_some() {
+            "telysta-finite-materialization-proof.v3"
+        } else {
+            self.profile.materialization_schema()
+        }
     }
 
     /// Ancestral underlying stem; current word pronunciation also depends on
@@ -242,11 +298,20 @@ impl PreviewLanguage {
 
     fn identity_report(&self) -> IdentityReport {
         IdentityReport {
-            schema_version: REPORT_SCHEMA,
+            schema_version: if self.generation.is_some() {
+                "telysta-configured-language-preview.v1"
+            } else {
+                REPORT_SCHEMA
+            },
             profile: self.profile.as_str(),
             root_seed: self.seed.to_string(),
             rng_schema: crate::rng::RNG_TREE_SCHEMA,
-            rng_path: self.profile.lexicon_rng_path(),
+            rng_path: if self.generation.is_some() {
+                sound_design::rng_path(self.profile)
+            } else {
+                self.profile.lexicon_rng_path()
+            },
+            generation: self.generation.clone(),
             entries: self
                 .roots
                 .iter()
@@ -291,7 +356,10 @@ impl PreviewLanguage {
         out.push_str("## 音系与拼写\n\n");
         let derived =
             !self.rules.is_empty() || self.spelling_mode != history::SpellingMode::Phonemic;
-        let mut inventory = Segment::INVENTORY.to_vec();
+        let mut inventory = self.generation.as_ref().map_or_else(
+            || Segment::INVENTORY.to_vec(),
+            |g| g.phonemes.keys().copied().collect(),
+        );
         if derived {
             inventory = self
                 .roots
@@ -318,7 +386,24 @@ impl PreviewLanguage {
                 segment.features()
             ));
         }
-        if derived {
+        if let Some(generation) = &self.generation {
+            let shapes = generation
+                .root_shapes
+                .keys()
+                .map(|shape| {
+                    serde_json::to_value(shape)
+                        .expect("typed root shape")
+                        .as_str()
+                        .expect("shape string")
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+                .join("、");
+            out.push_str(&format!("\n祖语裸词根构型：{shapes}。这些是根型配置，未据此推断音节划分；完整词形和独立语法词由所选语法实现。未建模重音、异音；新音的音频生产仍后置。\n"));
+            if derived {
+                out.push_str("\n当前音段与祖语允许集分别报告；后继音变可改变祖语根型，保守拼写可与实际读音不同。\n");
+            }
+        } else if derived {
             out.push_str("\n祖语音节 CV、词根 CVCV；变化后可出现闭音节或其他组合，未另建后继音系合法性模型。保守拼写可与当前读音不同；分段反映当前读音。未建模重音、异音或音频。\n");
         } else if self.profile() == ProfileId::IsolatingSvoV1 {
             out.push_str("\n音节仅 CV；词根 CVCV，语法粒子 CV 且各自成词。字母与宽式音位一一对应。未建模重音、异音；音频生产后置。\n");
@@ -355,6 +440,7 @@ impl PreviewLanguage {
                 u.meaning()
             ));
         }
+        out.push_str(&self.sound_design_manual());
         out.push_str(&self.history_manual(&utterances));
         if !self.rules.is_empty() || self.spelling_mode != history::SpellingMode::Phonemic {
             out.push_str("\n## 限制\n\n只支持此 profile 的陈述句、句子否定、名词单复数与现在/过去区分；没有问句、命令、量化、复杂时体、自由翻译、派生词族或历史真实性验证。释义是展示标签，分析不从标签猜意义。无数据集先验或自然度评分。祖语词根互异是简化选择；音变后可合流，歧义不会用目标答案消除。\n");

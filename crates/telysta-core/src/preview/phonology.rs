@@ -1,7 +1,7 @@
 //! Finite, explicitly chosen sound inventory for the non-authoritative preview.
 //! IPA/spelling are projections; syllable construction uses typed segments.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Place {
@@ -15,12 +15,15 @@ pub enum Manner {
     Stop,
     Nasal,
     Fricative,
+    LateralApproximant,
+    Trill,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Height {
     High,
     Low,
+    CloseMid,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -44,7 +47,7 @@ pub enum Features {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Segment {
     P,
     T,
@@ -58,10 +61,14 @@ pub enum Segment {
     B,
     D,
     G,
+    L,
+    R,
+    E,
+    O,
 }
 
 impl Segment {
-    /// Complete v1 typed vocabulary, including sounds introduced by history.
+    /// Frozen v1 typed vocabulary, including sounds introduced by history.
     /// This does not change the nine-segment ancestral generation inventory.
     pub const ALL: [Self; 12] = [
         Self::P,
@@ -77,6 +84,31 @@ impl Segment {
         Self::D,
         Self::G,
     ];
+
+    /// ADR-016 explicitly configured languages only. Never substitute this
+    /// table into old generation, proof bytes or the v1 acoustic preset.
+    pub const CONFIGURABLE_ALL: [Self; 16] = [
+        Self::P,
+        Self::T,
+        Self::K,
+        Self::M,
+        Self::N,
+        Self::S,
+        Self::A,
+        Self::I,
+        Self::U,
+        Self::B,
+        Self::D,
+        Self::G,
+        Self::L,
+        Self::R,
+        Self::E,
+        Self::O,
+    ];
+
+    pub fn is_vowel(self) -> bool {
+        matches!(self.features(), Features::Vowel { .. })
+    }
 
     pub const INVENTORY: [Self; 9] = [
         Self::P,
@@ -156,6 +188,26 @@ impl Segment {
                 backness: Back,
                 rounded: true,
             },
+            Self::L => Features::Consonant {
+                place: Alveolar,
+                manner: LateralApproximant,
+                voiced: true,
+            },
+            Self::R => Features::Consonant {
+                place: Alveolar,
+                manner: Trill,
+                voiced: true,
+            },
+            Self::E => Features::Vowel {
+                height: CloseMid,
+                backness: Front,
+                rounded: false,
+            },
+            Self::O => Features::Vowel {
+                height: CloseMid,
+                backness: Back,
+                rounded: true,
+            },
         }
     }
 
@@ -175,6 +227,10 @@ impl Segment {
             Self::B => "b",
             Self::D => "d",
             Self::G => "g",
+            Self::L => "l",
+            Self::R => "r",
+            Self::E => "e",
+            Self::O => "o",
         }
     }
 }
