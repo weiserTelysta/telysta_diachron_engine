@@ -285,12 +285,12 @@ Formal open/submit/recover still use envelope.v1 and return response.v6 with
 preserves the confirmed receipt and write context. Read-only inspection,
 comparison and impact retain their existing response envelopes.
 
-Expand **声音偏好与创作预设**, select **精灵语**, **北方语** or **自定义声音参数**, then
-edit allowed sounds, integer weights and root templates. Preset labels follow
-exact parameter matches; changes are saved as actual parameters. The default
-**原有限方案** keeps the earlier generator. New grammar conflicts are reported;
-unchecked sounds are never silently restored. Generation shows actual root and
-paradigm counts, and export contains the matching explanations and examples.
+Select **声韵与词根构型** above Seed. **精灵语 · 流音与多样词根** includes five root templates
+and moderate sound weights. **精灵语原版 · 开放词根** keeps the earlier CV/CVCV parameters.
+**高级声音参数** exposes the allowed sounds, integer weights, and root templates. Preset
+labels follow exact parameter matches, and projects store the actual parameters. **经典词根**
+uses CVCV. The lexicon shows its actual ancestral template counts. The manual includes
+the matching counts, paradigm evidence and examples.
 
 **创建祖语项目** saves the chosen sounds and seed. Preview sound changes are explored
 in memory; append them in the saved project's history to retain them. Opening a

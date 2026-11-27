@@ -210,8 +210,13 @@
       status(error?.message || String(error), "error");
     } finally { busy = false; updateControls(); }
   }
-  async function open() {
+  function projectFolder() {
     const root = el("finite-root").value.trim();
+    if (!root) throw new Error("请填写本地项目文件夹。创建时可填写尚不存在的新目录。");
+    return root;
+  }
+  async function open() {
+    const root = projectFolder();
     const data = await invoke(envelope({ kind: "open", projectRoot: root }));
     if (await present(data, root) === false) return;
     status("已打开并重放验证本地档案。", "success");
@@ -281,7 +286,7 @@
     if (!state.data.lexical && !state.data.reference) await window.telystaPreview.refresh();
   }
   el("finite-create").addEventListener("click", () => task(async () => {
-    const root = el("finite-root").value.trim();
+    const root = projectFolder();
     const generation = window.telystaSoundDesign?.read();
     const operation = {
       projectId: `telysta:project:${uuid()}`, languageId: `telysta:language:${uuid()}`,
@@ -307,7 +312,7 @@
   el("finite-root").addEventListener("input", () => { if (state) close(); });
   el("finite-retry").addEventListener("click", () => task(retry));
   el("finite-recover").addEventListener("click", () => task(async () => {
-    const root = pending?.action.projectRoot || el("finite-root").value.trim();
+    const root = pending?.action.projectRoot || projectFolder();
     const data = await invoke(envelope({ kind: "recover", projectRoot: root }));
     if (data.projectId && await present(data, root) === false) return;
     status(`恢复检查：${data.recovery}。${pending ? "可以继续确认原请求。" : ""}`, "success");

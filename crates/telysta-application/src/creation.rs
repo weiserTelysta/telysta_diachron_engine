@@ -90,8 +90,32 @@ fn presets() -> Vec<Preset> {
     };
     vec![
         Preset {
+            id: "elven.v2",
+            label: "精灵语 · 流音与多样词根",
+            description:
+                "保留 l/r 与 e/i 的偏好，并允许词尾辅音和词中连缀。可在高级声音参数中编辑。",
+            generation: design(
+                &[
+                    (P, 2),
+                    (T, 2),
+                    (K, 2),
+                    (M, 3),
+                    (N, 3),
+                    (S, 3),
+                    (L, 4),
+                    (R, 3),
+                    (A, 4),
+                    (I, 4),
+                    (U, 3),
+                    (E, 5),
+                    (O, 4),
+                ],
+                &[(Cv, 1), (Cvc, 3), (Cvcv, 4), (Cvccv, 2), (Cvcvc, 2)],
+            ),
+        },
+        Preset {
             id: "elven.v1",
-            label: "精灵语 · 流音与开放词根",
+            label: "精灵语原版 · 开放词根",
             description:
                 "提高 l/r 与 e/i 的相对权重，偏好 CV/CVCV 裸词根。名称是可编辑的创作标签。",
             generation: design(

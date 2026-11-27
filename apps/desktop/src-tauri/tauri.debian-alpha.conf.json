@@ -1,0 +1,18 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "publisher": "Telysta",
+    "category": "Utility",
+    "shortDescription": "Language design workbench for fictional worlds",
+    "longDescription": "Create an ancestral language, write scenes, trace sound changes across descendant branches, and export a revision-specific language manual. Projects are stored locally.",
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/doc/telysta-diachron-engine/material-symbols-LICENSE": "../web/assets/material-symbols/LICENSE",
+          "/usr/share/doc/telysta-diachron-engine/material-symbols-README.md": "../web/assets/material-symbols/README.md"
+        }
+      }
+    }
+  }
+}
