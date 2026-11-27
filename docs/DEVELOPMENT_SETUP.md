@@ -62,9 +62,9 @@ cargo +1.88.0 run -p telysta-desktop --locked
 也可在创作档案里预览并保存音变，创建后继分支，比较各分支与真实共同祖先。
 [桌面工作流与语境说明](../apps/desktop/README.md#names-and-short-scenes)
 
-有限档案的写入与恢复目前仅支持 Linux。Tauri 安装包配置仍处于关闭状态。Linux 调试版已
-走通一次实际原生 IPC、建档、短场景保存、重开和同版 Markdown 下载。安装后的作者流程和
-恢复仍待验收。[执行记录](./WORK_LOG.md)
+有限档案的写入与恢复目前仅支持 Linux。Linux 调试版已走通一次实际原生 IPC、建档、
+短场景保存、重开和同版 Markdown 下载。Debian 安装包候选使用下方的显式配置构建。
+[执行记录](./WORK_LOG.md)
 
 没有 GUI 时，可在终端直接生成示例手册。
 
@@ -72,6 +72,23 @@ cargo +1.88.0 run -p telysta-desktop --locked
 cargo +1.88.0 run -p telysta-core --example language_preview --locked -- 42
 cargo +1.88.0 run -p telysta-core --example reference_tutorial --locked -- svo conservative manual
 ```
+
+## 构建 Debian Alpha 安装包
+
+在 Debian 13 x86_64 的构建环境安装第 3 节系统依赖，并安装 Node.js 以运行固定版本的
+Tauri CLI。若构建报找不到 `pkg-config`，可先用 `pkg-config --atleast-version=1.6 dbus-1`
+确认系统已能找到 D-Bus 开发库。以下命令在应用目录运行。
+
+```bash
+cd apps/desktop
+npx --yes @tauri-apps/cli@2.12.6 build --ci --config src-tauri/tauri.debian-alpha.conf.json -- --locked
+```
+
+安装包位于工作区的 `target/release/bundle/deb/`。可用 `dpkg-deb -I` 和 `dpkg-deb -c`
+检查包信息和内容，再在目标系统用 `sudo apt install ./实际文件名.deb` 安装，运行
+`telysta-desktop` 或从系统菜单启动。CLI 将本地前端嵌入程序，安装后无需 Node.js、Rust
+或编译依赖。本轮候选在 Debian 13 构建，二进制要求 glibc 2.39。支持更早的发行版需要
+到目标基线重建和验证。[Tauri Debian 打包说明](https://v2.tauri.app/distribute/debian/)
 
 ## 日常本地检查
 

@@ -65,11 +65,13 @@ test("saved configuration is read from its snapshot and closing restores the uns
 test("late catalog restores the already opened project and queued actual distribution",async()=>{
   let resolve;const ui=client(()=>new Promise(yes=>{resolve=yes;}));
   const config=generation(1,3,"CVCV");ui.api.setProject(true,config);
-  ui.api.renderReport({configuration:config,rootCandidateCount:20,rootPhoneCounts:{L:2,N:4},ancestralParadigmPhoneCounts:{L:4,N:8},currentParadigmPhoneCounts:{L:3,N:8}});
+  ui.api.renderReport({configuration:config,rootCandidateCount:20,rootShapeCounts:{CVCV:20,CV:0},rootPhoneCounts:{L:2,N:4},ancestralParadigmPhoneCounts:{L:4,N:8},currentParadigmPhoneCounts:{L:3,N:8}});
+  assert.match(ui.el("sound-shape-summary").textContent,/CVCV 20 个$/);
   resolve(catalog());await ui.api.ready;
   assert.equal(ui.api.read().phonemes.N,3);assert.equal(ui.el("sound-weight-N").disabled,true);
   assert.equal(ui.el("sound-distribution").hidden,false);assert.equal(ui.el("sound-counts").children[0].children[4].textContent,"3");
   ui.api.invalidateReport();assert.equal(ui.el("sound-distribution").hidden,true);
+  assert.equal(ui.el("sound-shape-summary").textContent,"");
 });
 test("catalog failure permits an explicit retry without inventing default parameters",async()=>{
   let calls=0;const ui=client(async()=>{if(!calls++)throw new Error("offline failure");return catalog();});

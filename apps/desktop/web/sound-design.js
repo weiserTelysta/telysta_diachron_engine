@@ -22,6 +22,7 @@
   }
   function invalidateReport() {
     latestReport = null;
+    el("sound-shape-summary").textContent = "";
     el("sound-distribution").hidden = true;
     el("sound-counts").replaceChildren();
   }
@@ -58,7 +59,7 @@
     const preset = matching(generation);
     el("sound-preset-description").textContent = generation
       ? preset?.description || "自定义参数。未勾选的音不参与祖语生成；相对权重不承诺精确词频。"
-      : "使用原有限方案的固定词根结构。选择预设或自定义后，可编辑声音参数。";
+      : "经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。";
     status(projectOpen
       ? generation ? "已保存的祖语参数；此档案中固定。后继音变的实际音段另列。" : "此档案使用原有限生成方案，未添加声音配置。"
       : generation ? "参数用于祖语的完整词形；语法冲突与候选空间由生成器检验。" : "可选择创作预设，再按你的偏好修改。");
@@ -120,7 +121,7 @@
       catalog = data;
       phones.clear(); shapes.clear(); el("sound-phones").replaceChildren(); el("sound-shapes").replaceChildren();
       const option = (value, label) => { const item = document.createElement("option"); item.value = value; item.textContent = label; return item; };
-      mode.replaceChildren(option("legacy", "原有限方案（不添加声音配置）"), ...catalog.presets.map((p) => option(p.id, p.label)), option("custom", "自定义声音参数"));
+      mode.replaceChildren(option("legacy", "经典词根 · CVCV（如 saka）"), ...catalog.presets.map((p) => option(p.id, p.label)), option("custom", "自定义声音参数"));
       for (const sound of catalog.sounds) field(sound.id, `/${sound.symbol}/`, sound.description, "sound-phones", phones);
       for (const shape of catalog.rootShapes) field(shape, shape, "裸词根构型", "sound-shapes", shapes);
       populate(projectOpen ? savedGeneration : draft);
@@ -170,7 +171,12 @@
     },
     renderReport(report) {
       invalidateReport();
-      if (!report) return;
+      if (!report) {
+        el("sound-shape-summary").textContent = "祖语词根全部为 CVCV。换 Seed 可换一组词形，换预设可改变构型。";
+        return;
+      }
+      const counts = Object.entries(report.rootShapeCounts).filter(([, count]) => count > 0);
+      el("sound-shape-summary").textContent = `祖语词根构型（C 为辅音，V 为元音）\n${counts.map(([shape, count]) => `${shape} ${count} 个`).join("、")}`;
       latestReport = report;
       if (!catalog) { el("sound-design-status").textContent = "参数目录尚未加载；完整声音报告仍在语言说明中。"; return; }
       el("sound-distribution").hidden = false;

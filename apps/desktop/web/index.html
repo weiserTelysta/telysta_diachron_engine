@@ -111,12 +111,12 @@
         <section aria-labelledby="lexical-compare-title"><h3 id="lexical-compare-title">对照同源分支</h3><p class="muted">用当前所选意义比较两支和真实共同祖先；缺席的义项或未启用的层显示缺口，不自动引入词条。</p><label for="lexical-compare-branch">与哪一支对照</label><select id="lexical-compare-branch"></select><div class="row action-row"><button id="lexical-compare" class="secondary" type="button">对照完整词句</button><button id="lexical-export-comparison" class="secondary" type="button" disabled>导出同版对照</button></div><div id="lexical-comparison-result" hidden></div></section>
       </section>
       <section id="preview-settings" class="seed-panel" aria-labelledby="preview-title">
-        <div><h2 id="preview-title" tabindex="-1">01 / 生成一份语言</h2><p id="profile-help" class="muted">有限创作方案：CV 音节、SOV 语序、规则词缀。同一方案与 seed 会得到相同词汇。</p></div>
+        <div><h2 id="preview-title" tabindex="-1">01 / 生成一份语言</h2><p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p></div>
         <label for="preview-profile">语言结构方案</label><select id="preview-profile"><option value="telysta-preview-agglutinative.v1">SOV 黏着型 · 后缀表达数与时态</option><option value="telysta-isolating-svo.v1">SVO 分析型 · 独立粒子表达数与时态</option></select>
+        <label class="sound-panel" for="sound-preset">声韵与词根构型</label><select id="sound-preset" aria-describedby="sound-preset-description" disabled><option value="legacy">经典词根 · CVCV（如 saka）</option></select>
+        <p id="sound-preset-description" class="muted">经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。</p>
         <details id="sound-design-panel" class="sound-panel">
-          <summary>声音偏好与创作预设</summary>
-          <label for="sound-preset">选择起点，再编辑参数</label><select id="sound-preset" disabled><option value="legacy">原有限方案（不添加声音配置）</option></select>
-          <p id="sound-preset-description" class="muted">预设是公开参数的创作选择，可以继续修改。</p>
+          <summary>高级声音参数</summary>
           <p id="sound-design-status" role="status" aria-live="polite" class="muted">正在加载声音参数…</p><button id="sound-reload" class="secondary" type="button" hidden>重试加载参数</button>
           <div id="sound-config-fields" hidden><h3>允许的音与相对权重</h3><p class="muted">未勾选的音排除于祖语生成。语法需要的音会标出；冲突时请调整参数或方案。</p>
           <div id="sound-phones" class="sound-grid"></div>
@@ -153,7 +153,7 @@
               <audio id="sentence-audio" controls hidden preload="none"></audio>
             </article>
           </section>
-          <section aria-labelledby="lexicon-title"><h2 id="lexicon-title">词汇札记 <span class="muted">/ 20</span></h2><p class="muted">换一个 seed，探索另一组词形。</p><div class="table-scroll"><table><thead><tr><th>词形</th><th>释义标签</th></tr></thead><tbody id="preview-lexicon"></tbody></table></div></section>
+          <section aria-labelledby="lexicon-title"><h2 id="lexicon-title">词汇札记 <span class="muted">/ 20</span></h2><p id="sound-shape-summary" class="muted"></p><div class="table-scroll"><table><thead><tr><th>词形</th><th>释义标签</th></tr></thead><tbody id="preview-lexicon"></tbody></table></div></section>
         </div>
         <section aria-labelledby="history-title">
           <h2 id="history-title">03 / 看见语言的变化</h2>

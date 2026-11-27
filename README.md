@@ -22,8 +22,9 @@ cargo +1.88.0 run -p telysta-desktop --locked
 
 The current grammar covers bounded sentence construction and analysis. It includes an
 agglutinative SOV and an analytic SVO profile, editable sound preferences, and actual
-pronunciation derived from the selected language. Free-form translation, broader grammar,
-installer packaging, and user testing remain on the roadmap. Project writes and recovery
+pronunciation derived from the selected language. Debian 13 has a buildable Alpha package
+candidate. Clean installation, installed-project recovery, and author testing remain on the roadmap.
+Project writes and recovery
 are enabled on Linux. [Desktop guide](./apps/desktop/README.md) · [Product plan](./docs/PRODUCT_DEVELOPMENT_PLAN.md) · [Verification history](./docs/WORK_LOG.md)
 
 ### Try the Rust examples without a GUI

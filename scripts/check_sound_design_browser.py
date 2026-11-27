@@ -72,8 +72,18 @@ def main() -> None:
         for index, profile in enumerate(profiles):
             page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
             page.wait_for_function("!document.querySelector('#sound-preset').disabled")
-            page.locator("#sound-design-panel").evaluate("node=>node.open=true")
+            assert page.locator("#sound-preset").is_visible()
+            assert not page.locator("#sound-design-panel").evaluate("node=>node.open")
             page.locator("#preview-profile").select_option(profile)
+            page.locator("#sound-preset").select_option("elven.v2")
+            page.locator("#generate-preview").click()
+            wait_result()
+            report = latest("preview_language")["response"]["data"]["soundDesign"]
+            assert len(report["rootShapeCounts"]) == 5
+            summary = page.locator("#sound-shape-summary").inner_text()
+            for shape, count in report["rootShapeCounts"].items():
+                assert count > 0 and f"{shape} {count} 个" in summary
+            page.locator("#sound-design-panel").evaluate("node=>node.open=true")
             page.locator("#sound-preset").select_option("elven.v1" if index == 0 else "northern.v1")
             assert page.locator("#sound-weight-L").input_value() == ("8" if index == 0 else "1")
             page.locator("#sound-enabled-P").uncheck()

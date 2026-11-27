@@ -14,6 +14,7 @@ function client(invoke, storage = new Map(), denyWrite = false, soundDesign = nu
     };
   }
   const document = { querySelector(id) { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); }, createElement: element };
+  document.querySelector("#finite-root").value = "/world";
   const window = { telystaReference: reference, telystaLexical: lexical, telystaSoundDesign: soundDesign, __TAURI__: { core: { invoke } }, telystaPreview: {
     invalidate() { invalidations++; }, setProject() { invalidations++; }, async refresh() {},
     request() { return { meaning: { requested: "typed" }, analyzeText: "telysta <script>" }; },
@@ -43,6 +44,17 @@ function referenceResponse(authority = "authority", format = true) {
 function referenceClient() {
   return {validate(data){assert.equal(data.schemaVersion,"telysta-finite-project-response.v8");assert.ok(data.reference);},setBusy(){},setProject(){}};
 }
+test("empty project folder shows instructions before invoking Rust or saving any intent",async()=>{
+  const calls=[];
+  const ui=client((command)=>calls.push(command));
+  ui.el("finite-root").value="  ";
+  for (const button of ["finite-create","finite-open"]) {
+    await ui.click(button);
+    assert.match(ui.el("finite-status").textContent,/请填写本地项目文件夹/);
+  }
+  assert.equal(calls.length,0);
+  assert.equal(ui.storage.size,0);
+});
 test("complete reference reads and writes bind the actual authority and command6 independently of current layers",async()=>{
   const calls=[],storage=new Map();
   const ui=client(async(_,args)=>{const raw=JSON.parse(args.requestJson);calls.push(raw);
