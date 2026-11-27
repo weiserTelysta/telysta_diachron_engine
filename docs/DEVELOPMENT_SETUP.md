@@ -3,7 +3,7 @@ document_type: runbook
 decision_status: not-applicable
 implementation_status: implemented
 normative_scope: current
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # 开发环境与质量检查
@@ -42,14 +42,41 @@ git switch task/morphology-architecture-upgrade_2026-04-08_1
 git pull --ff-only origin task/morphology-architecture-upgrade_2026-04-08_1
 ```
 
-阅读 [最新断点](./WORK_LOG.md#跨系统续作断点2026-11-04)、PDP §22与CURRENT；
-根目录AGENTS.md的删除是现有开发状态，不要从旧分支自动恢复旧审批门。
-`references/`本次经用户授权同步；`target/`、虚拟环境、原始测试日志、外部作者项目
-与真实密钥不会被clone重建。不要从旧系统复制`.venv`或编译产物替代环境安装。
+恢复开发时，从执行记录查找最新验证断点，再核对产品队列与已实现能力。
+`target/`、虚拟环境、原始测试日志、外部作者项目与真实密钥由本机保管。
+[执行记录](./WORK_LOG.md) · [当前产品队列](./PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列) · [当前架构](./architecture/CURRENT.md)
 
-按下面对应系统安装Python/Poetry、Rust1.88.0及Tauri原生依赖。Python维护旧基线和
-跨仓库检查，启动Rust桌面客户端本身不要求Python运行时。安装Node.js后可运行网页
-单元测试（旧机Node v24.21.0，Python3.13.5；不把旧机版本当未来永久约束）。
+## 启动 Linux 创作工作台
+
+安装第 3 节的 Rust 1.88.0 和 Tauri 系统依赖，从仓库根目录启动。离线创作流程
+无需安装 Python、Node.js 或配置 API key。
+
+```bash
+cargo +1.88.0 run -p telysta-desktop --locked
+```
+
+先选择种子和语言结构方案并点击「生成语言」。在「创作档案」填写一个新的本地目录，
+点击「创建祖语项目」。进入「名字、指称与短场景工作区」，填写「此次修改的创作原因」，
+逐项预览并确认启用词汇与指称能力。添加个体和专名，选定说话人、受话人及名字关联后组句，把句子
+捕获为场景行并保存。重开同一目录，查看已保存的场景并导出同版 Markdown 手册。
+也可在创作档案里预览并保存音变，创建后继分支，比较各分支与真实共同祖先。
+[桌面工作流与语境说明](../apps/desktop/README.md#names-and-short-scenes)
+
+有限档案的写入与恢复目前仅支持 Linux。Tauri 安装包配置仍处于关闭状态。Linux 调试版已
+走通一次实际原生 IPC、建档、短场景保存、重开和同版 Markdown 下载。安装后的作者流程和
+恢复仍待验收。[执行记录](./WORK_LOG.md)
+
+没有 GUI 时，可在终端直接生成示例手册。
+
+```bash
+cargo +1.88.0 run -p telysta-core --example language_preview --locked -- 42
+cargo +1.88.0 run -p telysta-core --example reference_tutorial --locked -- svo conservative manual
+```
+
+## 日常本地检查
+
+安装 Node.js 以运行 webview 逻辑测试。安装 Python/Poetry 以验证旧引擎和仓库文档。Rust
+workspace 检查包含 Tauri，桌面构建需要相应平台的原生依赖。
 
 ```bash
 cargo +1.88.0 fmt --all -- --check
@@ -57,30 +84,25 @@ cargo +1.88.0 test --workspace --locked
 cargo +1.88.0 clippy --workspace --all-targets --locked -- -D warnings
 cargo +1.88.0 build -p telysta-desktop --locked
 node --test apps/desktop/tests/*.test.cjs
-cargo +1.88.0 run -p telysta-desktop --locked
 ```
 
-上述Rust workspace包含Tauri，缺少WebKit/GTK或Windows原生构建依赖时，先修复环境。
-可先用`cargo +1.88.0 test -p telysta-core -p telysta-application --locked`验证不依赖
-GUI的核心；不能用它冒充完整桌面或平台验收。Windows/macOS有限写入路径尚未验证，
-目前代码会明确拒绝有限项目写操作；切换系统不能顺便宣称已支持。
-Windows PowerShell若不展开`*.test.cjs`，改用：
+缺少系统 GUI 依赖时，可先运行不包含 Tauri 的 `cargo +1.88.0 test -p telysta-core
+-p telysta-application --locked`。真实 Rust 的浏览器作者流程需要独立安装 Playwright
+和 Chromium，并先构建三个 stdio 示例。[浏览器验证步骤](../apps/desktop/README.md#names-and-short-scenes)
+
+Windows PowerShell 可用下列命令显式展开测试文件。
 
 ```powershell
 node --test (Get-ChildItem apps/desktop/tests/*.test.cjs).FullName
 ```
 
-完整Python检查需要先刷新本机生成证据；这里的刷新不执行远端任务，也不自动通过G0A：
+在已安装锁定依赖的环境中运行完整 Python 检查。第 4 节另列历史 G0A 证据生成和校验命令。
 
 ```bash
-.venv/bin/python -I scripts/generate_gate_evidence.py
 .venv/bin/python -I scripts/check.py
 ```
 
-Windows将Python路径替换为`.\.venv\Scripts\python.exe`。查看客户端“创作档案”→
-选择结构方案/创建本地项目→追加音变/改拼写→分支/三方对照→导出语言说明；原生
-IPC/下载须在新系统实际操作后单独记录。音频生产后置，不必先处理声卡/合成器。
-后续当前任务是D5-C1作者材料确认，尚未新增相关生产schema。
+Windows 使用 `.\.venv\Scripts\python.exe`。
 
 ## 1. Windows 环境
 
@@ -142,6 +164,8 @@ sudo apt install -y \
   curl \
   wget \
   file \
+  pkg-config \
+  libdbus-1-dev \
   libxdo-dev \
   libssl-dev \
   libayatana-appindicator3-dev \

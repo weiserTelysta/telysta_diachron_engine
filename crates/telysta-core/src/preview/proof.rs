@@ -152,7 +152,11 @@ impl PreviewLanguage {
         paradigms: Vec<F>,
     ) -> Result<MaterializationProof, ProofError> {
         // Includes intermediate historical phones even if later rules delete them.
-        let mut segments = Segment::ALL.to_vec();
+        let mut segments = if self.generation().is_some() {
+            Segment::CONFIGURABLE_ALL.to_vec()
+        } else {
+            Segment::ALL.to_vec()
+        };
         segments.sort();
         let mut constructions = Vec::new();
         for (subject, object) in [(Noun::Hunter, Noun::Child), (Noun::Child, Noun::Hunter)] {
@@ -207,7 +211,7 @@ impl PreviewLanguage {
             }
         }
         let document = ProofDocument {
-            schema_version: self.profile().materialization_schema(),
+            schema_version: self.materialization_schema(),
             realization_algorithm: self.profile().realization_algorithm(),
             analysis_algorithm: self.profile().analysis_algorithm(),
             history_algorithm: "telysta-word-history-snapshot.v1",
@@ -241,7 +245,7 @@ impl PreviewLanguage {
         };
         let json = serde_json::to_string(&document).expect("closed materialization projection");
         let mut hash = Sha256::new();
-        hash.update(self.profile().materialization_schema().as_bytes());
+        hash.update(self.materialization_schema().as_bytes());
         hash.update([0]);
         hash.update(json.as_bytes());
         Ok(MaterializationProof {

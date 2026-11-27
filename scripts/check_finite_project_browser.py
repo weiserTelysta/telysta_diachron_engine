@@ -29,7 +29,7 @@ def main() -> None:
     calls: list[dict] = []
 
     def rust_call(_source: object, command: str, raw: str) -> dict:
-        example = {"finite_project": "finite_project", "preview_language": "preview_report", "render_speech": "speech_report"}[command]
+        example = {"finite_project": "finite_project", "preview_language": "preview_report", "render_speech": "speech_report", "language_creation_options": "creation_options"}[command]
         output = subprocess.run([str(ROOT / "target/debug/examples" / example)],
                                 input=raw + "\n", text=True, capture_output=True,
                                 check=False, timeout=20)
@@ -64,6 +64,52 @@ def main() -> None:
             page.wait_for_function("document.querySelector('#finite-status').dataset.kind === 'success' && !document.querySelector('#finite-save-text').disabled")
             page.locator("#sentence-result").wait_for(state="visible")
 
+        def preview_and_commit(button: str) -> None:
+            # Every language edit is inspected as a read-only candidate first.
+            root = Path(page.locator("#finite-root").input_value())
+            before = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            page.locator(button).click()
+            page.locator("#finite-impact").wait_for(state="visible")
+            page.wait_for_function("!document.querySelector('#finite-confirm-change').disabled")
+            after = {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+            assert before == after
+            proposal = calls[-1]["response"]["data"]["impact"]
+            assert proposal["before"]["historyHead"] == page.locator("#finite-head").inner_text()
+            if "canon" in proposal:
+                assert proposal["schemaVersion"] == "telysta-change-impact.v2"
+                canon = proposal["canon"]
+                assert page.locator("#finite-impact-canon-section").is_visible()
+                assert page.locator("#finite-impact-canon > .sample-card").count() == len(canon["confirmations"])
+                for item in canon["confirmations"]:
+                    if item["confirmation"]["source"]["input"].get("text") in {"telysta", "weiser", "作者未释读的句子"}:
+                        assert item["sourceBefore"]["evaluation"]["kind"] == "gap"
+                        assert item["sourceAfter"]["sentence"] is None
+                page.locator("#finite-impact-canon-section").screenshot(path=str(artifacts / f"canon-impact-desktop-{root.name}.png"))
+            else:
+                assert proposal["schemaVersion"] == "telysta-change-impact.v1"
+                assert page.locator("#finite-impact-canon-section").is_hidden()
+            if root == project and button == "#finite-append" and len(proposal["samples"]) == 4:
+                assert proposal["samples"][0]["sample"]["input"]["text"] == "telysta"
+                assert proposal["samples"][1]["sample"]["input"]["text"] == "weiser"
+                assert proposal["samples"][0]["after"]["evaluation"]["kind"] == "gap"
+            with page.expect_download() as download:
+                page.locator("#finite-export-impact").click()
+            exported = artifacts / "change-impact.md"
+            download.value.save_as(exported)
+            assert exported.read_text(encoding="utf-8") == proposal["manualMarkdown"]
+            page.screenshot(path=str(artifacts / "impact-desktop.png"), full_page=True)
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.screenshot(path=str(artifacts / "impact-mobile.png"), full_page=True)
+            if "canon" in proposal:
+                page.locator("#finite-impact-canon-section").screenshot(path=str(artifacts / f"canon-impact-mobile-{root.name}.png"))
+            page.set_viewport_size({"width": 1360, "height": 1000})
+            page.locator("#finite-confirm-change").click()
+            wait_saved()
+            writes = [c for c in calls if c["command"] == "finite_project" and c["request"]["action"]["kind"] == "submit"]
+            assert writes[-1]["request"]["action"]["request"] == proposal["proposedRequest"]
+            assert page.locator("#finite-head").inner_text() == proposal["after"]["historyHead"]
+
         # Original creator spellings are retained verbatim even when the finite
         # grammar cannot analyze them. Annotation is never a semantic override.
         for text in ["telysta", "weiser", "kimu mati suta"]:
@@ -80,8 +126,7 @@ def main() -> None:
 
         page.locator("#finite-change").select_option("FinalFrontVowelLoss")
         page.locator("#finite-reason").fill("北方支系词末弱化")
-        page.locator("#finite-append").click()
-        wait_saved()
+        preview_and_commit("#finite-append")
         assert page.locator("#preview-surface").inner_text() == "kimu mat suta"
         assert page.locator("#finite-history li").count() == 2
         assert page.locator("#finite-head").inner_text() != original_head
@@ -115,8 +160,7 @@ def main() -> None:
 
         page.locator("#finite-spelling").select_option("Conservative")
         page.locator("#finite-reason").fill("书写传统保留祖语拼写")
-        page.locator("#finite-set-spelling").click()
-        wait_saved()
+        preview_and_commit("#finite-set-spelling")
         assert page.locator("#preview-surface").inner_text() == "kimu mati suta"
         assert page.locator("#preview-phonemic").inner_text() == "kimu mat suta"
         assert page.locator("#finite-history li").count() == 3
@@ -192,8 +236,7 @@ def main() -> None:
         for change in ["IntervocalicVoicing", "FinalFrontVowelLoss"]:
             page.locator("#finite-change").select_option(change)
             page.locator("#finite-reason").fill("验证独立词的音变与来源追踪")
-            page.locator("#finite-append").click()
-            wait_saved()
+            preview_and_commit("#finite-append")
         assert page.locator("#finite-head").inner_text() != iso_head
         pronunciation = page.locator("#preview-phonemic").inner_text()
         assert pronunciation != ancestor
@@ -201,8 +244,7 @@ def main() -> None:
         assert spoken[1:4] == ["mu", "ta", "nu"] and spoken[6] == "mu"
         page.locator("#finite-spelling").select_option("Conservative")
         page.locator("#finite-reason").fill("SVO 保留祖语拼写与当前读音")
-        page.locator("#finite-set-spelling").click()
-        wait_saved()
+        preview_and_commit("#finite-set-spelling")
         assert page.locator("#preview-surface").inner_text() == ancestor
         assert page.locator("#preview-phonemic").inner_text() == pronunciation
         assert ancestor in page.locator("#finite-samples .sample-card").first.inner_text()
@@ -263,14 +305,12 @@ def main() -> None:
             ancestor_sentence = page.locator("#preview-surface").inner_text()
             page.locator("#finite-change").select_option("IntervocalicVoicing")
             page.locator("#finite-reason").fill("北方支系单独浊化")
-            page.locator("#finite-append").click()
-            wait_saved()
+            preview_and_commit("#finite-append")
             north_phones = page.locator("#preview-phonemic").inner_text()
             assert north_phones != ancestor_sentence
             page.locator("#finite-spelling").select_option("Conservative")
             page.locator("#finite-reason").fill("北方沿用祖语书写")
-            page.locator("#finite-set-spelling").click()
-            wait_saved()
+            preview_and_commit("#finite-set-spelling")
             assert page.locator("#preview-surface").inner_text() == ancestor_sentence
             assert page.locator("#preview-phonemic").inner_text() == north_phones
             north_head = page.locator("#finite-head").inner_text()
@@ -338,6 +378,118 @@ def main() -> None:
             page.locator("#comparison-panel").screenshot(path=str(artifacts / f"comparison-mobile-{source_project.name}.png"))
             page.set_viewport_size({"width": 1360, "height": 1000})
             page.locator("#comparison-panel").screenshot(path=str(artifacts / f"comparison-desktop-{source_project.name}.png"))
+        def latest_canon() -> dict:
+            return next(call["response"]["data"]["authorCanon"] for call in reversed(calls)
+                        if call["command"] == "finite_project" and call["response"].get("data", {}).get("authorCanon"))
+
+        # Actual author-intent persistence on both profiles. The names remain
+        # independently unanalyzable, including after explicit lexical linking.
+        for source_project in [project, isolating]:
+            page.locator("#finite-close").click()
+            page.locator("#finite-root").fill(str(source_project))
+            page.locator("#finite-open").click()
+            wait_saved()
+            existing = {sample["input"].get("text") for sample in calls[-1]["response"]["data"]["samples"]}
+            for name in ["telysta", "weiser"]:
+                if name not in existing:
+                    page.locator("#preview-analyze").fill(name)
+                    page.locator("#finite-annotation").fill("原拼写保留，含义/读音未定")
+                    page.locator("#finite-save-text").click()
+                    wait_saved()
+            before_inspect = {p.relative_to(source_project): p.read_bytes() for p in source_project.rglob("*") if p.is_file()}
+            page.locator("#canon-refresh").click()
+            page.locator("#canon-form").wait_for(state="visible")
+            page.wait_for_function("!document.querySelector('#canon-source').disabled")
+            assert {p.relative_to(source_project): p.read_bytes() for p in source_project.rglob("*") if p.is_file()} == before_inspect
+            inspected = latest_canon()
+            assert not inspected["hasCanonHistory"] and not inspected["active"]
+            sources = {item["sample"]["input"].get("text"): item for item in inspected["sources"]}
+            unchanged_head = page.locator("#finite-head").inner_text()
+            for index, name in enumerate(["telysta", "weiser"], 1):
+                page.locator("#canon-source").select_option(sources[name]["sample"]["id"])
+                assert page.locator("#canon-source-text").inner_text() == name
+                assert page.locator("#canon-binding").input_value() == "undecidedSpelling"
+                assert "未获唯一分析" in page.locator("#canon-source-reading").inner_text()
+                page.locator("#canon-reason").fill("作者测试：明确保留原拼写，含义和读音未定")
+                page.locator("#canon-confirm").click()
+                wait_saved()
+                assert page.locator("#canon-active .sample-card").count() == index
+                assert page.locator("#finite-head").inner_text() == unchanged_head
+                assert latest_canon()["active"][-1]["source"] == sources[name]["sample"]
+            assert json.loads((source_project / "project.json").read_bytes())["schemaVersion"] == "telysta-finite-project.v3"
+            confirmations = latest_canon()["active"]
+            page.locator("#finite-close").click()
+            page.locator("#finite-open").click()
+            wait_saved()
+            assert latest_canon()["active"] == confirmations
+            page.locator("#finite-change").select_option("FinalFrontVowelLoss")
+            page.locator("#finite-reason").fill("作者确认后继续语言历史")
+            preview_and_commit("#finite-append")
+            assert latest_canon()["active"] == confirmations
+            assert all(item["currentSentence"] is None for item in latest_canon()["sources"]
+                       if item["sample"]["input"].get("text") in {"telysta", "weiser"})
+            first_card = page.locator("#canon-active .sample-card").first
+            first_card.locator("input").fill("作者测试：显式撤销第一条确认，保留历史")
+            first_card.locator("button").click()
+            wait_saved()
+            assert len(latest_canon()["active"]) == 1 and len(latest_canon()["decisions"]) == 3
+            assert latest_canon()["decisions"][0]["confirmation"] == confirmations[0]
+            page.locator("#canon-source").select_option(sources["telysta"]["sample"]["id"])
+            page.locator("#canon-binding").select_option("lexeme")
+            page.locator("#canon-reason").fill("作者测试：关联已有词项，但原文仍未获分析")
+            page.locator("#canon-confirm").click()
+            wait_saved()
+            assert len(latest_canon()["active"]) == 2 and len(latest_canon()["decisions"]) == 4
+            linked = latest_canon()["active"][-1]
+            assert linked["source"]["input"]["text"] == "telysta" and linked["binding"]["kind"] == "lexeme"
+            assert next(item for item in latest_canon()["sources"] if item["sample"]["id"] == linked["source"]["id"])["currentSentence"] is None
+            with page.expect_download() as download:
+                page.locator("#export-preview").click()
+            canon_manual = artifacts / f"canon-{source_project.name}.md"
+            download.value.save_as(canon_manual)
+            assert "作者确认与撤销" in canon_manual.read_text(encoding="utf-8")
+            page.locator("#finite-close").click()
+            page.locator("#finite-open").click()
+            wait_saved()
+            with page.expect_download() as download:
+                page.locator("#export-preview").click()
+            reopened_manual = artifacts / f"canon-reopened-{source_project.name}.md"
+            download.value.save_as(reopened_manual)
+            assert reopened_manual.read_bytes() == canon_manual.read_bytes()
+            page.locator("#canon-panel").screenshot(path=str(artifacts / f"canon-desktop-{source_project.name}.png"))
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator("#canon-panel").screenshot(path=str(artifacts / f"canon-mobile-{source_project.name}.png"))
+            page.set_viewport_size({"width": 1360, "height": 1000})
+
+            # A third source links an explicit Meaning, while its own original
+            # text remains unknown. Inspect all three intent kinds together.
+            page.locator("#preview-analyze").fill("作者未释读的句子")
+            page.locator("#finite-save-text").click()
+            wait_saved()
+            source = next(s for s in latest_canon()["sources"] if s["sample"]["input"].get("text") == "作者未释读的句子")
+            page.locator("#canon-source").select_option(source["sample"]["id"])
+            page.locator("#canon-binding").select_option("meaning")
+            page.locator("#canon-reason").fill("作者测试：显式关联句义，原文仍未获释读")
+            page.locator("#canon-confirm").click()
+            wait_saved()
+            confirmed = latest_canon()["active"]
+            assert {item["binding"]["kind"] for item in confirmed} == {"undecidedSpelling", "lexeme", "meaning"}
+            number = page.locator("#preview-subject-number")
+            number.select_option("Singular" if number.input_value() == "Plural" else "Plural")
+            page.locator("#finite-spelling").select_option("Phonemic" if page.locator("#finite-spelling").input_value() == "Conservative" else "Conservative")
+            page.locator("#finite-reason").fill("同时检查未决拼写、词项与句义的影响")
+            preview_and_commit("#finite-set-spelling")
+            proposal = next(c["response"]["data"]["impact"] for c in reversed(calls) if c["request"]["action"]["kind"] == "previewChange")
+            assert len(proposal["canon"]["confirmations"]) == 3
+            linked_meaning = next(c["intent"] for c in proposal["canon"]["confirmations"] if c["intent"]["kind"] == "meaning")
+            assert linked_meaning["meaning"] != proposal["meaning"]
+            assert latest_canon()["active"] == confirmed
+            page.locator("#finite-close").click()
+            page.locator("#finite-open").click()
+            wait_saved()
+            assert latest_canon()["active"] == confirmed
+
         page.screenshot(path=str(artifacts / "branches-desktop.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -346,7 +498,7 @@ def main() -> None:
         browser.close()
     (artifacts / "calls.json").write_text(json.dumps(calls, ensure_ascii=False, indent=2), encoding="utf-8")
     (artifacts / "project-path.txt").write_text(str(project) + "\n", encoding="utf-8")
-    print("Rust-backed Chromium finite project: passed (create, samples, source/current, append, reopen, identical export, spelling, two versioned profiles, actual pronunciations, three-way LCA comparison, exact comparison export, stale invalidation, responsive; audio only with --with-audio)")
+    print("Rust-backed Chromium finite project: passed (create, samples, source/current, read-only impact preview, exact reviewed commit, reopen, identical export, spelling, two versioned profiles, actual pronunciations, three-way LCA comparison, author canon confirm/revoke/reconfirm/intent-gap, exact exports, stale invalidation, responsive; audio only with --with-audio)")
 
 
 if __name__ == "__main__":

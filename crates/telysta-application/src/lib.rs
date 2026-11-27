@@ -5,6 +5,7 @@
 //! Opening/refreshing can still recover a file or rebuild its derived index.
 
 pub mod audio;
+pub mod creation;
 pub mod finite;
 pub mod preview;
 

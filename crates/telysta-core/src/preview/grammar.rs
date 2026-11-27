@@ -79,10 +79,21 @@ impl MorphKind {
     pub(super) fn exponent(self, language: &PreviewLanguage) -> Vec<Segment> {
         match self {
             Self::Root(lexeme) => language.root(lexeme).to_vec(),
+            _ => self
+                .grammatical_exponent(language.profile())
+                .expect("non-root kind"),
+        }
+    }
+
+    /// Shared grammatical contribution, independent of roots and RNG. A root
+    /// has no exponent here; it must resolve through its lexical identity.
+    pub(super) fn grammatical_exponent(self, profile: ProfileId) -> Option<Vec<Segment>> {
+        Some(match self {
+            Self::Root(_) => return None,
             Self::Singular | Self::Present => vec![],
             Self::Plural => vec![
                 Segment::M,
-                if language.profile() == ProfileId::IsolatingSvoV1 {
+                if profile == ProfileId::IsolatingSvoV1 {
                     Segment::U
                 } else {
                     Segment::I
@@ -90,7 +101,7 @@ impl MorphKind {
             ],
             Self::Past => vec![Segment::T, Segment::A],
             Self::Negation => vec![Segment::N, Segment::U],
-        }
+        })
     }
 
     fn gloss(self) -> &'static str {
@@ -274,6 +285,10 @@ enum ParsedWord {
 }
 
 impl PreviewLanguage {
+    /// Actual complete noun-phrase words for read-only dictionary projections.
+    pub fn noun_phrase_analysis(&self, phrase: NounPhrase) -> Vec<WordAnalysis> {
+        noun_phrase_words(self, phrase)
+    }
     fn realize_isolating(&self, meaning: &Meaning) -> Result<Utterance, ExpressionGap> {
         let mut words = noun_phrase_words(self, meaning.subject);
         words.extend(isolating_verb_phrase(
@@ -286,7 +301,11 @@ impl PreviewLanguage {
             words.extend(noun_phrase_words(self, object));
         }
         Ok(Utterance {
-            schema_version: "telysta-preview-utterance.v2",
+            schema_version: if self.generation().is_some() {
+                "telysta-preview-utterance.v3"
+            } else {
+                "telysta-preview-utterance.v2"
+            },
             profile: self.profile().as_str(),
             preview_sha256: self.fingerprint(),
             meaning: meaning.clone(),
@@ -427,7 +446,9 @@ impl PreviewLanguage {
         }
         words.push(verb_word(self, meaning.predicate, meaning.tense));
         Ok(Utterance {
-            schema_version: if self.rules.is_empty()
+            schema_version: if self.generation().is_some() {
+                "telysta-preview-utterance.v3"
+            } else if self.rules.is_empty()
                 && self.spelling_mode == super::history::SpellingMode::Phonemic
             {
                 "telysta-preview-utterance.v1"

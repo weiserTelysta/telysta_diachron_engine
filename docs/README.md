@@ -3,7 +3,7 @@ document_type: index
 decision_status: not-applicable
 implementation_status: implemented
 normative_scope: current
-last_verified: 2026-11-04
+last_verified: 2026-11-28
 ---
 
 # Telysta 文档入口
@@ -17,7 +17,7 @@ Telysta 是面向严肃世界观创作的本地架空语言工作台。日常只
 | 如何本地启动和验证 | [开发指南](./DEVELOPMENT_SETUP.md) |
 | 最近改动、检查结果和断点 | [工作记录](./WORK_LOG.md) |
 
-换系统接续请先读 [当前断点](./WORK_LOG.md#跨系统续作断点2026-11-04) 和
+换系统接续请先读 [最新执行断点](./WORK_LOG.md) 和
 [环境恢复步骤](./DEVELOPMENT_SETUP.md#跨系统恢复)。
 
 Rust 词句、文本分析、typed 音变、语言说明与有限正式项目已接入本地客户端。
@@ -25,9 +25,21 @@ Rust 词句、文本分析、typed 音变、语言说明与有限正式项目已
 已有 SOV 黏着型与 SVO 分析型两种版本化创作方案，词句读音、分析与说明同源。
 已可从保存修订创建/切换分支，各自继续音变与拼写并重开；同一意义可三方对照
 当前支、比较支与最近共同祖先的词句/读音、词项和规则，并导出同版证据。
-下一步是作者材料的显式 canon 确认与修改影响预览。音系和实际词句读音仍是必需能力。
+已新增音变/拼写保存前的工作样例影响预览，查看候选后再提交同一请求。
+作者材料已可显式确认、撤销、保存重开；未决拼写不会自动获得词义/读音。
+影响预览已分别比较来源分析、确认的词项/意义，并提示新增同形/同音伙伴。
+声音偏好、可编辑预设、桌面参数及配置语言保存/重开已实现，并经独立AI本地复核。
+生产纯内核现可扩充词项/义项、复合/派生、真实造句与同版教程；
+新增词汇的v5正式保存/重放及新v7应用关系已实现并完成独立实施审阅，
+真实stdio作者任务已验证；桌面词汇页面现已接入并通过本地Chromium任务，
+该有界 Web 桌面片已获独立实施审阅接受。
+专名、个体指称和有界短场景已接入正式保存、Rust 应用和桌面工作区。六组
+Chromium 场景已验证。当前处于 D5 工程 Alpha，下一交付为可安装的 Linux 试用版。
+更多语法与综合 REON、Lalox、Hymmnos 的同版教学手册仍在主体队列。
+音系和实际词句读音仍是必需能力。
 按用户最新要求，音频合成/试听/WAV 后置；已有基础合成试验保留，不阻塞主体开发。
-原生桌面 IPC/下载与目标平台体验仍需实机核验；当前保存保证限已测 Linux 本地范围。
+Linux 原生调试版已验证建档、命名、两行场景、重开和同版 Markdown 下载。安装包与
+安装后的恢复、真实作者体验仍待验收。当前保存保证限已测 Linux 本地范围。
 基础设施按产品任务建设，对应关系见
 [计划 §7.1](./PRODUCT_DEVELOPMENT_PLAN.md#71-基础设施由产品任务驱动)。
 运行方式见 [桌面说明](../apps/desktop/README.md)。早期
@@ -50,6 +62,8 @@ Rust 词句、文本分析、typed 音变、语言说明与有限正式项目已
 - [Blueprint v2](./LANGUAGE_BLUEPRINT_V2.md)
 - [数据与许可](./DATA_GOVERNANCE_V1.md)
 - [平台目标合同](./PLATFORM_CONTRACT_PACK_V1.md)
+- [有限项目词汇应用接口 v7](./architecture/FINITE_LEXICAL_APPLICATION.md)
+- [名字、指称与短场景应用接口 v8（有界实施已独立接受）](./architecture/FINITE_REFERENCE_APPLICATION.md)
 - [Operation/Job 接受合同](./PROJECT_OPERATION_JOB_CONTRACT_DRAFT.md)
 - [ADR-011 规划 schema（非生产格式）](./ADR_011_SCHEMA_DRAFT_V1.json)
 - [旧 Blueprint v1 迁移入口](./LANGUAGE_BLUEPRINT_V1.md)
@@ -74,6 +88,9 @@ Rust 词句、文本分析、typed 音变、语言说明与有限正式项目已
 - [ADR-013：RNG 兼容](./adr/ADR-013-rng-compatibility-and-distribution-versioning.md)
 - [ADR-014：意义、语法、词形与实现](./adr/ADR-014-meaning-grammar-lexical-identity-realization-authority.md)
 - [ADR-015：有限语言的正式保存与两种结构方案（有界实现）](./adr/ADR-015-finite-language-project-delivery.md)
+- [ADR-016：作者声音设计（Accepted；内核/保存/桌面已本地实现并复核）](./adr/ADR-016-author-sound-design.md)
+- [ADR-017：可扩充词汇与构词（Accepted；保存/应用/薄Web桌面已本地实现并复核）](./adr/ADR-017-extensible-lexicon-and-word-formation.md)
+- [ADR-018：专名、个体指称与短场景（保存和应用已复核，桌面已接入）](./adr/ADR-018-names-reference-and-short-scenes.md)
 
 </details>
 

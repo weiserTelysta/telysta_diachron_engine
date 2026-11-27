@@ -18,8 +18,17 @@ use telysta_core::{execution_identity::ProjectId, finite::*};
 pub const MANIFEST_SCHEMA: &str = "telysta-finite-project.v1";
 pub const AUTHORITY_SCHEMA: &str = "telysta-finite-project-authority.v1";
 pub const MANIFEST_SCHEMA_V2: &str = "telysta-finite-project.v2";
+pub const MANIFEST_SCHEMA_V3: &str = "telysta-finite-project.v3";
+pub const MANIFEST_SCHEMA_V4: &str = "telysta-finite-project.v4";
+pub const MANIFEST_SCHEMA_V5: &str = "telysta-finite-project.v5";
+pub const MANIFEST_SCHEMA_V6: &str = "telysta-finite-project.v6";
 pub const AUTHORITY_SCHEMA_V2: &str = "telysta-finite-project-authority.v2";
+pub const AUTHORITY_SCHEMA_V3: &str = "telysta-finite-project-authority.v3";
+pub const AUTHORITY_SCHEMA_V4: &str = "telysta-finite-project-authority.v4";
+pub const AUTHORITY_SCHEMA_V5: &str = "telysta-finite-project-authority.v5";
+pub const AUTHORITY_SCHEMA_V6: &str = "telysta-finite-project-authority.v6";
 const RECOVERY_SCHEMA: &str = "telysta-finite-recovery.v1";
+const RECOVERY_SCHEMA_V2: &str = "telysta-finite-recovery.v2";
 const MANIFEST_LIMIT: u64 = 32 * 1024;
 const OBJECT_LIMIT: u64 = 8 * 1024 * 1024;
 const RECOVERY_LIMIT: u64 = 128 * 1024;
@@ -71,6 +80,17 @@ struct Roots {
     ledger: ObjectHash,
     samples: ObjectHash,
     usage_corpus: ObjectHash,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_root"
+    )]
+    reference_workspace: Option<ObjectHash>,
+}
+fn present_root<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<ObjectHash>, D::Error> {
+    ObjectHash::deserialize(d).map(Some)
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -93,7 +113,15 @@ struct Manifest {
 }
 impl Manifest {
     fn new(project: &FiniteProject, o: &FiniteObjects) -> Result<Self> {
-        let (manifest_schema, authority_schema) = if project.is_branched() {
+        let (manifest_schema, authority_schema) = if project.is_reference_format() {
+            (MANIFEST_SCHEMA_V6, AUTHORITY_SCHEMA_V6)
+        } else if project.has_lexical_history() {
+            (MANIFEST_SCHEMA_V5, AUTHORITY_SCHEMA_V5)
+        } else if project.is_configured() {
+            (MANIFEST_SCHEMA_V4, AUTHORITY_SCHEMA_V4)
+        } else if project.has_canon_history() {
+            (MANIFEST_SCHEMA_V3, AUTHORITY_SCHEMA_V3)
+        } else if project.is_branched() {
             (MANIFEST_SCHEMA_V2, AUTHORITY_SCHEMA_V2)
         } else {
             (MANIFEST_SCHEMA, AUTHORITY_SCHEMA)
@@ -112,6 +140,7 @@ impl Manifest {
                 ledger: o.ledger.hash().clone(),
                 samples: o.samples.hash().clone(),
                 usage_corpus: usage().hash().clone(),
+                reference_workspace: o.reference_workspace.as_ref().map(|o| o.hash().clone()),
             },
             origin: NativeOrigin {
                 kind: "native".into(),
@@ -156,11 +185,18 @@ impl Manifest {
                 self.schema_version.as_str(),
                 self.authority_hash_schema.as_str()
             ),
-            (MANIFEST_SCHEMA, AUTHORITY_SCHEMA) | (MANIFEST_SCHEMA_V2, AUTHORITY_SCHEMA_V2)
+            (MANIFEST_SCHEMA, AUTHORITY_SCHEMA)
+                | (MANIFEST_SCHEMA_V2, AUTHORITY_SCHEMA_V2)
+                | (MANIFEST_SCHEMA_V3, AUTHORITY_SCHEMA_V3)
+                | (MANIFEST_SCHEMA_V4, AUTHORITY_SCHEMA_V4)
+                | (MANIFEST_SCHEMA_V5, AUTHORITY_SCHEMA_V5)
+                | (MANIFEST_SCHEMA_V6, AUTHORITY_SCHEMA_V6)
         ) || self.origin.kind != "native"
             || self.origin.schema_version != self.schema_version
             || self.authority()? != self.project_authority_hash
             || self.roots.usage_corpus != *usage().hash()
+            || self.roots.reference_workspace.is_some()
+                != (self.schema_version == MANIFEST_SCHEMA_V6)
         {
             return Err(invalid(
                 "manifest version, native origin, usage root or authority mismatch",
@@ -229,9 +265,12 @@ fn required_option<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 impl Recovery {
     fn validate(&self) -> Result<(Option<Manifest>, Manifest)> {
-        if self.schema_version != RECOVERY_SCHEMA
-            || self.request.request_hash()? != self.request_hash
-        {
+        let expected = if self.request.command_schema == COMMAND_SCHEMA_V6 {
+            RECOVERY_SCHEMA_V2
+        } else {
+            RECOVERY_SCHEMA
+        };
+        if self.schema_version != expected || self.request.request_hash()? != self.request_hash {
             return Err(invalid("recovery schema/request hash"));
         }
         let pre = self
@@ -240,6 +279,9 @@ impl Recovery {
             .map(|s| Manifest::decode(s.as_bytes()))
             .transpose()?;
         let post = Manifest::decode(self.post_manifest.as_bytes())?;
+        if (post.schema_version == MANIFEST_SCHEMA_V6) != (expected == RECOVERY_SCHEMA_V2) {
+            return Err(invalid("recovery/project format mismatch"));
+        }
         if self.request.project_id != post.project_id
             || self.request.language_id != post.language_id
             || self.request.expected_authority
@@ -353,6 +395,12 @@ impl FiniteProjectStore {
             dependencies: object(&m.roots.dependencies)?,
             ledger: object(&m.roots.ledger)?,
             samples: object(&m.roots.samples)?,
+            reference_workspace: m
+                .roots
+                .reference_workspace
+                .as_ref()
+                .map(object)
+                .transpose()?,
         };
         if object(&m.roots.usage_corpus)?.bytes() != EMPTY_USAGE {
             return Err(invalid("usage corpus must be explicitly empty"));
@@ -362,8 +410,21 @@ impl FiniteProjectStore {
         if project.project_id() != &m.project_id || project.language_id() != &m.language_id {
             return Err(invalid("manifest/object identity mismatch"));
         }
-        if project.is_branched() != (m.schema_version == MANIFEST_SCHEMA_V2) {
-            return Err(invalid("manifest/history branch version mismatch"));
+        let expected_schema = if project.is_reference_format() {
+            MANIFEST_SCHEMA_V6
+        } else if project.has_lexical_history() {
+            MANIFEST_SCHEMA_V5
+        } else if project.is_configured() {
+            MANIFEST_SCHEMA_V4
+        } else if project.has_canon_history() {
+            MANIFEST_SCHEMA_V3
+        } else if project.is_branched() {
+            MANIFEST_SCHEMA_V2
+        } else {
+            MANIFEST_SCHEMA
+        };
+        if m.schema_version != expected_schema {
+            return Err(invalid("manifest/history/canon version mismatch"));
         }
         Ok(LoadedFiniteProject {
             project,
@@ -421,7 +482,12 @@ impl FiniteProjectStore {
         let post = Manifest::new(tx.project(), &objects)?;
         let post_bytes = json(&post)?;
         let mut record = Recovery {
-            schema_version: RECOVERY_SCHEMA.into(),
+            schema_version: if request.command_schema == COMMAND_SCHEMA_V6 {
+                RECOVERY_SCHEMA_V2
+            } else {
+                RECOVERY_SCHEMA
+            }
+            .into(),
             phase: Phase::Preparing,
             pre_manifest: pre
                 .as_ref()
@@ -443,7 +509,8 @@ impl FiniteProjectStore {
                 &objects.ledger,
                 &objects.samples,
             ]
-            .iter()
+            .into_iter()
+            .chain(objects.reference_workspace.iter())
             .any(|o| o.bytes().len() as u64 > OBJECT_LIMIT)
         {
             return Err(invalid("candidate exceeds a bounded storage read limit"));
@@ -466,7 +533,10 @@ impl FiniteProjectStore {
                 &objects.ledger,
                 &objects.samples,
                 &usage(),
-            ] {
+            ]
+            .into_iter()
+            .chain(objects.reference_workspace.iter())
+            {
                 install_object(&dir, o)?;
             }
             sync_directory(&dir)?;

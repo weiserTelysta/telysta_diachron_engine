@@ -1,4 +1,7 @@
-use super::{branches::*, model::*, samples::*};
+use super::{
+    branches::*, canon::*, lexical::HeadState, model::*, reference::ReferenceWorkspaceAction,
+    reference_workspace::ReferenceWorkspace, samples::*,
+};
 use crate::{
     execution_identity::{OperationId, ProjectId, RunId},
     preview::PreviewLanguage,
@@ -30,6 +33,18 @@ pub enum FiniteCommand {
     SelectBranch {
         branch_id: BranchId,
     },
+    CanonConfirm {
+        id: CanonId,
+        sample_id: String,
+        expected_source_hash: ObjectHash,
+        binding: CanonBinding,
+    },
+    CanonRevoke {
+        id: CanonId,
+    },
+    ReferenceWorkspace {
+        action: ReferenceWorkspaceAction,
+    },
 }
 impl FiniteCommand {
     fn samples(&self) -> &[SampleChange] {
@@ -37,8 +52,58 @@ impl FiniteCommand {
             Self::Language { sample_changes, .. } | Self::Workspace { sample_changes } => {
                 sample_changes
             }
-            Self::ForkBranch { .. } | Self::SelectBranch { .. } => &[],
+            Self::ForkBranch { .. }
+            | Self::SelectBranch { .. }
+            | Self::CanonConfirm { .. }
+            | Self::CanonRevoke { .. }
+            | Self::ReferenceWorkspace { .. } => &[],
         }
+    }
+    pub(super) fn new_source_ids(&self) -> Vec<&String> {
+        let mut ids: Vec<_> = self
+            .samples()
+            .iter()
+            .filter_map(|s| match s {
+                SampleChange::Add { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect();
+        if let Self::ReferenceWorkspace {
+            action: ReferenceWorkspaceAction::SaveScene { request },
+        } = self
+        {
+            ids.extend(request.lines.iter().filter_map(|row| match &row.source {
+                super::reference_workspace::SceneSource::NewSource { source } => Some(&source.id),
+                _ => None,
+            }));
+        }
+        ids
+    }
+    fn normalized(&self) -> Result<Self, FiniteError> {
+        let mut command = self.clone();
+        match &mut command {
+            Self::Language { sample_changes, .. } | Self::Workspace { sample_changes } => {
+                for change in sample_changes {
+                    if let SampleChange::Add { input, .. } = change {
+                        *input = input.normalized()?;
+                    }
+                }
+            }
+            Self::ReferenceWorkspace {
+                action: ReferenceWorkspaceAction::SaveScene { request },
+            } => {
+                for row in &mut request.lines {
+                    if let super::reference_workspace::SceneSource::NewSource { source } =
+                        &mut row.source
+                    {
+                        source.input = source.input.normalized()?;
+                    }
+                }
+            }
+            Self::CanonConfirm { binding, .. } => *binding = binding.normalized()?,
+            _ => {}
+        }
+        Ok(command)
     }
 }
 
@@ -85,7 +150,9 @@ impl FiniteRequest {
         let value = Self {
             project_id,
             language_id,
-            command_schema: COMMAND_SCHEMA.into(),
+            command_schema: if matches!(&command,FiniteCommand::Language{action:LanguageAction::CreateRoot{spec},..} if spec.is_configured()) {
+                COMMAND_SCHEMA_V4
+            } else {COMMAND_SCHEMA}.into(),
             idempotency_key: idempotency_key.into(),
             operation_id,
             run_id,
@@ -110,7 +177,109 @@ impl FiniteRequest {
         let value = Self {
             project_id: current.project_id().clone(),
             language_id: current.language_id().clone(),
-            command_schema: COMMAND_SCHEMA_V2.into(),
+            command_schema: if current.is_reference_format() {
+                COMMAND_SCHEMA_V6
+            } else if current.has_lexical_history() {
+                COMMAND_SCHEMA_V5
+            } else if current.is_configured() {
+                COMMAND_SCHEMA_V4
+            } else if current.has_canon_history() {
+                COMMAND_SCHEMA_V3
+            } else {
+                COMMAND_SCHEMA_V2
+            }
+            .into(),
+            idempotency_key: key.into(),
+            operation_id,
+            run_id,
+            expected_authority: Some(expected_authority),
+            expected_history: Some(current.head().clone()),
+            expected_branch: Some(current.active_branch()),
+            author_reason: reason.into(),
+            command,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    /// Explicit first confirmation upgrades an existing project; subsequent v3
+    /// requests retain the active branch even for an unbranched main lineage.
+    pub fn canon_request(
+        current: &FiniteProject,
+        expected_authority: FiniteAuthorityHash,
+        key: impl Into<String>,
+        operation_id: OperationId,
+        run_id: RunId,
+        reason: impl Into<String>,
+        command: FiniteCommand,
+    ) -> Result<Self, FiniteError> {
+        let value = Self {
+            project_id: current.project_id().clone(),
+            language_id: current.language_id().clone(),
+            command_schema: if current.is_reference_format() {
+                COMMAND_SCHEMA_V6
+            } else if current.has_lexical_history() {
+                COMMAND_SCHEMA_V5
+            } else if current.is_configured() {
+                COMMAND_SCHEMA_V4
+            } else {
+                COMMAND_SCHEMA_V3
+            }
+            .into(),
+            idempotency_key: key.into(),
+            operation_id,
+            run_id,
+            expected_authority: Some(expected_authority),
+            expected_history: Some(current.head().clone()),
+            expected_branch: Some(current.active_branch()),
+            author_reason: reason.into(),
+            command,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn lexical_request(
+        current: &FiniteProject,
+        expected_authority: FiniteAuthorityHash,
+        key: impl Into<String>,
+        operation_id: OperationId,
+        run_id: RunId,
+        reason: impl Into<String>,
+        command: FiniteCommand,
+    ) -> Result<Self, FiniteError> {
+        let value = Self {
+            project_id: current.project_id().clone(),
+            language_id: current.language_id().clone(),
+            command_schema: if current.is_reference_format() {
+                COMMAND_SCHEMA_V6
+            } else {
+                COMMAND_SCHEMA_V5
+            }
+            .into(),
+            idempotency_key: key.into(),
+            operation_id,
+            run_id,
+            expected_authority: Some(expected_authority),
+            expected_history: Some(current.head().clone()),
+            expected_branch: Some(current.active_branch()),
+            author_reason: reason.into(),
+            command,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn reference_request(
+        current: &FiniteProject,
+        expected_authority: FiniteAuthorityHash,
+        key: impl Into<String>,
+        operation_id: OperationId,
+        run_id: RunId,
+        reason: impl Into<String>,
+        command: FiniteCommand,
+    ) -> Result<Self, FiniteError> {
+        let value = Self {
+            project_id: current.project_id().clone(),
+            language_id: current.language_id().clone(),
+            command_schema: COMMAND_SCHEMA_V6.into(),
             idempotency_key: key.into(),
             operation_id,
             run_id,
@@ -140,6 +309,7 @@ impl FiniteRequest {
             author_reason: &'a str,
             command: &'a FiniteCommand,
         }
+        let normalized = self.command.normalized()?;
         RequestHash::parse(domain(
             "telysta-finite-request.v1",
             &Input {
@@ -150,23 +320,118 @@ impl FiniteRequest {
                 expected_history: &self.expected_history,
                 expected_branch: &self.expected_branch,
                 author_reason: &self.author_reason,
-                command: &self.command,
+                command: if self.command_schema == COMMAND_SCHEMA_V6 {
+                    &normalized
+                } else {
+                    &self.command
+                },
             },
         ))
     }
     pub fn validate(&self) -> Result<(), FiniteError> {
-        if ![COMMAND_SCHEMA, COMMAND_SCHEMA_V2].contains(&self.command_schema.as_str()) {
+        if ![
+            COMMAND_SCHEMA,
+            COMMAND_SCHEMA_V2,
+            COMMAND_SCHEMA_V3,
+            COMMAND_SCHEMA_V4,
+            COMMAND_SCHEMA_V5,
+            COMMAND_SCHEMA_V6,
+        ]
+        .contains(&self.command_schema.as_str())
+        {
             return Err(invalid("unsupported finite command schema"));
         }
-        if (self.command_schema == COMMAND_SCHEMA_V2) != self.expected_branch.is_some() {
+        let root = matches!(
+            self.command,
+            FiniteCommand::Language {
+                action: LanguageAction::CreateRoot { .. },
+                ..
+            }
+        );
+        let requires_branch = self.command_schema != COMMAND_SCHEMA
+            && !(self.command_schema == COMMAND_SCHEMA_V4 && root);
+        if requires_branch != self.expected_branch.is_some() {
             return Err(invalid("command version/expected branch mismatch"));
         }
         if matches!(
             self.command,
             FiniteCommand::ForkBranch { .. } | FiniteCommand::SelectBranch { .. }
-        ) && self.command_schema != COMMAND_SCHEMA_V2
+        ) && self.command_schema == COMMAND_SCHEMA
         {
             return Err(invalid("branch commands require v2"));
+        }
+        if matches!(
+            self.command,
+            FiniteCommand::CanonConfirm { .. } | FiniteCommand::CanonRevoke { .. }
+        ) && ![
+            COMMAND_SCHEMA_V3,
+            COMMAND_SCHEMA_V4,
+            COMMAND_SCHEMA_V5,
+            COMMAND_SCHEMA_V6,
+        ]
+        .contains(&self.command_schema.as_str())
+        {
+            return Err(invalid("canon commands require v3"));
+        }
+        let lexical_action = matches!(
+            &self.command,
+            FiniteCommand::Language {
+                action: LanguageAction::EnableLexicon { .. }
+                    | LanguageAction::CoinNoun { .. }
+                    | LanguageAction::AddNounSense { .. },
+                ..
+            }
+        );
+        let lexical_sample = self.command.samples().iter().any(|change| {
+            matches!(
+                change,
+                SampleChange::Add {
+                    input: SampleInput::LexicalMeaningRequest { .. },
+                    ..
+                }
+            )
+        });
+        let lexical_binding = matches!(
+            &self.command,
+            FiniteCommand::CanonConfirm {
+                binding: CanonBinding::Sense { .. } | CanonBinding::LexicalMeaning { .. },
+                ..
+            }
+        );
+        if (lexical_action || lexical_sample || lexical_binding)
+            && ![COMMAND_SCHEMA_V5, COMMAND_SCHEMA_V6].contains(&self.command_schema.as_str())
+        {
+            return Err(invalid("lexical commands require v5"));
+        }
+        let reference = matches!(
+            &self.command,
+            FiniteCommand::ReferenceWorkspace { .. }
+                | FiniteCommand::Language {
+                    action: LanguageAction::EnableReference { .. }
+                        | LanguageAction::CoinName { .. }
+                        | LanguageAction::SetDeicticWords { .. },
+                    ..
+                }
+                | FiniteCommand::CanonConfirm {
+                    binding: CanonBinding::NamedReferent { .. }
+                        | CanonBinding::ReferenceMeaning { .. },
+                    ..
+                }
+        ) || self.command.samples().iter().any(|change| {
+            matches!(
+                change,
+                SampleChange::Add {
+                    input: SampleInput::ReferenceSurfaceText { .. }
+                        | SampleInput::ReferenceMeaningRequest { .. },
+                    ..
+                }
+            )
+        });
+        if reference && self.command_schema != COMMAND_SCHEMA_V6 {
+            return Err(invalid("Reference commands require v6"));
+        }
+        if self.command_schema == COMMAND_SCHEMA_V6 {
+            self.command.normalized()?;
         }
         text(&self.idempotency_key, "idempotency key", 128)?;
         text(&self.author_reason, "author reason", 2048)?;
@@ -178,7 +443,12 @@ impl FiniteRequest {
                 spec.validate()?;
                 if self.expected_history.is_some()
                     || self.expected_authority.is_some()
-                    || self.command_schema != COMMAND_SCHEMA
+                    || self.command_schema
+                        != if spec.is_configured() {
+                            COMMAND_SCHEMA_V4
+                        } else {
+                            COMMAND_SCHEMA
+                        }
                 {
                     return Err(invalid("root request must declare empty authority/history"));
                 }
@@ -207,6 +477,18 @@ impl FiniteRequest {
     deny_unknown_fields
 )]
 pub enum LedgerResult {
+    ReferenceCommit {
+        transition: Box<LedgerResult>,
+        active_branch: BranchId,
+        #[serde(deserialize_with = "required_option")]
+        parent_reference_workspace: Option<ObjectHash>,
+        result_reference_workspace: ObjectHash,
+    },
+    ReferenceWorkspaceCommit {
+        language_head: HistoryHead,
+        parent_samples: ObjectHash,
+        result_samples: ObjectHash,
+    },
     LanguageCommit {
         parent_head: Option<HistoryHead>,
         result_head: HistoryHead,
@@ -226,19 +508,32 @@ pub enum LedgerResult {
         branch_state: BranchStateHash,
         samples_root: ObjectHash,
     },
+    CanonCommit {
+        language_head: HistoryHead,
+        active_branch: BranchId,
+        parent_samples: ObjectHash,
+        result_samples: ObjectHash,
+        confirmation_id: CanonId,
+    },
 }
 impl LedgerResult {
     pub fn language_head(&self) -> &HistoryHead {
         match self {
+            Self::ReferenceCommit { transition, .. } => transition.language_head(),
+            Self::ReferenceWorkspaceCommit { language_head, .. } => language_head,
             Self::LanguageCommit { result_head, .. } => result_head,
-            Self::WorkspaceCommit { language_head, .. } => language_head,
+            Self::WorkspaceCommit { language_head, .. }
+            | Self::CanonCommit { language_head, .. } => language_head,
             Self::BranchCommit { result_head, .. } => result_head,
         }
     }
     pub fn samples_root(&self) -> &ObjectHash {
         match self {
+            Self::ReferenceCommit { transition, .. } => transition.samples_root(),
+            Self::ReferenceWorkspaceCommit { result_samples, .. } => result_samples,
             Self::LanguageCommit { result_samples, .. }
-            | Self::WorkspaceCommit { result_samples, .. } => result_samples,
+            | Self::WorkspaceCommit { result_samples, .. }
+            | Self::CanonCommit { result_samples, .. } => result_samples,
             Self::BranchCommit { samples_root, .. } => samples_root,
         }
     }
@@ -270,10 +565,79 @@ pub struct FiniteProject {
     proof: ProofDocument,
     ledger: LedgerDocument,
     samples: SamplesDocument,
-    states: BTreeMap<HistoryHead, PreviewLanguage>,
+    pub(super) states: BTreeMap<HistoryHead, HeadState>,
     root_spec: RootSpec,
+    pub(super) reference_workspace: Option<ReferenceWorkspace>,
 }
 impl FiniteProject {
+    pub fn is_configured(&self) -> bool {
+        self.root_spec.is_configured()
+    }
+    pub fn command_schema(&self) -> &'static str {
+        if self.is_reference_format() {
+            COMMAND_SCHEMA_V6
+        } else if self.has_lexical_history() {
+            COMMAND_SCHEMA_V5
+        } else if self.is_configured() {
+            COMMAND_SCHEMA_V4
+        } else if self.has_canon_history() {
+            COMMAND_SCHEMA_V3
+        } else if self.is_branched() {
+            COMMAND_SCHEMA_V2
+        } else {
+            COMMAND_SCHEMA
+        }
+    }
+    /// Format history and active-head activation are separate facts.
+    pub fn has_lexical_history(&self) -> bool {
+        self.history
+            .revisions
+            .iter()
+            .any(|r| matches!(r.action, LanguageAction::EnableLexicon { .. }))
+    }
+    pub fn lexical_component(&self) -> Option<&crate::preview::lexical::LexicalLanguage> {
+        self.states[self.head()].lexical()
+    }
+    pub fn lexical_component_at(
+        &self,
+        head: &HistoryHead,
+    ) -> Option<&crate::preview::lexical::LexicalLanguage> {
+        self.states.get(head).and_then(HeadState::lexical)
+    }
+    pub fn lexical_contract_at(
+        &self,
+        head: &HistoryHead,
+    ) -> Option<&super::lexical::LexicalContract> {
+        self.states.get(head).and_then(HeadState::contract)
+    }
+    /// Current full relation, including lexical senses and their ambiguity.
+    pub fn evaluate(&self, input: &SampleInput) -> Result<SampleEvaluation, FiniteError> {
+        self.evaluate_at(self.head(), input)
+    }
+    pub fn evaluate_at(
+        &self,
+        head: &HistoryHead,
+        input: &SampleInput,
+    ) -> Result<SampleEvaluation, FiniteError> {
+        let snapshot = input
+            .context_input()
+            .map(|input| self.snapshot_context(input.clone()))
+            .transpose()?;
+        let context = snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.context(self.project_id()))
+            .transpose()?;
+        self.states
+            .get(head)
+            .ok_or_else(|| invalid("unknown evaluation head"))?
+            .evaluate(input, false, context.as_ref())
+    }
+    pub fn has_canon_history(&self) -> bool {
+        self.samples.canon.is_some()
+    }
+    pub fn canon(&self) -> Option<&CanonJournal> {
+        self.samples.canon.as_ref()
+    }
     pub fn is_branched(&self) -> bool {
         self.history.branch_state.is_some()
     }
@@ -329,15 +693,16 @@ impl FiniteProject {
     pub fn lexeme_id(&self, lexeme: crate::preview::Lexeme) -> FiniteLexemeId {
         FiniteLexemeId::new(
             self.language_id().clone(),
-            self.language().profile(),
+            self.bootstrap_language().profile(),
             lexeme,
         )
     }
-    pub fn language(&self) -> &PreviewLanguage {
-        &self.states[self.head()]
+    /// Bootstrap component for identity/legacy tooling, not the active relation.
+    pub fn bootstrap_language(&self) -> &PreviewLanguage {
+        self.states[self.head()].bootstrap()
     }
-    pub fn language_at(&self, head: &HistoryHead) -> Option<&PreviewLanguage> {
-        self.states.get(head)
+    pub fn bootstrap_language_at(&self, head: &HistoryHead) -> Option<&PreviewLanguage> {
+        self.states.get(head).map(HeadState::bootstrap)
     }
     pub fn revisions(&self) -> &[Revision] {
         &self.history.revisions
@@ -360,7 +725,7 @@ impl FiniteProject {
                     sample_id: s.id.clone(),
                     source_head: s.source_head.clone(),
                     current_head: self.head().clone(),
-                    evaluation: evaluate(&s.input, self.language())?,
+                    evaluation: self.evaluate_record_at(self.head(), s)?,
                 })
             })
             .collect()
@@ -372,6 +737,10 @@ impl FiniteProject {
             dependencies: self.dependencies.object(),
             ledger: CanonicalObject::new(&self.ledger),
             samples: self.samples.object(),
+            reference_workspace: self
+                .reference_workspace
+                .as_ref()
+                .map(ReferenceWorkspace::object),
         }
     }
     /// Verify all raw hashes against manifest roots with CanonicalObject::checked
@@ -383,6 +752,11 @@ impl FiniteProject {
             proof: parse(objects.proof.bytes())?,
             ledger: parse(objects.ledger.bytes())?,
             samples: parse(objects.samples.bytes())?,
+            reference_workspace: objects
+                .reference_workspace
+                .as_ref()
+                .map(|o| parse(o.bytes()))
+                .transpose()?,
         };
         let project = Self::validate(bundle)?;
         if project.objects() != *objects {
@@ -408,10 +782,26 @@ impl FiniteProject {
             || self.language_id() != prior.language_id()
             || self.dependencies != prior.dependencies
             || (prior.is_branched() && !self.is_branched())
+            || (prior.has_canon_history() && !self.has_canon_history())
+            || (prior.has_lexical_history() && !self.has_lexical_history())
             || !self.history.revisions.starts_with(&prior.history.revisions)
             || !self.ledger.entries.starts_with(&prior.ledger.entries)
         {
             return Err(FiniteError::PrefixMismatch);
+        }
+        if let Some(before) = prior.canon() {
+            if !self
+                .canon()
+                .is_some_and(|after| after.decisions().starts_with(before.decisions()))
+            {
+                return Err(FiniteError::PrefixMismatch);
+            }
+        }
+        if let Some(before) = &prior.reference_workspace {
+            self.reference_workspace
+                .as_ref()
+                .ok_or(FiniteError::PrefixMismatch)?
+                .verify_extension_of(before)?;
         }
         Ok(())
     }
@@ -444,18 +834,62 @@ impl FiniteProject {
     fn validate(bundle: Bundle) -> Result<Self, FiniteError> {
         bundle.dependencies.validate()?;
         let branched = bundle.history.branch_state.is_some();
+        let canon = bundle.samples.canon.is_some();
+        let configured = bundle.dependencies.is_configured();
+        let lexical = bundle
+            .history
+            .revisions
+            .iter()
+            .any(|r| matches!(r.action, LanguageAction::EnableLexicon { .. }));
+        let reference = bundle.reference_workspace.is_some();
+        if bundle
+            .reference_workspace
+            .as_ref()
+            .is_some_and(|w| w.project_id() != &bundle.history.project_id)
+        {
+            return Err(invalid("reference workspace project scope"));
+        }
         if bundle.history.schema_version
-            != if branched {
+            != if reference {
+                HISTORY_SCHEMA_V5
+            } else if lexical {
+                HISTORY_SCHEMA_V4
+            } else if configured {
+                HISTORY_SCHEMA_V3
+            } else if branched {
                 HISTORY_SCHEMA_V2
             } else {
                 HISTORY_SCHEMA
             }
             || bundle.ledger.schema_version
-                != if branched {
+                != if reference {
+                    LEDGER_SCHEMA_V6
+                } else if lexical {
+                    LEDGER_SCHEMA_V5
+                } else if configured {
+                    LEDGER_SCHEMA_V4
+                } else if canon {
+                    LEDGER_SCHEMA_V3
+                } else if branched {
                     LEDGER_SCHEMA_V2
                 } else {
                     LEDGER_SCHEMA
                 }
+            || bundle.samples.schema_version
+                != if reference {
+                    SAMPLES_SCHEMA_V4
+                } else if lexical {
+                    SAMPLES_SCHEMA_V3
+                } else if canon {
+                    SAMPLES_SCHEMA_V2
+                } else {
+                    SAMPLES_SCHEMA
+                }
+            || bundle
+                .samples
+                .canon
+                .as_ref()
+                .is_some_and(|journal| journal.decisions().is_empty())
             || bundle.ledger.entries.is_empty()
         {
             return Err(invalid("history/ledger branch version or empty ledger"));
@@ -484,6 +918,7 @@ impl FiniteProject {
             || project.proof != bundle.proof
             || project.ledger != bundle.ledger
             || project.samples != bundle.samples
+            || project.reference_workspace != bundle.reference_workspace
         {
             return Err(FiniteError::ReplayMismatch(
                 "complete replayed project graph",
@@ -501,6 +936,12 @@ struct Bundle {
     proof: ProofDocument,
     ledger: LedgerDocument,
     samples: SamplesDocument,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_option"
+    )]
+    reference_workspace: Option<ReferenceWorkspace>,
 }
 impl Serialize for FiniteProject {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -510,31 +951,54 @@ impl Serialize for FiniteProject {
             proof: self.proof.clone(),
             ledger: self.ledger.clone(),
             samples: self.samples.clone(),
+            reference_workspace: self.reference_workspace.clone(),
         }
         .serialize(serializer)
     }
 }
 
-fn execute_action(
+pub(super) fn execute_action(
     current: Option<&PreviewLanguage>,
     action: &LanguageAction,
 ) -> Result<(PreviewLanguage, RunEvidence), FiniteError> {
     match (current, action) {
         (None, LanguageAction::CreateRoot { spec }) => {
             spec.validate()?;
-            let (root, draws) = PreviewLanguage::generate_budgeted_for(
-                spec.profile_id()?,
-                spec.seed(),
-                ROOT_RAW_DRAW_BUDGET,
-            )
-            .map_err(|_| FiniteError::RngStreamExhausted)?;
+            let (root, draws) = if let Some(generation) = spec.generation() {
+                PreviewLanguage::generate_configured_for(
+                    spec.profile_id()?,
+                    spec.seed(),
+                    generation.clone(),
+                    ROOT_RAW_DRAW_BUDGET,
+                )
+                .map_err(|e| match e {
+                    crate::preview::sound_design::Error::Random(_) => {
+                        FiniteError::RngStreamExhausted
+                    }
+                    _ => invalid(e.to_string()),
+                })?
+            } else {
+                PreviewLanguage::generate_budgeted_for(
+                    spec.profile_id()?,
+                    spec.seed(),
+                    ROOT_RAW_DRAW_BUDGET,
+                )
+                .map_err(|_| FiniteError::RngStreamExhausted)?
+            };
             let root = root
                 .evolve(&[], spec.spelling())
                 .map_err(|e| invalid(e.to_string()))?;
             Ok((
                 root,
                 RunEvidence {
-                    rng_stream: Some(spec.profile_id()?.lexicon_rng_path().into()),
+                    rng_stream: Some(
+                        if spec.is_configured() {
+                            crate::preview::sound_design::rng_path(spec.profile_id()?)
+                        } else {
+                            spec.profile_id()?.lexicon_rng_path()
+                        }
+                        .into(),
+                    ),
                     raw_draw_budget: Some(ROOT_RAW_DRAW_BUDGET),
                     consumed_raw_draws: draws,
                 },
@@ -605,6 +1069,7 @@ impl FiniteTransaction {
                 proof: value.proof.clone(),
                 ledger: value.ledger.clone(),
                 samples: value.samples.clone(),
+                reference_workspace: value.reference_workspace.clone(),
             })?;
         }
         Ok(tx)
@@ -624,7 +1089,67 @@ impl FiniteTransaction {
             }
         }
         if let Some(prior) = current {
-            if request.command_schema == COMMAND_SCHEMA_V2 {
+            if prior.is_reference_format() || request.command_schema == COMMAND_SCHEMA_V6 {
+                if request.command_schema != COMMAND_SCHEMA_V6
+                    || request.expected_branch.as_ref() != Some(&prior.active_branch())
+                {
+                    return Err(invalid("reference-format request version/branch mismatch"));
+                }
+                let first = matches!(
+                    &request.command,
+                    FiniteCommand::Language {
+                        action: LanguageAction::EnableReference { .. },
+                        ..
+                    }
+                ) || matches!(&request.command,FiniteCommand::ReferenceWorkspace{action} if action.permits_upgrade());
+                if !prior.is_reference_format() && !first {
+                    return Err(invalid(
+                        "first v6 commit must declare Referent,save Scene or enable Reference",
+                    ));
+                }
+            } else if prior.has_lexical_history() || request.command_schema == COMMAND_SCHEMA_V5 {
+                if request.command_schema != COMMAND_SCHEMA_V5 {
+                    return Err(invalid("lexical-format project requires v5 request"));
+                }
+                if request.expected_branch.as_ref() != Some(&prior.active_branch()) {
+                    return Err(invalid("expected branch mismatch"));
+                }
+                if !prior.has_lexical_history()
+                    && !matches!(
+                        &request.command,
+                        FiniteCommand::Language {
+                            action: LanguageAction::EnableLexicon { .. },
+                            ..
+                        }
+                    )
+                {
+                    return Err(invalid("first v5 commit must explicitly enable lexicon"));
+                }
+            } else if prior.is_configured() {
+                if request.command_schema != COMMAND_SCHEMA_V4 {
+                    return Err(invalid("configured project requires v4 request"));
+                }
+                if request.expected_branch.as_ref() != Some(&prior.active_branch()) {
+                    return Err(invalid("expected branch mismatch"));
+                }
+            } else if request.command_schema == COMMAND_SCHEMA_V4 {
+                return Err(invalid(
+                    "v4 cannot implicitly upgrade an unconfigured project",
+                ));
+            } else if request.command_schema == COMMAND_SCHEMA_V3 {
+                if request.expected_branch.as_ref() != Some(&prior.active_branch()) {
+                    return Err(invalid("expected branch mismatch"));
+                }
+                if !prior.has_canon_history()
+                    && !matches!(request.command, FiniteCommand::CanonConfirm { .. })
+                {
+                    return Err(invalid(
+                        "first v3 commit must explicitly confirm author canon",
+                    ));
+                }
+            } else if prior.has_canon_history() {
+                return Err(invalid("canon-enabled project requires a v3 request"));
+            } else if request.command_schema == COMMAND_SCHEMA_V2 {
                 if request.expected_branch.as_ref() != Some(&prior.active_branch()) {
                     return Err(invalid("expected branch mismatch"));
                 }
@@ -645,17 +1170,13 @@ impl FiniteTransaction {
         let mut reserved: BTreeSet<_> = current
             .into_iter()
             .flat_map(|p| p.ledger())
-            .flat_map(|e| e.request.command.samples())
-            .filter_map(|change| match change {
-                SampleChange::Add { id, .. } => Some(id.clone()),
-                _ => None,
-            })
+            .flat_map(|e| e.request.command.new_source_ids())
+            .cloned()
             .collect();
-        for change in request.command.samples() {
-            if let SampleChange::Add { id, .. } = change {
-                if !reserved.insert(id.clone()) {
-                    return Err(invalid("sample identity cannot be reused"));
-                }
+        let previously_reserved = reserved.clone();
+        for id in request.command.new_source_ids() {
+            if !reserved.insert(id.clone()) {
+                return Err(invalid("sample identity cannot be reused"));
             }
         }
         let dependencies = if let Some(prior) = current {
@@ -665,7 +1186,7 @@ impl FiniteTransaction {
             ..
         } = &request.command
         {
-            DependencyLock::for_profile(spec.profile_id()?)
+            DependencyLock::for_spec(spec)?
         } else {
             return Err(invalid("first command must create a root"));
         };
@@ -673,7 +1194,12 @@ impl FiniteTransaction {
         let mut history = current
             .map(|p| p.history.clone())
             .unwrap_or_else(|| HistoryDocument {
-                schema_version: HISTORY_SCHEMA.into(),
+                schema_version: if dependencies.is_configured() {
+                    HISTORY_SCHEMA_V3
+                } else {
+                    HISTORY_SCHEMA
+                }
+                .into(),
                 project_id: request.project_id.clone(),
                 language_id: request.language_id.clone(),
                 dependencies: dep.clone(),
@@ -683,32 +1209,49 @@ impl FiniteTransaction {
         let mut ledger = current
             .map(|p| p.ledger.clone())
             .unwrap_or_else(|| LedgerDocument {
-                schema_version: LEDGER_SCHEMA.into(),
+                schema_version: if dependencies.is_configured() {
+                    LEDGER_SCHEMA_V4
+                } else {
+                    LEDGER_SCHEMA
+                }
+                .into(),
                 project_id: request.project_id.clone(),
                 language_id: request.language_id.clone(),
                 entries: vec![],
             });
-        let samples = current
+        let mut samples = current
             .map(|p| p.samples.clone())
             .unwrap_or_else(|| SamplesDocument::empty(&request.project_id, &request.language_id));
         let mut states = current.map(|p| p.states.clone()).unwrap_or_default();
+        let mut workspace = current.and_then(|p| p.reference_workspace.clone());
+        let parent_reference_workspace = workspace.as_ref().map(|w| w.object().hash().clone());
+        if request.command_schema == COMMAND_SCHEMA_V6 && workspace.is_none() {
+            workspace = Some(ReferenceWorkspace::empty(request.project_id.clone()));
+        }
         let before = samples.object().hash().clone();
         let request_hash = request.request_hash()?;
-        let (proof, after, result, evidence) = match &request.command {
+        if request.command_schema == COMMAND_SCHEMA_V5 {
+            history.schema_version = HISTORY_SCHEMA_V4.into();
+            ledger.schema_version = LEDGER_SCHEMA_V5.into();
+            samples.schema_version = SAMPLES_SCHEMA_V3.into();
+        }
+        if request.command_schema == COMMAND_SCHEMA_V6 {
+            history.schema_version = HISTORY_SCHEMA_V5.into();
+            ledger.schema_version = LEDGER_SCHEMA_V6.into();
+            samples.schema_version = SAMPLES_SCHEMA_V4.into();
+        }
+        let (proof, after, mut result, evidence) = match &request.command {
             FiniteCommand::Language { action, .. } => {
-                let (language, evidence) = execute_action(current.map(|p| p.language()), action)?;
+                let (language, evidence) = HeadState::execute(current, action)?;
                 let root_spec = match action {
                     LanguageAction::CreateRoot { spec } => spec,
                     _ => current
                         .map(|p| &p.root_spec)
                         .ok_or_else(|| invalid("missing root"))?,
                 };
-                let (state, materialization) = semantic(
-                    &request.project_id,
-                    &request.language_id,
-                    root_spec,
-                    &language,
-                )?;
+                let (state, materialization) =
+                    language.semantic(&request.project_id, &request.language_id, root_spec)?;
+                let proof_schema = language.proof_schema(&dependencies)?;
                 let mut revision = Revision {
                     sequence: history.revisions.len() as u64,
                     parent_head: parent.clone(),
@@ -731,8 +1274,14 @@ impl FiniteTransaction {
                         Some(branches.advanced(&head, prior.head(), &prior.parents())?);
                 }
                 states.insert(head.clone(), language);
-                let after =
-                    change_samples(&samples, request.command.samples(), &head, &states, &dep)?;
+                let after = change_samples(
+                    &samples,
+                    request.command.samples(),
+                    &head,
+                    &states,
+                    &dep,
+                    workspace.as_ref(),
+                )?;
                 let result = LedgerResult::LanguageCommit {
                     parent_head: parent,
                     result_head: head.clone(),
@@ -741,7 +1290,7 @@ impl FiniteTransaction {
                     result_samples: after.object().hash().clone(),
                 };
                 let proof = ProofDocument {
-                    schema_version: state_proof_schema(dependencies.profile_id()?).into(),
+                    schema_version: proof_schema.into(),
                     project_id: request.project_id.clone(),
                     language_id: request.language_id.clone(),
                     history_head: head,
@@ -759,6 +1308,7 @@ impl FiniteTransaction {
                     prior.head(),
                     &states,
                     &dep,
+                    workspace.as_ref(),
                 )?;
                 if after == samples {
                     return Err(invalid("workspace commit must change samples artifact"));
@@ -796,14 +1346,15 @@ impl FiniteTransaction {
                 };
                 let head = next.active()?.head().clone();
                 let language = prior
-                    .language_at(&head)
+                    .states
+                    .get(&head)
                     .ok_or_else(|| invalid("unknown selected head"))?;
-                let (state, materialization) = semantic(
+                let (state, materialization) = language.semantic(
                     prior.project_id(),
                     prior.language_id(),
                     prior.root_spec(),
-                    language,
                 )?;
+                let proof_schema = language.proof_schema(&dependencies)?;
                 let result = LedgerResult::BranchCommit {
                     parent_head: prior.head().clone(),
                     result_head: head.clone(),
@@ -812,7 +1363,7 @@ impl FiniteTransaction {
                     samples_root: before,
                 };
                 let proof = ProofDocument {
-                    schema_version: state_proof_schema(dependencies.profile_id()?).into(),
+                    schema_version: proof_schema.into(),
                     project_id: prior.project_id().clone(),
                     language_id: prior.language_id().clone(),
                     history_head: head,
@@ -820,12 +1371,181 @@ impl FiniteTransaction {
                     dependencies: dep.clone(),
                     materialization,
                 };
-                history.schema_version = HISTORY_SCHEMA_V2.into();
+                history.schema_version = if request.command_schema == COMMAND_SCHEMA_V6 {
+                    HISTORY_SCHEMA_V5
+                } else if prior.has_lexical_history() {
+                    HISTORY_SCHEMA_V4
+                } else if prior.is_configured() {
+                    HISTORY_SCHEMA_V3
+                } else {
+                    HISTORY_SCHEMA_V2
+                }
+                .into();
                 history.branch_state = Some(next);
-                ledger.schema_version = LEDGER_SCHEMA_V2.into();
+                if !prior.has_lexical_history()
+                    && !prior.has_canon_history()
+                    && !prior.is_configured()
+                    && !prior.is_reference_format()
+                {
+                    ledger.schema_version = LEDGER_SCHEMA_V2.into();
+                }
                 (proof, samples, result, RunEvidence::deterministic())
             }
+            FiniteCommand::CanonConfirm { .. } | FiniteCommand::CanonRevoke { .. } => {
+                let prior = current.ok_or_else(|| invalid("canon operation requires a root"))?;
+                let (id, action) = match &request.command {
+                    FiniteCommand::CanonConfirm {
+                        id,
+                        sample_id,
+                        expected_source_hash,
+                        binding,
+                    } => (
+                        id,
+                        CanonAction::Confirm {
+                            id: id.clone(),
+                            sample_id: sample_id.clone(),
+                            expected_source_hash: expected_source_hash.clone(),
+                            binding: Box::new(binding.normalized()?),
+                        },
+                    ),
+                    FiniteCommand::CanonRevoke { id } => {
+                        (id, CanonAction::Revoke { id: id.clone() })
+                    }
+                    _ => unreachable!(),
+                };
+                let journal = samples.canon.clone().unwrap_or_default().apply(
+                    prior,
+                    action,
+                    request.operation_id.clone(),
+                    request.run_id.clone(),
+                    request.author_reason.clone(),
+                )?;
+                let mut after = samples;
+                after.schema_version = if request.command_schema == COMMAND_SCHEMA_V6 {
+                    SAMPLES_SCHEMA_V4
+                } else if prior.has_lexical_history() {
+                    SAMPLES_SCHEMA_V3
+                } else {
+                    SAMPLES_SCHEMA_V2
+                }
+                .into();
+                after.canon = Some(journal);
+                let result = LedgerResult::CanonCommit {
+                    language_head: prior.head().clone(),
+                    active_branch: prior.active_branch(),
+                    parent_samples: before,
+                    result_samples: after.object().hash().clone(),
+                    confirmation_id: id.clone(),
+                };
+                ledger.schema_version = if request.command_schema == COMMAND_SCHEMA_V6 {
+                    LEDGER_SCHEMA_V6
+                } else if prior.has_lexical_history() {
+                    LEDGER_SCHEMA_V5
+                } else if prior.is_configured() {
+                    LEDGER_SCHEMA_V4
+                } else {
+                    LEDGER_SCHEMA_V3
+                }
+                .into();
+                (
+                    prior.proof.clone(),
+                    after,
+                    result,
+                    RunEvidence::deterministic(),
+                )
+            }
+            FiniteCommand::ReferenceWorkspace { action } => {
+                let prior = current.ok_or_else(|| invalid("reference workspace requires root"))?;
+                let at = DecisionContext {
+                    head: prior.head().clone(),
+                    branch: prior.active_branch(),
+                    operation_id: request.operation_id.clone(),
+                    run_id: request.run_id.clone(),
+                    reason: request.author_reason.clone(),
+                };
+                let before_workspace = workspace.as_ref().expect("v6 workspace");
+                let next = match action {
+                    ReferenceWorkspaceAction::DeclareReferent {
+                        id,
+                        label,
+                        definition,
+                    } => before_workspace.declare(
+                        id.clone(),
+                        label.clone(),
+                        definition.clone(),
+                        at,
+                    )?,
+                    ReferenceWorkspaceAction::UpdateReferent {
+                        id,
+                        expected_revision,
+                        label,
+                        definition,
+                    } => before_workspace.update_referent(
+                        id.clone(),
+                        expected_revision,
+                        label.clone(),
+                        definition.clone(),
+                        at,
+                    )?,
+                    ReferenceWorkspaceAction::SaveScene { request: scene } => before_workspace
+                        .save_scene(
+                            scene,
+                            at,
+                            &previously_reserved,
+                            |source| {
+                                build_source(
+                                    &source.id,
+                                    &source.input,
+                                    &source.annotation,
+                                    &source.source,
+                                    prior.language_id(),
+                                    prior.head(),
+                                    &states,
+                                    &dep,
+                                    Some(before_workspace),
+                                )
+                            },
+                            |id| {
+                                prior
+                                    .resolve_source_record(id)
+                                    .map(|record| record.cloned())
+                            },
+                        )?,
+                };
+                if &next == before_workspace {
+                    return Err(invalid("reference workspace must change"));
+                }
+                workspace = Some(next);
+                let result = LedgerResult::ReferenceWorkspaceCommit {
+                    language_head: prior.head().clone(),
+                    parent_samples: before,
+                    result_samples: samples.object().hash().clone(),
+                };
+                (
+                    prior.proof.clone(),
+                    samples,
+                    result,
+                    RunEvidence::deterministic(),
+                )
+            }
         };
+        if request.command_schema == COMMAND_SCHEMA_V6 {
+            result = LedgerResult::ReferenceCommit {
+                transition: Box::new(result),
+                active_branch: history
+                    .branch_state
+                    .as_ref()
+                    .map(|b| b.active().expect("valid branch").id().clone())
+                    .unwrap_or_else(BranchId::main),
+                parent_reference_workspace,
+                result_reference_workspace: workspace
+                    .as_ref()
+                    .expect("v6 workspace")
+                    .object()
+                    .hash()
+                    .clone(),
+            };
+        }
         ledger.entries.push(LedgerEntry {
             request,
             request_hash,
@@ -849,6 +1569,7 @@ impl FiniteTransaction {
             samples: after,
             states,
             root_spec,
+            reference_workspace: workspace,
         };
         if let Some(prior) = current {
             project.verify_extension_of(prior)?;

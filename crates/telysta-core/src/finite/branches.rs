@@ -452,7 +452,7 @@ mod tests {
             .unwrap()
             .into_project();
             let reopened = FiniteProject::load_objects(&main.objects()).unwrap();
-            let source = reopened.language_at(root.head()).unwrap();
+            let source = reopened.bootstrap_language_at(root.head()).unwrap();
             let branch = source
                 .evolve(
                     &[BuiltinChange::FinalFrontVowelLoss.rule()],
@@ -460,7 +460,7 @@ mod tests {
                 )
                 .unwrap();
             let incorrect_last = reopened
-                .language()
+                .bootstrap_language()
                 .evolve(
                     &[BuiltinChange::FinalFrontVowelLoss.rule()],
                     source.spelling_mode(),
@@ -471,7 +471,7 @@ mod tests {
                 incorrect_last.pronunciation(Lexeme::Noun(noun))
             );
             assert_eq!(branch.rules().len(), 1);
-            assert_eq!(reopened.language().rules().len(), 1);
+            assert_eq!(reopened.bootstrap_language().rules().len(), 1);
             assert_eq!(source.rules().len(), 0);
             assert_eq!(branch.profile(), profile);
             assert_eq!(reopened.objects(), main.objects());

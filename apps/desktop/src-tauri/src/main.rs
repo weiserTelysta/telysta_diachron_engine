@@ -311,6 +311,16 @@ fn validate_blueprint(
 }
 
 #[tauri::command]
+async fn language_creation_options(
+    request_json: String,
+) -> Result<
+    CommandResponse<telysta_application::creation::CreationOptions>,
+    telysta_application::creation::CreationError,
+> {
+    telysta_application::creation::language_creation_options(&request_json)
+}
+
+#[tauri::command]
 async fn preview_language(
     request_json: String,
 ) -> Result<
@@ -507,6 +517,7 @@ fn main() {
             refresh_project,
             close_project,
             validate_blueprint,
+            language_creation_options,
             preview_language,
             finite_project,
             render_speech

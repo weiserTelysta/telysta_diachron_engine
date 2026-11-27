@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use telysta_core::{
     preview::{
         history::{BuiltinChange, SoundRule, SpellingMode, HISTORY_SCHEMA},
+        sound_design::{self, SoundDesign, SoundDesignReport},
         ExpressionGap, Lexeme, Meaning, Noun, Predicate, PreviewLanguage, ProfileId, Utterance,
     },
     CommandResponse,
@@ -11,6 +12,7 @@ use telysta_core::{
 pub const REQUEST_SCHEMA: &str = "telysta-language-preview-request.v1";
 pub const REQUEST_SCHEMA_V2: &str = "telysta-language-preview-request.v2";
 pub const REQUEST_SCHEMA_V3: &str = "telysta-language-preview-request.v3";
+pub const REQUEST_SCHEMA_V4: &str = "telysta-language-preview-request.v4";
 const REPORT_SCHEMA: &str = "telysta-language-preview-report.v1";
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +50,19 @@ struct PreviewRequestV3 {
     analyze_text: Option<String>,
     sound_changes: Vec<BuiltinChange>,
     spelling_mode: SpellingMode,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PreviewRequestV4 {
+    schema_version: String,
+    profile: ProfileId,
+    root_seed: String,
+    meaning: Meaning,
+    analyze_text: Option<String>,
+    sound_changes: Vec<BuiltinChange>,
+    spelling_mode: SpellingMode,
+    generation: SoundDesign,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +136,8 @@ pub struct PreviewReport {
     pub manual_markdown: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<HistoryReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound_design: Option<SoundDesignReport>,
 }
 
 #[derive(Debug, Serialize)]
@@ -168,56 +185,82 @@ pub fn preview_language(
     }
     let version: RequestVersion = serde_json::from_str(request_json)
         .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
-    let (request, changes, spelling, v2, profile) = match version.schema_version.as_str() {
-        REQUEST_SCHEMA => (
-            serde_json::from_str::<PreviewRequest>(request_json)
-                .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?,
-            Vec::new(),
-            SpellingMode::Phonemic,
-            false,
-            ProfileId::AgglutinativeV1,
-        ),
-        REQUEST_SCHEMA_V2 => {
-            let raw: PreviewRequestV2 = serde_json::from_str(request_json)
-                .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
-            (
-                PreviewRequest {
-                    schema_version: raw.schema_version,
-                    root_seed: raw.root_seed,
-                    meaning: raw.meaning,
-                    analyze_text: raw.analyze_text,
-                },
-                raw.sound_changes,
-                raw.spelling_mode,
-                true,
+    let (request, changes, spelling, v2, profile, generation) =
+        match version.schema_version.as_str() {
+            REQUEST_SCHEMA => (
+                serde_json::from_str::<PreviewRequest>(request_json)
+                    .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?,
+                Vec::new(),
+                SpellingMode::Phonemic,
+                false,
                 ProfileId::AgglutinativeV1,
-            )
-        }
-        REQUEST_SCHEMA_V3 => {
-            let raw: PreviewRequestV3 = serde_json::from_str(request_json)
-                .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
-            (
-                PreviewRequest {
-                    schema_version: raw.schema_version,
-                    root_seed: raw.root_seed,
-                    meaning: raw.meaning,
-                    analyze_text: raw.analyze_text,
-                },
-                raw.sound_changes,
-                raw.spelling_mode,
-                true,
-                raw.profile,
-            )
-        }
-        _ => {
-            return Err(PreviewError::new(
-                "unsupported_schema",
-                "不支持的预览请求版本。",
-            ))
-        }
-    };
-    debug_assert!([REQUEST_SCHEMA, REQUEST_SCHEMA_V2, REQUEST_SCHEMA_V3]
-        .contains(&request.schema_version.as_str()));
+                None,
+            ),
+            REQUEST_SCHEMA_V2 => {
+                let raw: PreviewRequestV2 = serde_json::from_str(request_json)
+                    .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
+                (
+                    PreviewRequest {
+                        schema_version: raw.schema_version,
+                        root_seed: raw.root_seed,
+                        meaning: raw.meaning,
+                        analyze_text: raw.analyze_text,
+                    },
+                    raw.sound_changes,
+                    raw.spelling_mode,
+                    true,
+                    ProfileId::AgglutinativeV1,
+                    None,
+                )
+            }
+            REQUEST_SCHEMA_V3 => {
+                let raw: PreviewRequestV3 = serde_json::from_str(request_json)
+                    .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
+                (
+                    PreviewRequest {
+                        schema_version: raw.schema_version,
+                        root_seed: raw.root_seed,
+                        meaning: raw.meaning,
+                        analyze_text: raw.analyze_text,
+                    },
+                    raw.sound_changes,
+                    raw.spelling_mode,
+                    true,
+                    raw.profile,
+                    None,
+                )
+            }
+            REQUEST_SCHEMA_V4 => {
+                let raw: PreviewRequestV4 = serde_json::from_str(request_json)
+                    .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
+                (
+                    PreviewRequest {
+                        schema_version: raw.schema_version,
+                        root_seed: raw.root_seed,
+                        meaning: raw.meaning,
+                        analyze_text: raw.analyze_text,
+                    },
+                    raw.sound_changes,
+                    raw.spelling_mode,
+                    true,
+                    raw.profile,
+                    Some(raw.generation),
+                )
+            }
+            _ => {
+                return Err(PreviewError::new(
+                    "unsupported_schema",
+                    "不支持的预览请求版本。",
+                ))
+            }
+        };
+    debug_assert!([
+        REQUEST_SCHEMA,
+        REQUEST_SCHEMA_V2,
+        REQUEST_SCHEMA_V3,
+        REQUEST_SCHEMA_V4
+    ]
+    .contains(&request.schema_version.as_str()));
     let seed = request
         .root_seed
         .parse::<u64>()
@@ -229,7 +272,20 @@ pub fn preview_language(
                 "Seed 必须是 0–18446744073709551615 的规范十进制整数。",
             )
         })?;
-    let ancestor = PreviewLanguage::generate_for(profile, seed);
+    let ancestor = if let Some(generation) = generation {
+        PreviewLanguage::generate_configured_for(profile, seed, generation, 4096)
+            .map_err(|e| {
+                let code = if matches!(e, sound_design::Error::Random(_)) {
+                    "rng_stream_exhausted"
+                } else {
+                    "invalid_sound_design"
+                };
+                PreviewError::new(code, e.to_string())
+            })?
+            .0
+    } else {
+        PreviewLanguage::generate_for(profile, seed)
+    };
     let rules: Vec<_> = changes.into_iter().map(BuiltinChange::rule).collect();
     let language = ancestor
         .evolve(&rules, spelling)
@@ -347,7 +403,9 @@ pub(crate) fn report_from_language(
         .manual(&examples)
         .map_err(|gap| PreviewError::new(gap_code(&gap), gap.to_string()))?;
     Ok(PreviewReport {
-        schema_version: if language.profile() == ProfileId::IsolatingSvoV1 {
+        schema_version: if language.generation().is_some() {
+            "telysta-language-preview-report.v4"
+        } else if language.profile() == ProfileId::IsolatingSvoV1 {
             "telysta-language-preview-report.v3"
         } else if v2 {
             "telysta-language-preview-report.v2"
@@ -362,5 +420,6 @@ pub(crate) fn report_from_language(
         analyzed,
         manual_markdown,
         history,
+        sound_design: language.sound_design_report(),
     })
 }

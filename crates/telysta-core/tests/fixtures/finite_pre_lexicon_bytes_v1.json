@@ -1,0 +1,830 @@
+{
+  "cases": [
+    {
+      "profile": "telysta-preview-agglutinative.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "authorityHash": "77f18892fc4f717625b32a0dff0108d04930b2ec6a4aea338c0dd5bb2b286527",
+          "historyHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+          "manifestSha256": "876182b500c59993a772a43f9a4d47c0fb2dbe00f322c2bfa52a9782fae9fa88",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "68950a39f7f41c407be8a399a33872a70996c47a37c83ae9cbd85792f52165ff",
+            "ledger": "10dd8d5ae993fe7d80a12ba6dca82d0b105408e0a0b7afe6e722312216334fcd",
+            "proof": "6e41da2b3d726b621369197dbc4885f37510a7ea20790665ddf1ddb2a363232d",
+            "samples": "545a8d4596f81ec4647fe83d3755e93ff9f824c71d438883c2f5a09b91872d8f"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "pre-lexicon fixture origin",
+                  "generation": {
+                    "phonemes": {
+                      "A": 4,
+                      "E": 8,
+                      "I": 6,
+                      "K": 1,
+                      "L": 8,
+                      "M": 3,
+                      "N": 3,
+                      "O": 5,
+                      "P": 1,
+                      "R": 6,
+                      "S": 3,
+                      "T": 1,
+                      "U": 2
+                    },
+                    "rootShapes": {
+                      "CVCV": 1
+                    },
+                    "schemaVersion": "telysta-sound-design.v1"
+                  },
+                  "profile": "telysta-preview-agglutinative.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": [
+                {
+                  "annotation": "compatibility fixture, unresolved source",
+                  "id": "source-a",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "legacy-alpha"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "compatibility fixture, unresolved source",
+                  "id": "source-b",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "legacy-beta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "2d9d633a05e63b08efaecd711d54805ccd3f276686b2906fbc9d23358ca34fe6",
+          "stateSemanticHash": "5b9ef7ea0c24a62395ac7d5e2b03a136df0168960e942304f3275d7ac5e525e1"
+        },
+        {
+          "authorityHash": "c26eaf31df7e031ecb47be8eb19e733fdf134e80f12fc3c81836c3213c1a405d",
+          "historyHead": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+          "manifestSha256": "eeff5a917bcc7f0d40e1bae4d577cbc7a97d8d7b383fdfd9b71023c8964d9ba3",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "3dd8503d723622bc97c1e0b06592f11f275a54b199b2f947ac51922f0723c9d8",
+            "ledger": "03f2352786e01e8d12c61bfcff28866f8138842291f4274fcf60d17bf062669e",
+            "proof": "8ac63b759f872a5ad9dc75fff716d2e9bb78a22d43359535a978f5f014008fbe",
+            "samples": "545a8d4596f81ec4647fe83d3755e93ff9f824c71d438883c2f5a09b91872d8f"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "77f18892fc4f717625b32a0dff0108d04930b2ec6a4aea338c0dd5bb2b286527",
+            "expectedBranch": "main",
+            "expectedHistory": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+            "idempotencyKey": "voice",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:voice",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:voice"
+          },
+          "requestHash": "88732ad5eddeee7b9d474618499c97b77a68bc48f6f76483f35a7fb140096482",
+          "stateSemanticHash": "add4c02e9d9e97d9fcc9d5285f557332dc6b77c42df68a822df67a7b3de21bb4"
+        },
+        {
+          "authorityHash": "d66acfd0469d26a63d1118f963915f1153ae71487fc124b44a56fb50a4f015c5",
+          "historyHead": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+          "manifestSha256": "2cd097f40b45e14a1a54d06a8704da7433db8fbe4cb80cef23bc98ce2741be62",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "3dd8503d723622bc97c1e0b06592f11f275a54b199b2f947ac51922f0723c9d8",
+            "ledger": "7c85836d5ec9f334f69f6d333b48936dd9618bb1f1c3f032c18374937fb16852",
+            "proof": "8ac63b759f872a5ad9dc75fff716d2e9bb78a22d43359535a978f5f014008fbe",
+            "samples": "ff8fee11fe70822230fd654407653c0e2a31188cbebe50608101bd1ef75c93d0"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "kind": "undecidedSpelling"
+              },
+              "expectedSourceHash": "befe6409a64ba568803375a1db5a443711a9526ed295e8e87c03091caefd9868",
+              "id": "confirm-a",
+              "kind": "canonConfirm",
+              "sampleId": "source-a"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "c26eaf31df7e031ecb47be8eb19e733fdf134e80f12fc3c81836c3213c1a405d",
+            "expectedBranch": "main",
+            "expectedHistory": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+            "idempotencyKey": "confirm-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:confirm-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:confirm-a"
+          },
+          "requestHash": "a48afff16280037807e43d88a158e4148c2d402f8627f387b7f5a297bf14c07f",
+          "stateSemanticHash": "add4c02e9d9e97d9fcc9d5285f557332dc6b77c42df68a822df67a7b3de21bb4"
+        },
+        {
+          "authorityHash": "95cd4e8461c75dc4c0dbedbccde00f79e06f95f10b8be823326c7210776a41cb",
+          "historyHead": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+          "manifestSha256": "d66e723787b223f959607a9ae5b0f8ac4461f80760e196c3d9c016cabc192c64",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "3dd8503d723622bc97c1e0b06592f11f275a54b199b2f947ac51922f0723c9d8",
+            "ledger": "3f528d85aabecc8ae6146c2994c18b78d7148c6167c9a842c03e5b926a501afa",
+            "proof": "8ac63b759f872a5ad9dc75fff716d2e9bb78a22d43359535a978f5f014008fbe",
+            "samples": "9eb62a80158573b9abf9870e08b33c80ae8aa7ca4a77250c8b8edb7eb859d42e"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "id": {
+                  "languageId": "telysta:language:pre-lexicon-fixture",
+                  "lexeme": {
+                    "Noun": "Person"
+                  },
+                  "profile": "telysta-preview-agglutinative.v1"
+                },
+                "kind": "lexeme"
+              },
+              "expectedSourceHash": "f5c18b5ac496b1298afff638aff615e747efee072072446724e83bbeb8d81547",
+              "id": "confirm-b",
+              "kind": "canonConfirm",
+              "sampleId": "source-b"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "d66acfd0469d26a63d1118f963915f1153ae71487fc124b44a56fb50a4f015c5",
+            "expectedBranch": "main",
+            "expectedHistory": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+            "idempotencyKey": "confirm-b",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:confirm-b",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:confirm-b"
+          },
+          "requestHash": "6e37a9ebe1dd473e46296cfcf1942f7ac404d0003b6ed1c757e7fd90775201ef",
+          "stateSemanticHash": "add4c02e9d9e97d9fcc9d5285f557332dc6b77c42df68a822df67a7b3de21bb4"
+        },
+        {
+          "authorityHash": "9bd55b0c23cf2e5303ff9b3c50acf36636fd307dbe074c1b26fc477a3315d08a",
+          "historyHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+          "manifestSha256": "aafbf5f60154ca742e3fd374688d4569c8996439a6df10019b7c3a425986a5a6",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "af7da5e0f93b6d71a1266c170458436fcd302352964b1e54527a7ad31124d605",
+            "ledger": "4ae4ca1dd2b1a675a55acc786e927345a697be1f492df5f9a1ad29ab2844d7e9",
+            "proof": "6e41da2b3d726b621369197dbc4885f37510a7ea20790665ddf1ddb2a363232d",
+            "samples": "9eb62a80158573b9abf9870e08b33c80ae8aa7ca4a77250c8b8edb7eb859d42e"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "north",
+              "kind": "forkBranch",
+              "label": "fixture north",
+              "sourceBranch": "main",
+              "sourceHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "95cd4e8461c75dc4c0dbedbccde00f79e06f95f10b8be823326c7210776a41cb",
+            "expectedBranch": "main",
+            "expectedHistory": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+            "idempotencyKey": "fork",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:fork",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:fork"
+          },
+          "requestHash": "f9b787c559e37df3638c7fa366eec51c8274f040845cab2732045b0fd56476f3",
+          "stateSemanticHash": "5b9ef7ea0c24a62395ac7d5e2b03a136df0168960e942304f3275d7ac5e525e1"
+        },
+        {
+          "authorityHash": "e1e45ea21ce8b9cadc8d6f89567e38d6718e08cb29b46a5d0787d94015a67fba",
+          "historyHead": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+          "manifestSha256": "5ecb53a18ce260b88233602dd1ba1477a27d251f77e34946ad277b35b1326927",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "ea41aa803f4e17859a259f05b63e9314e3cb990107de83a2f2f80d8f9f47e0da",
+            "ledger": "d772b1046ede0d5f2c41eefc47d90182d9e1f66e6aef4da3e8818902f6d8932a",
+            "proof": "8ac63b759f872a5ad9dc75fff716d2e9bb78a22d43359535a978f5f014008fbe",
+            "samples": "9eb62a80158573b9abf9870e08b33c80ae8aa7ca4a77250c8b8edb7eb859d42e"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "main",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "9bd55b0c23cf2e5303ff9b3c50acf36636fd307dbe074c1b26fc477a3315d08a",
+            "expectedBranch": "north",
+            "expectedHistory": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+            "idempotencyKey": "main",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:main",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:main"
+          },
+          "requestHash": "b5ca61b0ed4fd451147588d246acfb2e57d5db6a3ee94ff599ea1f11a1ab2503",
+          "stateSemanticHash": "add4c02e9d9e97d9fcc9d5285f557332dc6b77c42df68a822df67a7b3de21bb4"
+        },
+        {
+          "authorityHash": "3ddc924689291feb0648c97a5e280f7cd717ac8ef2c509f922b301aef9065967",
+          "historyHead": "3a45a6701ede247e473f7650bae32eb2921064989fae17d88d47c42f06b1ab63",
+          "manifestSha256": "8ffa34d71367c88f6dec9906cf62790e1a4df0646b40c918749d99b00bd943d2",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "e4865086726c6affd45ea2a845d572bcaa5294adc90289c8dfe24b887baadcc3",
+            "ledger": "84ce89285d9e620005c90bb228c5ca053104eb89e04851d18947805c1e87f575",
+            "proof": "0fe212763e2b67b307100d04eaec4904074122032f78c9347475c9ffb914772a",
+            "samples": "9eb62a80158573b9abf9870e08b33c80ae8aa7ca4a77250c8b8edb7eb859d42e"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "changes": [
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "e1e45ea21ce8b9cadc8d6f89567e38d6718e08cb29b46a5d0787d94015a67fba",
+            "expectedBranch": "main",
+            "expectedHistory": "f9cebf42406556b2c238c7773b42ef52b7557d83848d8ca6c168e4072b03c7bd",
+            "idempotencyKey": "loss",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:loss",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:loss"
+          },
+          "requestHash": "133a661c7532d402d4dd139cfc2221ef87d518a5f055c9db37cc3f3d47d13dc2",
+          "stateSemanticHash": "aea1bf7e66f0ced3ccf62a9e48c383c9e69100f1da1d6fe7c8d7f42634b383fc"
+        },
+        {
+          "authorityHash": "8741ee3bddb8fd586d91d1b3f1e1b7a077b68b5993af9e10a25dfa17ca36e163",
+          "historyHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+          "manifestSha256": "2b98fccadc5a6a095d024d35eca600a1ca2bb5695a3dbaf26af5c4239cb66127",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "0287737fef8ea2785a89012767a735aa9a088a99289a9ac5ae27f3522015308d",
+            "ledger": "53ae032022dfabc9196f352a959356c96873a63791aeeecf132c38f823e3468a",
+            "proof": "6e41da2b3d726b621369197dbc4885f37510a7ea20790665ddf1ddb2a363232d",
+            "samples": "9eb62a80158573b9abf9870e08b33c80ae8aa7ca4a77250c8b8edb7eb859d42e"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "north",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "3ddc924689291feb0648c97a5e280f7cd717ac8ef2c509f922b301aef9065967",
+            "expectedBranch": "main",
+            "expectedHistory": "3a45a6701ede247e473f7650bae32eb2921064989fae17d88d47c42f06b1ab63",
+            "idempotencyKey": "north",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:north",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:north"
+          },
+          "requestHash": "a1b78bbffb4c9967397f90f4b6f003169ec4d42e75cf7ad809b2c95925686ae4",
+          "stateSemanticHash": "5b9ef7ea0c24a62395ac7d5e2b03a136df0168960e942304f3275d7ac5e525e1"
+        },
+        {
+          "authorityHash": "8ca69ec368a9827077d0460f0ab32abfcbfd241aa64396a0eff9effc6b5b1025",
+          "historyHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+          "manifestSha256": "b0992bf483a96493f24fa2707fdebf38f3e63fa471b69c02c9357963449009c9",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "0287737fef8ea2785a89012767a735aa9a088a99289a9ac5ae27f3522015308d",
+            "ledger": "adbee17a9758eae2d6a9180245ebdf10d0d9b82533a3c4dac90eca70cc352cd4",
+            "proof": "6e41da2b3d726b621369197dbc4885f37510a7ea20790665ddf1ddb2a363232d",
+            "samples": "f5aa3d8b01de0671750f5526ef4d8d24439683983dd0944fc16ffae0abddc2cb"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "id": "confirm-a",
+              "kind": "canonRevoke"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "8741ee3bddb8fd586d91d1b3f1e1b7a077b68b5993af9e10a25dfa17ca36e163",
+            "expectedBranch": "north",
+            "expectedHistory": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+            "idempotencyKey": "revoke-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:revoke-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:revoke-a"
+          },
+          "requestHash": "a858a7ef7d259f6f74e2bcbf79f304b24c4cffc4b5fa4b8d3f7b2de5d5eb352e",
+          "stateSemanticHash": "5b9ef7ea0c24a62395ac7d5e2b03a136df0168960e942304f3275d7ac5e525e1"
+        },
+        {
+          "authorityHash": "1a643f28558cc7c95ffa10e88d496fb30226591046098220acfbcce93037f44a",
+          "historyHead": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+          "manifestSha256": "ac2d13437a3160419af9cbd5b735778ea86759a95aac693537c760ddbc0bfe7f",
+          "objectHashes": {
+            "dependencies": "6f0a09f563d4fb512ec15ba7d6568bf5e21e9fd84b8b0af9d4af6782f192d3ea",
+            "history": "0287737fef8ea2785a89012767a735aa9a088a99289a9ac5ae27f3522015308d",
+            "ledger": "a319e23b0746f0fc945b48b5592eaf940e1dec807e9d7be2e734d6fcc50cbc7f",
+            "proof": "6e41da2b3d726b621369197dbc4885f37510a7ea20790665ddf1ddb2a363232d",
+            "samples": "63ecfcc192dd25dd94c77a1088774ee5d2f18a0033a6a9eb8099aa8adff0c9fa"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "kind": "meaning",
+                "meaning": {
+                  "object": {
+                    "noun": "Child",
+                    "number": "Singular"
+                  },
+                  "polarity": "Negative",
+                  "predicate": "See",
+                  "speech_act": "Statement",
+                  "subject": {
+                    "noun": "Hunter",
+                    "number": "Plural"
+                  },
+                  "tense": "Past"
+                }
+              },
+              "expectedSourceHash": "befe6409a64ba568803375a1db5a443711a9526ed295e8e87c03091caefd9868",
+              "id": "reconfirm-a",
+              "kind": "canonConfirm",
+              "sampleId": "source-a"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "8ca69ec368a9827077d0460f0ab32abfcbfd241aa64396a0eff9effc6b5b1025",
+            "expectedBranch": "north",
+            "expectedHistory": "bc0c0697b1fd1810da3418fe7729759d4abf5c1522f66cb9229c43eaf2a95485",
+            "idempotencyKey": "reconfirm-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:reconfirm-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:reconfirm-a"
+          },
+          "requestHash": "6736dfaf4995c771f7f1b160b6a9202e4a1137fc31640fbc6a7af2001c131965",
+          "stateSemanticHash": "5b9ef7ea0c24a62395ac7d5e2b03a136df0168960e942304f3275d7ac5e525e1"
+        }
+      ]
+    },
+    {
+      "profile": "telysta-isolating-svo.v1",
+      "seed": "42",
+      "steps": [
+        {
+          "authorityHash": "3ccf7037b7778c3a29a8d699452fe7bb2f99ac71cb1d7d24301e55f4e7e8afeb",
+          "historyHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+          "manifestSha256": "34450720b3cc5fda807c0437d05bf5bf773cd98bdaad2300e5bcc8da1fb29c67",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "bef8c352acf273b524aa6515299b2958e565f12ea1519d78249a7cfc6b44e141",
+            "ledger": "867b3e7204d859ee490edd079b8f2862b5fc4c5d4a53d46ddcba95f4cd52988a",
+            "proof": "958f506a7f4745fb80a60e53aa2d5809f866480c50781cf90076189466100e41",
+            "samples": "3127373205c40cfcf09f3b6766609df8c8dd031047a7d7b942e559a8c886f2fb"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "kind": "createRoot",
+                "spec": {
+                  "creativeOrigin": "pre-lexicon fixture origin",
+                  "generation": {
+                    "phonemes": {
+                      "A": 4,
+                      "B": 2,
+                      "D": 3,
+                      "E": 1,
+                      "G": 3,
+                      "I": 2,
+                      "K": 5,
+                      "L": 1,
+                      "M": 2,
+                      "N": 3,
+                      "O": 5,
+                      "P": 4,
+                      "R": 4,
+                      "S": 3,
+                      "T": 5,
+                      "U": 6
+                    },
+                    "rootShapes": {
+                      "CVCV": 1
+                    },
+                    "schemaVersion": "telysta-sound-design.v1"
+                  },
+                  "profile": "telysta-isolating-svo.v1",
+                  "seed": "42",
+                  "spelling": "Phonemic"
+                }
+              },
+              "kind": "language",
+              "sampleChanges": [
+                {
+                  "annotation": "compatibility fixture, unresolved source",
+                  "id": "source-a",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "legacy-alpha"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                },
+                {
+                  "annotation": "compatibility fixture, unresolved source",
+                  "id": "source-b",
+                  "input": {
+                    "kind": "surfaceText",
+                    "text": "legacy-beta"
+                  },
+                  "kind": "add",
+                  "source": {
+                    "kind": "bindToResult"
+                  }
+                }
+              ]
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": null,
+            "expectedHistory": null,
+            "idempotencyKey": "root",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:root",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:root"
+          },
+          "requestHash": "4942f86a0af0a1459bf179438145a232eddfdb01bb053381472540669341a08a",
+          "stateSemanticHash": "cf74791d4cb9af7e6d18b7ba85d02102b2ab5c40a6b02e056acae4f1b888204b"
+        },
+        {
+          "authorityHash": "c5e3ee66c7bf73a75e17399edb9cfcd73446bca3ab37a5bac28db37ca4a39d74",
+          "historyHead": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+          "manifestSha256": "12bc9c4bfcac77c76e415c4599dc44a1cae4daf178a1f98f7f00eef956aacbf8",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "4f1a9c5d2246712d90a48d82087857972f98a6ff3d8531a4cab7d564c928fd67",
+            "ledger": "c4f5a59cba7027c3cfddb078f59e4fa12a2d33604bd9c96143d366806c079c49",
+            "proof": "cf96790609fdf80b4484a2510f16ad200315cf277fb8f5876bbf9735967bd012",
+            "samples": "3127373205c40cfcf09f3b6766609df8c8dd031047a7d7b942e559a8c886f2fb"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "changes": [
+                  "IntervocalicVoicing"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "3ccf7037b7778c3a29a8d699452fe7bb2f99ac71cb1d7d24301e55f4e7e8afeb",
+            "expectedBranch": "main",
+            "expectedHistory": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+            "idempotencyKey": "voice",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:voice",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:voice"
+          },
+          "requestHash": "5e16776afd1d3d132c95d17f751a7db14e771bce79053476bbdcfdc28e526c9f",
+          "stateSemanticHash": "2b7355b15239adf76859dd9b4148d25b0af555f186e603884a432a0afbb8df8e"
+        },
+        {
+          "authorityHash": "2d5ed0796542e5baf5d330cb694d4945ce15b38de174cfbaeaf3b3d845f2e94e",
+          "historyHead": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+          "manifestSha256": "641884bef6e1f1a3ef9341ee87b1ee74cf3a6f3dfe28dfb85a781589af0d1906",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "4f1a9c5d2246712d90a48d82087857972f98a6ff3d8531a4cab7d564c928fd67",
+            "ledger": "15b47aa7e7046c990bcf2b0d9d945917f77606903188ef584f340cb49e0d80b5",
+            "proof": "cf96790609fdf80b4484a2510f16ad200315cf277fb8f5876bbf9735967bd012",
+            "samples": "6ee9e3e112fae7573115c622753a092926debf3f5a7918415c0401081c3528ef"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "kind": "undecidedSpelling"
+              },
+              "expectedSourceHash": "85e7ed93bd67ab52109d4da6020cd47f31a068e601c6bec44e2dc283a53258e2",
+              "id": "confirm-a",
+              "kind": "canonConfirm",
+              "sampleId": "source-a"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "c5e3ee66c7bf73a75e17399edb9cfcd73446bca3ab37a5bac28db37ca4a39d74",
+            "expectedBranch": "main",
+            "expectedHistory": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+            "idempotencyKey": "confirm-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:confirm-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:confirm-a"
+          },
+          "requestHash": "2fae573853a205fc2c8ad1b25384495b7042320c15989076e2dd3df95ca549e0",
+          "stateSemanticHash": "2b7355b15239adf76859dd9b4148d25b0af555f186e603884a432a0afbb8df8e"
+        },
+        {
+          "authorityHash": "ef6a747397f6621e1b91f4648e21e6302085a5d1ba5e82ed5a527b63e6b2d12f",
+          "historyHead": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+          "manifestSha256": "30788b225d1772fe1a89f01622132e89834785e41ff9ad9f130a0fc83e59d129",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "4f1a9c5d2246712d90a48d82087857972f98a6ff3d8531a4cab7d564c928fd67",
+            "ledger": "69d4b05e63debedf7fecb4e9bb003d06f85647faa31e2ec4a4c17bda28fc65e4",
+            "proof": "cf96790609fdf80b4484a2510f16ad200315cf277fb8f5876bbf9735967bd012",
+            "samples": "48604a7452dd0800bd7bc2f027551ab8b995810640d381049fa1f9df4d2a87b2"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "id": {
+                  "languageId": "telysta:language:pre-lexicon-fixture",
+                  "lexeme": {
+                    "Noun": "Person"
+                  },
+                  "profile": "telysta-isolating-svo.v1"
+                },
+                "kind": "lexeme"
+              },
+              "expectedSourceHash": "8b44034410b1e10a407ee352827d4a70df972134b8a436a7ea2a97d1da9129a8",
+              "id": "confirm-b",
+              "kind": "canonConfirm",
+              "sampleId": "source-b"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "2d5ed0796542e5baf5d330cb694d4945ce15b38de174cfbaeaf3b3d845f2e94e",
+            "expectedBranch": "main",
+            "expectedHistory": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+            "idempotencyKey": "confirm-b",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:confirm-b",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:confirm-b"
+          },
+          "requestHash": "1e013f8370a234a6475c3fe906262b2fad1c933df4923b9fc3cdd12139c44f56",
+          "stateSemanticHash": "2b7355b15239adf76859dd9b4148d25b0af555f186e603884a432a0afbb8df8e"
+        },
+        {
+          "authorityHash": "4ecf6018620534d6f00392f25fdebed0620314446e905a676843788414b057fb",
+          "historyHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+          "manifestSha256": "5f209d45167cad30f556c1a65c246fde1a9777c32af29d3c90bcb60e1e5ee973",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "37c92ba9f51f3bda273e9a70c2bd1ecf26220334423ef51ff06a7115f144edf7",
+            "ledger": "d62558918ee0814b0e537edce45acb16c28c8047012ee5be2d270f342e8aa29a",
+            "proof": "958f506a7f4745fb80a60e53aa2d5809f866480c50781cf90076189466100e41",
+            "samples": "48604a7452dd0800bd7bc2f027551ab8b995810640d381049fa1f9df4d2a87b2"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "north",
+              "kind": "forkBranch",
+              "label": "fixture north",
+              "sourceBranch": "main",
+              "sourceHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "ef6a747397f6621e1b91f4648e21e6302085a5d1ba5e82ed5a527b63e6b2d12f",
+            "expectedBranch": "main",
+            "expectedHistory": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+            "idempotencyKey": "fork",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:fork",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:fork"
+          },
+          "requestHash": "791870ca08a777380b28b3d09f78ceef31e387c26a4a33c72f3a681200be3888",
+          "stateSemanticHash": "cf74791d4cb9af7e6d18b7ba85d02102b2ab5c40a6b02e056acae4f1b888204b"
+        },
+        {
+          "authorityHash": "829ab794915351e7b9c120d7104645d102940e6e467710c79a0945c3ad7a9dc7",
+          "historyHead": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+          "manifestSha256": "8c9b0beb13e2378c4bbb089305973e23e9a80c7a9a249ca15685421ef192aac3",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "a93e9ee260246c03b0f91fe00c38930d22f6548f383b3f87b6b0d47c90e6ed18",
+            "ledger": "1b0f6693fe6ebebd8efd4955a470aef05601766b9995e2bba3048deb95869bf5",
+            "proof": "cf96790609fdf80b4484a2510f16ad200315cf277fb8f5876bbf9735967bd012",
+            "samples": "48604a7452dd0800bd7bc2f027551ab8b995810640d381049fa1f9df4d2a87b2"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "main",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "4ecf6018620534d6f00392f25fdebed0620314446e905a676843788414b057fb",
+            "expectedBranch": "north",
+            "expectedHistory": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+            "idempotencyKey": "main",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:main",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:main"
+          },
+          "requestHash": "9a41e12194fd619b00aea9ffaea443e4ee6a021cb67382a0a20522a7384e3ca2",
+          "stateSemanticHash": "2b7355b15239adf76859dd9b4148d25b0af555f186e603884a432a0afbb8df8e"
+        },
+        {
+          "authorityHash": "9089fcc1bdc9730920370fc8804f52cdd599e99555a4c789edf5da028ce8c335",
+          "historyHead": "0059c5b58793aaab62b10dc8c04902c38a55e878a5f7b2aad573f6705e4e5fef",
+          "manifestSha256": "0c267e7ce3fc6bd41efa44344509a72cabcfb2b3fd5891c72ecb7e7bf56b717b",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "d2abf1d17c349a130d6442ab1c12a6b575e38b5533b30e485d4678e188a18df8",
+            "ledger": "4c744d4c29892262381e83d7e0c4e4dcf487311ff60163cd1208723ffcc8c7ee",
+            "proof": "c0f59a842b229e69bd1d68359ad8627e8cc547070e572d174d9ab05e7526adea",
+            "samples": "48604a7452dd0800bd7bc2f027551ab8b995810640d381049fa1f9df4d2a87b2"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "action": {
+                "changes": [
+                  "FinalFrontVowelLoss"
+                ],
+                "kind": "appendSoundChanges"
+              },
+              "kind": "language",
+              "sampleChanges": []
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "829ab794915351e7b9c120d7104645d102940e6e467710c79a0945c3ad7a9dc7",
+            "expectedBranch": "main",
+            "expectedHistory": "0c63340f727d66f574fd8026663e8c91baf9cd02cf924a0633f46f4ba16f0baf",
+            "idempotencyKey": "loss",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:loss",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:loss"
+          },
+          "requestHash": "b32390ced76be1302a552e1942654b60d778912ce4c36540b2b30080a37e6fce",
+          "stateSemanticHash": "70f3ecbecb41e20c9ee8438cdc731d7b251a91236e680071e6d0010910c0fe49"
+        },
+        {
+          "authorityHash": "3a9081bd2a74f33f6af8d55d29520a21d9ae57d1a3b7e08ee047e4128cb6ec82",
+          "historyHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+          "manifestSha256": "242961e583b49701ec272713a9413d791fa54503288e50a26970473722fc1fc6",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "b309e08cbb39eade0be91bd5395c10ee30fa1a9cb187b914cfaf3ce4177e8baf",
+            "ledger": "5285080d6fa38d7436483205aa847ec4050834a9b00c66bab6606151009329fd",
+            "proof": "958f506a7f4745fb80a60e53aa2d5809f866480c50781cf90076189466100e41",
+            "samples": "48604a7452dd0800bd7bc2f027551ab8b995810640d381049fa1f9df4d2a87b2"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "branchId": "north",
+              "kind": "selectBranch"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "9089fcc1bdc9730920370fc8804f52cdd599e99555a4c789edf5da028ce8c335",
+            "expectedBranch": "main",
+            "expectedHistory": "0059c5b58793aaab62b10dc8c04902c38a55e878a5f7b2aad573f6705e4e5fef",
+            "idempotencyKey": "north",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:north",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:north"
+          },
+          "requestHash": "381461f4aaae8d50299b1401c01ceafa9f3ce65368accad2cb17429ea07fb49b",
+          "stateSemanticHash": "cf74791d4cb9af7e6d18b7ba85d02102b2ab5c40a6b02e056acae4f1b888204b"
+        },
+        {
+          "authorityHash": "74314c7ad55e3e35a89d1d9807870d65da8739f8d006a998bb897c33be4572a4",
+          "historyHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+          "manifestSha256": "237335b45bf1166bf24246413b1f2f3021f54366ca156353d2c148b448762f8d",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "b309e08cbb39eade0be91bd5395c10ee30fa1a9cb187b914cfaf3ce4177e8baf",
+            "ledger": "4e802bc63eb28efe92121a7941f23049db75b16191f660fe198e919a22493dd7",
+            "proof": "958f506a7f4745fb80a60e53aa2d5809f866480c50781cf90076189466100e41",
+            "samples": "5b67423dc6ba5be3a3b4baf7d5db17d8ff9201d85f2fb78db2f30ad91b4d9f28"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "id": "confirm-a",
+              "kind": "canonRevoke"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "3a9081bd2a74f33f6af8d55d29520a21d9ae57d1a3b7e08ee047e4128cb6ec82",
+            "expectedBranch": "north",
+            "expectedHistory": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+            "idempotencyKey": "revoke-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:revoke-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:revoke-a"
+          },
+          "requestHash": "419798f45207d85b1760a6ce1097dbaa36d7eae91f646f87d309dc5c1e96f755",
+          "stateSemanticHash": "cf74791d4cb9af7e6d18b7ba85d02102b2ab5c40a6b02e056acae4f1b888204b"
+        },
+        {
+          "authorityHash": "75b4989e55a3f3439383f2f10e5c86c8d88eb620859d4e4ecd6fa2b9139549f8",
+          "historyHead": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+          "manifestSha256": "c6cc6420e287d3a2e831078ac85b5be1c78bf559c5c3b5e3e0ece87a3a6935f6",
+          "objectHashes": {
+            "dependencies": "6a4ad37c3cdcc44e521810ca3077424560d5c8c4a12b11f4700c1fb4e8ba4e8b",
+            "history": "b309e08cbb39eade0be91bd5395c10ee30fa1a9cb187b914cfaf3ce4177e8baf",
+            "ledger": "41a65fe3b58d9f473d0174dd8b7e077886885a2997930664ca33f00450aa1a3a",
+            "proof": "958f506a7f4745fb80a60e53aa2d5809f866480c50781cf90076189466100e41",
+            "samples": "7591504811ec389fabfaa59f77b5c55ac9c2a90ddcde500c4485278c67ac62f7"
+          },
+          "request": {
+            "authorReason": "pre-lexicon compatibility fixture",
+            "command": {
+              "binding": {
+                "kind": "meaning",
+                "meaning": {
+                  "object": {
+                    "noun": "Child",
+                    "number": "Singular"
+                  },
+                  "polarity": "Negative",
+                  "predicate": "See",
+                  "speech_act": "Statement",
+                  "subject": {
+                    "noun": "Hunter",
+                    "number": "Plural"
+                  },
+                  "tense": "Past"
+                }
+              },
+              "expectedSourceHash": "85e7ed93bd67ab52109d4da6020cd47f31a068e601c6bec44e2dc283a53258e2",
+              "id": "reconfirm-a",
+              "kind": "canonConfirm",
+              "sampleId": "source-a"
+            },
+            "commandSchema": "telysta-finite-command.v4",
+            "expectedAuthority": "74314c7ad55e3e35a89d1d9807870d65da8739f8d006a998bb897c33be4572a4",
+            "expectedBranch": "north",
+            "expectedHistory": "aed9beeac9a5547a27c61269804c06e26e7832cf5079a63077223e5402aea5c0",
+            "idempotencyKey": "reconfirm-a",
+            "languageId": "telysta:language:pre-lexicon-fixture",
+            "operationId": "telysta:operation:reconfirm-a",
+            "projectId": "telysta:project:pre-lexicon-fixture",
+            "runId": "telysta:run:reconfirm-a"
+          },
+          "requestHash": "3b1431ac6aeb0a40110920fe52accf21000d508c89fc472c52df7bae3b6f45c3",
+          "stateSemanticHash": "cf74791d4cb9af7e6d18b7ba85d02102b2ab5c40a6b02e056acae4f1b888204b"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": "telysta-pre-lexicon-byte-baseline.v1"
+}

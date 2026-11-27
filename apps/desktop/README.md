@@ -1,8 +1,11 @@
 # Telysta Desktop Language Workbench
 
-The Tauri shell uses `telysta-application` for existing project sessions and Blueprint
-inspection, plus an isolated language preview. The application owns its private storage runtime. The separate Rust demo
-still calls `telysta-core`; neither path launches a Python sidecar.
+The Tauri workbench calls `telysta-application` for language previews, saved projects,
+historical branches, vocabulary, names, and short scenes. The Rust application owns storage
+and calls `telysta-core` for generation and analysis. Desktop operation needs no Python runtime.
+
+The workbench uses Rosé Pine colors, Material 3-style navigation and action hierarchy,
+and local Material Symbols. [Icon sources and license](./web/assets/material-symbols/README.md)
 
 ## Commands
 
@@ -22,14 +25,14 @@ below are Rust names; Tauri JavaScript arguments use camelCase, e.g. `runId` and
 | `close_project(project_id)` | Closes its session. |
 | `validate_blueprint(blueprint, blueprint_json)` | Supply exactly one input. Raw JSON retains numeric tokens and duplicate fields for Rust validation. |
 | `preview_language(request_json)` | Computes bounded language generation, text analysis and a same-analysis manual in a blocking worker; no project access. |
+| `language_creation_options(request_json)` | Returns the stateless Rust sound/profile/root-template catalog and editable author presets. |
 | `finite_project(request_json)` | Creates/opens a finite formal local project, appends sound changes, changes spelling, saves samples, recovers and reads same-revision reports. |
 | `render_speech(request_json)` | Reads an identified saved revision and renders a bounded, non-authoritative pronunciation plan and PCM16 WAV. |
 
 The default Rosé Pine interface generates a finite creative language, composes sentences,
 swaps subject/object, adjusts number/tense/negation, analyzes actual text and downloads a
 Markdown manual. Existing project and Blueprint tools are under a collapsed section.
-Built-in Blueprint compiler capabilities remain `planned`; the finite creative profiles
-does not compile arbitrary Blueprints. Finite formal projects now use the same kernel
+Built-in Blueprint compiler capabilities remain `planned`. Finite formal projects use the same kernel
 under ADR-015, described below and in the
 [product plan](../../docs/PRODUCT_DEVELOPMENT_PLAN.md#22-当前执行队列).
 
@@ -53,7 +56,8 @@ Headless core manual export:
 cargo +1.88.0 run -p telysta-core --example language_preview --locked -- 42 > language-42.md
 ```
 
-The UI uses request/report **v3**, with an explicit closed `profile` selection. Older
+The UI uses request/report **v3** for the original finite generator and **v4** when
+sound design is selected, with an explicit closed `profile` selection. Older
 request/report v1 and v2 remain supported for the original agglutinative profile and
 reject an added profile field. The original core identity report schema is
 `telysta-language-preview.v1`, utterance schema is `telysta-preview-utterance.v1`.
@@ -69,6 +73,8 @@ Profile `telysta-preview-agglutinative.v1` has 16 noun roots, 4 predicates, CVCV
 S (O) (NEG) V, PL `-mi`, PST `-ta`, NEG `nu`, SG/PRS zero exponents. All subjects must
 be animate. These are explicitly chosen creative restrictions, not empirical laws.
 Both profiles exclude reference resolution, questions and free translation.
+This restriction describes the isolated preview. Saved projects can explicitly
+enable the bounded reference layer described under Names and short scenes below.
 The second profile `telysta-isolating-svo.v1` uses `NP(S) [ta:PST] [nu:NEG] V [NP(O)]`,
 with NP `N [mu:PL]`. PL/PST are real independent words, while SG/PRS zero contributions
 stay on the head word. It has an independent versioned RNG path and generated roots;
@@ -174,6 +180,32 @@ from the saved root when opened. Use an explicit creative reason to append one o
 supported sound changes or save a spelling policy. The saved chain is authoritative;
 the independent preview controls are hidden while a project is open.
 
+**预览音变影响** and **预览拼写影响** calculate a candidate using the existing Rust
+transaction, then compare the current sentence, saved samples and typed lexemes.
+Spelling, actual pronunciation and independent surface readings remain separate;
+unknown author text stays unresolved. **确认并保存此修改** submits exactly the inspected
+request through the existing durable intent/CAS path. Changing inputs, reopening,
+or cancelling invalidates that candidate. **导出影响报告** exports the same Rust
+evidence. A concurrent save makes the original authority stale and requires a fresh
+preview. The **作者确认的影响** section compares the original source analysis and
+linked intent separately. Unresolved spelling stays unresolved; a linked lexeme
+shows its actual root and other homophone/homograph identities, while a linked
+Meaning is realized and independently analyzed using that confirmation's own
+Meaning. Neither is a pronunciation or interpretation of the original unknown
+text. Revoked records stay in the project journal, outside the active impact list.
+This editor does not compile general author form constraints.
+
+The read-only `telysta-finite-project-request.v3` accepts only
+`previewChange {projectRoot, request, meaning}` with `query:null`. The closed typed
+request must append sound changes or set spelling, without workspace edits. Its
+response.v4 carries `impact` (v1 without canon history; v2 with canon history,
+including an empty active list after all revocations), the exact proposed request
+and its hash, source authority/branch, before/after heads, samples, lexemes and
+Markdown. The client rejects a missing or downgraded canon impact section. A new
+confirmation/revocation also invalidates the authority, even without a language
+head change. Preview publishes no project objects or ledger entry. Existing submit
+still uses envelope v1 and retains its original storage format and semantics.
+
 **保存当前意义** stores a typed generation request; **保存输入原文** preserves the exact
 text from the analysis field. Source revision/results stay intact; current generation
 or independent text analysis is shown separately. An annotation cannot repair a gap
@@ -200,14 +232,161 @@ power-loss/network-filesystem guarantee. Existing legacy projects are preserved 
 require their existing reader; finite loading never invents a migration.
 
 ```bash
-cargo +1.88.0 build -p telysta-application --example finite_project --example preview_report --example speech_report --locked
+cargo +1.88.0 build -p telysta-application --example finite_project --example preview_report --example speech_report --example creation_options --locked
 python scripts/check_finite_project_browser.py --chrome /usr/bin/google-chrome
+python scripts/check_sound_design_browser.py --chrome /usr/bin/google-chrome
 ```
 
 The browser task runs the actual shipped page against Rust over stdio, exercising
-create→sample→append→close/reopen→identical manual→spelling→saved branches→three-way comparison with exact export and stale invalidation. It is distinct from a
+create→sample→impact preview/confirm→close/reopen→identical manual→spelling→saved branches→three-way comparison with exact export and stale invalidation. It is distinct from a
 native Tauri IPC/WebKit/download test and a real author usability study.
 
+
+## Source-bound author confirmation
+
+In **作者确认**, read the saved source catalog, select material, and explicitly
+choose unresolved spelling, an existing typed lexeme, or a supported Meaning.
+Enter a reason and confirm. Reopening preserves the original source, decision
+context and current derived analysis separately. A linked lexeme/Meaning does not
+give an unknown source spelling pronunciation or make it analyzable. Revoke with
+a reason before removing an active source or confirming it again; previous
+decisions remain in the journal and exported manual.
+
+The read-only envelope v4 `inspectCanon {projectRoot, expectedAuthority}` returns
+response.v5 with `telysta-author-canon.v1`. Inspection does not upgrade storage.
+Actual first confirmation uses command.v3 with explicit expectedBranch, upgrades
+samples to v2 and ledger/manifest to v3, and leaves language history versions
+independent. Subsequent writes use v3 even after all confirmations are revoked.
+Pre-canon v1/v2 bytes remain unchanged; exact old-key retries retain their result.
+Submit/open/recover envelopes remain v1. Pending canon writes use the existing
+durable full-request retry/recovery path. These are author intent records, not
+new lexical entries, aliases, grammatical rules or guessed pronunciation.
+
+## Configured sound design in the Rust interface
+
+ADR-016 adds explicit new roots with non-null `RootSpec.generation`: a strict
+`telysta-sound-design.v1` map of allowed typed `phonemes` and `rootShapes`, each
+with integer relative weights 1–16. Omitted sounds are excluded from ancestral
+generation; the selected grammar's complete forms must also fit. Roots support
+CV, CVC, CVCV, CVCCV and CVCVC. These are root templates, not inferred syllables.
+Weights affect the bounded selection of 20 distinct roots, not exact text quotas.
+
+Configured creation and successors before explicit lexical activation use command.v4; successors explicitly
+name the expected active branch, including `main` before branching. Saved
+manifest/authority/ledger.v4, history/proof.v3 and dependencies.v2 retain the
+actual parameters and replay the configured generator. Canon and branches remain
+independent state; samples become v2 only after a real confirmation. Existing
+projects keep their original bytes and generator. There is no implicit upgrade.
+
+Stateless preview request.v4 requires `profile` and `generation`, returning
+report.v4 with actual sound counts, grammar requirements and a matching manual.
+Formal open/submit/recover still use envelope.v1 and return response.v6 with
+`writeContext {commandSchema, hasCanonHistory}` and `soundDesign`. Display failure
+preserves the confirmed receipt and write context. Read-only inspection,
+comparison and impact retain their existing response envelopes.
+
+Expand **声音偏好与创作预设**, select **精灵语**, **北方语** or **自定义声音参数**, then
+edit allowed sounds, integer weights and root templates. Preset labels follow
+exact parameter matches; changes are saved as actual parameters. The default
+**原有限方案** keeps the earlier generator. New grammar conflicts are reported;
+unchecked sounds are never silently restored. Generation shows actual root and
+paradigm counts, and export contains the matching explanations and examples.
+
+**创建祖语项目** saves the chosen sounds and seed. Preview sound changes are explored
+in memory; append them in the saved project's history to retain them. Opening a
+project restores and locks its ancestral settings. Closing returns to the unsaved
+draft, including unfinished weights. Configured writes use the existing durable
+pending/retry/CAS workflow and remain v4 after canon or branch read queries.
+
+The catalog accepts only `telysta-language-creation-options-request.v1` with
+`schemaVersion`; it accepts no path, seed, preset name or generation override.
+Its response.v1 contains the actual core sound features and grammatical sound
+requirements, root templates, bounds, default parameters and both complete
+presets. The Tauri command and stdio adapter call the same application use case.
+Chromium/Rust tasks and native build checks do not establish native IPC validation.
+
+## Extensible saved vocabulary
+
+For an opened project, **预览启用可扩充词汇** makes an explicit command5 proposal;
+confirm it to enter the full vocabulary workspace. New nouns accept current typed
+phones, material/head compounds or subject-participant nominalization. Existing
+noun owners can gain independent senses. Rust prepares IDs, validates the pure
+candidate and computes complete forms; confirmation submits that exact request
+through the same durable pending/retry path. Reading a catalog does not upgrade a
+legacy project. The complete response7 is never sent to the old fixed-vocabulary
+composer, and the actual write context remains command5 on an inactive old branch.
+
+Compose with senses or productive expressions, generate and independently analyze
+text, save either typed meanings or raw text, inspect separate source/current
+readings and author intent, revoke confirmation, compare real branch/LCA gaps and
+export the matching Rust manual. Dictionary entries retain all senses and full
+SG/PL; predicate PRS/PST keep actual word boundaries. Input edits and late replies
+invalidate candidates/exports; direct DOM value changes are also checked before
+using a result. An unknown submit outcome retains the original JSON across reload.
+
+Same-label senses show Rust definition summaries and display-only catalog ordinals;
+selection shows complete definitions and exact identity/source details. Owner choices
+list all their senses; canon intent also distinguishes definitions. Actual option
+values stay typed references; ordinals are never saved as semantic identities.
+
+Final v2 checks pass 61 JS tests, four Chromium author tasks with 192 actual Rust
+calls and Linux native build. The existing browser/Python checks passed on v1.
+Independent AI review accepts the bounded v2 Web slice after reproducing and closing
+the same-label selection finding, with 61 JS tests and 26 real-Rust browser assertions.
+Its v1 grammar/legacy-input/stale/export checks are recorded separately. Chromium uses a real
+Rust stdio bridge, so these checks do not establish native IPC or human usability.
+
+```bash
+cargo +1.88.0 build --locked -p telysta-application --example finite_project --example preview_report --example creation_options
+.venv/bin/python -I scripts/check_lexical_browser.py --chrome /path/to/chrome
+```
+
+The command is run from repository root. New artifacts are written under
+`target/lexical-browser/`; no Python language generator or alternate writer is used.
+
+## Names and short scenes
+
+The full Rust read6/response8 application is independently accepted; the thin
+scene workspace is implemented and undergoing browser verification and its own
+independent review. Open a project and choose **进入名字、指称与短场景工作区**.
+This read does not enable a layer or upgrade the saved format. Existing format6
+projects open directly in this workspace. Commands follow the actual write context;
+explicit world declarations, scene saves or reference activation perform the first
+command6 upgrade. A missing complete client fails closed.
+
+World individuals, name forms and speaker/addressee roles have separate controls.
+Create individuals and words, explicitly enable the desired layers and optional
+role-word pair, then select an independent context and compose. Name associations
+are explicit and may be many-to-many. Dictionary peers include ordinary full forms,
+names and current role words. Generating a sentence does not establish a unique
+inverse reading. Same-label choices include definitions and display ordinals while
+option values remain actual Rust identities.
+
+Capture text or meaning and its context into scene lines. Reordering retains line
+identity; replacing a line's input or context creates a fresh source. Existing
+sources retain their exact ID/hash and original context. Current line removal does
+not erase historical scenes or retained sources. Read a selected historical scene
+to see its ordered original/current evaluations. Source context can be explicitly
+loaded into the editor; it is never inferred from author intent.
+
+Confirmations show original input, current evaluation using the original context,
+and independent author intent separately. Typed sources confirm their exact original
+request; raw sources can be explicitly associated with a new independent intent.
+Revoke before changing an active confirmation. All scene-workspace modifications
+use a complete candidate and commit its exact reviewed request through the existing
+durable pending/recovery/retry path. Editing or switching projects invalidates stale
+candidates and exports. Branch comparisons use the original input at the actual
+current/other/LCA heads; missing layers and names remain gaps.
+
+```bash
+.venv/bin/python -I scripts/check_reference_browser.py --chrome /path/to/chrome
+```
+
+Build the same three Rust stdio examples listed above first. Artifacts are kept in
+`target/reference-browser/`. Browser checks include real commits with lost replies,
+page reload and exact retry; they do not establish native IPC/download, cross-platform
+installation, full grammar coverage or human usability. Basic audio remains deferred
+and does not consume the full reference relation.
 
 ## Deferred basic offline speech experiment
 

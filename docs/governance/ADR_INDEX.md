@@ -3,7 +3,7 @@ document_type: index
 decision_status: not-applicable
 implementation_status: implemented
 normative_scope: current
-last_verified: 2026-10-16
+last_verified: 2026-11-06
 ---
 
 # Telysta ADR Index
@@ -33,7 +33,10 @@ ADR 接受前置又成为接受 ADR 后才能生成的结果。
 | [ADR-012](../adr/ADR-012-project-package-commit-authority.md) | Accepted（AI 本地开发合同） | 单 manifest 发布点、不可变对象图与 authority hash review profile |
 | [ADR-013](../adr/ADR-013-rng-compatibility-and-distribution-versioning.md) | Accepted（AI 本地开发合同） | RNG/distribution/checkpoint 兼容 |
 | [ADR-014](../adr/ADR-014-meaning-grammar-lexical-identity-realization-authority.md) | Proposed | Meaning/Grammar/Lexical Identity/Class/Realization 与正字法 base/投影权威边界 |
-| [ADR-015](../adr/ADR-015-finite-language-project-delivery.md) | Accepted 有界设计（含 §10/§11） | D3/D5-A及命名分支保存已本地实现/验证；§11三方对照仍在实施 |
+| [ADR-015](../adr/ADR-015-finite-language-project-delivery.md) | Accepted 有界设计（含 §10/§11/§12） | D3/D5-A、命名分支及三方对照已本地实现/验证；§12来源绑定确认/撤销、v3回放/恢复与客户端已独立AI审阅，本地验证完成 |
+| [ADR-016](../adr/ADR-016-author-sound-design.md) | Accepted（独立AI设计审阅） | 作者音段/权重/词根构型、预设与显式配置根v4；内核/保存/应用/桌面已本地实现并独立复核，原生IPC/发行另取证 |
+| [ADR-017](../adr/ADR-017-extensible-lexicon-and-word-formation.md) | Accepted（独立AI设计审阅） | 生产纯内核/名词句用/教程、v5保存/v7应用及有界Web桌面已实现并独立复核；原生IPC等另取证，不替代ADR-014 |
+| [ADR-018](../adr/ADR-018-names-reference-and-short-scenes.md) | Accepted | 有界名字/指称/场景设计；独立复审关闭来源上下文、版本及额度缺口，先实施纯内核；正式v6尚未实现 |
 
 ## 当前实施门
 

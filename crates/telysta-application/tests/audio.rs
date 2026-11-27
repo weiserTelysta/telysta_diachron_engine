@@ -188,7 +188,7 @@ fn unsupported_raw_names_and_ambiguous_text_are_not_guessed() {
         "telysta".to_owned(),
         current
             .project
-            .language()
+            .bootstrap_language()
             .realize(&meaning())
             .unwrap()
             .surface(),
