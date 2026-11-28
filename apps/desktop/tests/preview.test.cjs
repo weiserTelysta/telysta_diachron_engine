@@ -142,14 +142,14 @@ test("profile changes invalidate old output and open projects lock their actual 
   assert.equal(ui.el("export-preview").disabled,true);
   assert.equal(ui.el("sentence-result").hidden,true);
   assert.equal(ui.el("preview-lexicon").children.length,0);
-  assert.match(ui.el("profile-help").textContent,/独立 mu/);
+  assert.match(ui.el("profile-help").textContent,/复数 mu.*独立的词/);
   await ui.click("generate-preview");
   assert.equal(request.schemaVersion,"telysta-language-preview-request.v3");
   assert.equal(request.profile,"telysta-isolating-svo.v1");
   ui.api.setProject(true,"42","telysta-preview-agglutinative.v1");
   assert.equal(ui.el("preview-profile").value,"telysta-preview-agglutinative.v1");
   assert.equal(ui.el("preview-profile").disabled,true);
-  assert.match(ui.el("profile-help").textContent,/后缀/);
+  assert.match(ui.el("profile-help").textContent,/分别附在名词和动词后/);
   ui.api.setProject(false);
   assert.equal(ui.el("preview-profile").disabled,false);
 });

@@ -1,19 +1,20 @@
 :root {
-  --workbench-base: #eeeafd;
-  --workbench-surface: #fdfbff;
-  --workbench-raised: #ede7fb;
-  --workbench-text: #272248;
-  --workbench-primary: #5740a5;
-  --workbench-outline: #8d82ae;
-  --primary-hover: #47308c;
-  --primary-active: #39246f;
-  --line: #d7cdeb;
-  --text-muted: #585075;
-  --ink-blue: #2e5779;
-  --ink-plum: #653d83;
-  --ink-gold: #775327;
+  --workbench-base: #f8f3f8;
+  --workbench-surface: #fffcfb;
+  --workbench-raised: #f4ebf2;
+  --workbench-text: #33263e;
+  --workbench-primary: #694574;
+  --workbench-outline: #9b809e;
+  --primary-hover: #583660;
+  --primary-active: #482a50;
+  --line: #e2d5e1;
+  --text-muted: #66576e;
+  --ink-blue: #395b76;
+  --ink-plum: #704766;
+  --ink-gold: #79552b;
   --error: #a02b53;
-  --artwork: url("assets/atlas-observatory.png");
+  --accent-gold: #af8156;
+  --display-font: "Noto Serif CJK SC", "Songti SC", "SimSun", Georgia, serif;
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   background: var(--workbench-base);
@@ -22,7 +23,7 @@
 
 body {
   margin: 0;
-  background: radial-gradient(ellipse at 84% 4%, #e2effd, transparent 49%), linear-gradient(155deg, #f8f5ff, var(--workbench-base) 72%);
+  background: linear-gradient(115deg, #fff9f5, var(--workbench-base) 63%, #f3f1f8);
   min-height: 100vh;
 }
 
@@ -53,13 +54,14 @@ body {
 main {
   box-sizing: border-box;
   width: 100%;
-  padding: 20px clamp(16px, 2.25vw, 40px) 40px;
+  padding: 0 clamp(16px, 2.25vw, 40px) 40px;
 }
 
 h1 {
   margin: 0;
   font-size: clamp(2rem, 5vw, 3.4rem);
-  letter-spacing: -0.04em;
+  font-family: var(--display-font);
+  letter-spacing: .015em;
 }
 
 .lede,
@@ -104,7 +106,7 @@ textarea {
   border: 1px solid var(--workbench-outline);
   border-radius: 8px;
   padding: 11px 12px;
-  background: #faf7ff;
+  background: #fdf8fb;
   color: inherit;
   font: inherit;
 }
@@ -206,22 +208,35 @@ pre {
 }
 
 .masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 20px;
-  margin-bottom: 22px;
-  padding: 8px 16px;
-  border: 1px solid #bcb0de;
-  border-radius: 14px;
-  background: linear-gradient(105deg, #fffaff, #f2ecff 53%, #e9f4ff);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+  background: #fcf7f9;
 }
-.workbench-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
-.wordmark { font: 700 1.9rem/1.2 Georgia, "Noto Serif", serif; letter-spacing: -.06em; color: #3a2c6e; }
+.masthead-window { display: flex; align-items: center; min-height: 54px; user-select: none; }
+.workbench-brand { display: flex; align-items: baseline; gap: 8px 12px; }
+.wordmark { font: 600 1.6rem/1.2 Georgia, "Noto Serif", serif; letter-spacing: -.035em; color: var(--workbench-text); }
 .accent { color: var(--ink-plum); }
 .workbench-description { color: var(--text-muted); font-size: .8rem; }
-.workbench-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.window-drag-space { flex: 1; align-self: stretch; min-width: 16px; }
+.window-controls { display: flex; align-self: stretch; align-items: center; gap: 2px; }
+.window-controls button {
+  display: grid; place-items: center; width: 38px; height: 36px; padding: 0;
+  border: 0; border-radius: 7px; color: var(--text-muted); background: transparent;
+}
+.window-controls button:hover { background: var(--workbench-raised); }
+.window-controls button[data-window-action="close"]:hover { color: var(--error); background: #f4e2e9; }
+.window-controls button::before, .window-controls button[data-window-action="close"]::after {
+  content: ""; grid-area: 1 / 1; display: block; box-sizing: border-box;
+}
+.window-controls button[data-window-action="minimize"]::before { width: 11px; height: 1px; background: currentColor; transform: translateY(3px); }
+.window-controls button[data-window-action="toggleMaximize"]::before { width: 10px; height: 10px; border: 1px solid; border-radius: 1px; }
+.window-controls button[data-window-action="close"]::before, .window-controls button[data-window-action="close"]::after { width: 13px; height: 1px; background: currentColor; transform: rotate(45deg); }
+.window-controls button[data-window-action="close"]::after { transform: rotate(-45deg); }
+#window-error { color: var(--error); margin: 0 0 8px; }
+.workbench-nav { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; }
 button.entry-action, .workbench-nav button {
   align-items: center;
   justify-content: center;
@@ -244,12 +259,12 @@ button.entry-action, .workbench-nav button {
   color: white;
 }
 main:has(#reference-panel[hidden]) .workbench-nav [data-page="reference"],
-main:has(#preview-settings[hidden]) .workbench-nav [data-page="language"],
+main:has(#preview-settings[hidden]) .workbench-nav :is([data-page="language"], [data-page="settings"]),
 main:has(#workbench[hidden]) .workbench-nav :is([data-page="analysis"], [data-page="export"]),
 main:has(#finite-session[hidden]) .workbench-nav [data-page="samples"],
 main:has(#finite-session[hidden]):has(#workbench[hidden]) .workbench-nav [data-page="history"],
 main:has(#workbench[hidden]):has(#lexical-panel[hidden]) .workbench-nav [data-page="lexicon"],
-main[data-view="result"] .workbench-nav :is([data-page="projects"], [data-page="reference"], [data-page="samples"]) {
+main[data-view="result"] .workbench-nav :is([data-page="projects"], [data-page="settings"], [data-page="reference"], [data-page="samples"]) {
   display: none;
 }
 .with-symbol::before {
@@ -293,40 +308,59 @@ button.entry-action.secondary:enabled:active {
   border: 0; padding: 0; background: transparent; color: inherit;
 }
 .wizard-landing {
-  display: grid; grid-template-columns: minmax(220px, .82fr) minmax(0, 1.35fr);
-  column-gap: clamp(16px, 3vw, 44px);
-  border: 1px solid #beb2df;
-  border-radius: 24px;
-  overflow: hidden;
-  background: var(--workbench-surface);
+  display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start;
+  gap: clamp(24px, 5vw, 76px);
+  padding: clamp(24px, 5vw, 74px) clamp(0px, 2vw, 40px);
 }
-.landing-copy { align-self: center; padding: clamp(24px, 5vw, 72px); }
-.landing-copy h1 { font-size: clamp(2rem, 4.1vw, 3.4rem); text-wrap: balance; color: #33215d; }
+.landing-copy h1 { font-size: clamp(2rem, 4.1vw, 3.4rem); line-height: 1.2; text-wrap: balance; }
+.folio-rule { display: flex; align-items: center; gap: 7px; width: 92px; margin-bottom: 21px; color: var(--accent-gold); }
+.folio-rule::before, .folio-rule::after { content: ""; display: block; background: currentColor; }
+.folio-rule::before { width: 13px; height: 13px; clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%); }
+.folio-rule::after { flex: 1; height: 1px; }
 .wizard-landing .lede { margin: 14px 0 28px; }
-.landing-art, .design-art { background: #9294d9 var(--artwork) 63% center / cover no-repeat; }
-.landing-art { min-block-size: clamp(300px, 41vw, 540px); }
-.recent-projects { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 20px clamp(24px, 5vw, 72px) 26px; min-width: 0; }
-#recent-projects { list-style: none; margin: 0 0 20px; padding: 0; }
+.recent-projects { border-inline-start: 1px solid var(--line); padding-inline-start: clamp(18px, 3vw, 42px); min-width: 0; }
+.archive-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.archive-heading h2 { margin: 0; font: 650 1.25rem/1.4 var(--display-font); }
+#recent-projects { list-style: none; margin: 0; padding: 0; }
 #recent-projects button { display: block; width: 100%; text-align: start; background: transparent; color: inherit; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; overflow-wrap: anywhere; }
 #recent-projects button:hover { background: var(--workbench-raised); }
 .wizard-header { margin-bottom: 16px; }
 .wizard-heading-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 #wizard-heading { font-size: clamp(1.75rem, 3.2vw, 2.6rem); }
-#wizard-progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0 0 16px; gap: 12px; }
-#wizard-progress li { border-top: 3px solid var(--line); padding-top: 8px; color: var(--text-muted); font-weight: 600; }
+#wizard-progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); list-style: none; padding: 0; margin: 0 0 20px; gap: 10px; }
+#wizard-progress li { border-top: 1px solid var(--line); padding-top: 8px; color: var(--text-muted); font-weight: 600; font-size: .875rem; }
 #wizard-progress [data-complete] { border-color: var(--ink-blue); color: var(--ink-blue); }
-#wizard-progress [aria-current="step"] { border-color: var(--workbench-primary); color: var(--workbench-text); }
+#wizard-progress [aria-current="step"] { border-color: var(--workbench-primary); color: var(--workbench-primary); box-shadow: 0 -1px var(--workbench-primary); }
 .design-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .design-choices p { margin-block: 8px 0; max-width: 57ch; }
 .design-choices select { width: 100%; }
 .design-controls { min-width: 0; }
 #open-sound-design { margin-block: 12px; }
-.design-art { display: none; }
-@media (min-width: 980px) {
-  main[data-view="sounds"] .design-layout { display: grid; grid-template-columns: minmax(0, 2.05fr) minmax(0, 1fr); gap: clamp(18px, 2.2vw, 36px); align-items: start; }
-  main[data-view="sounds"] .design-art { display: block; min-height: 272px; border-radius: 14px; border: 1px solid #c9bce2; }
+.design-actions { margin-top: 18px; }
+#wizard-next-grammar, #wizard-seed-panel, .wizard-choice-group, main:not([data-view="sounds"]) #wizard-random-seed { display: none; }
+main[data-view="grammar"] #wizard-next-grammar { display: inline-flex; }
+main[data-view="seed"] #wizard-seed-panel { display: block; }
+main[data-view="grammar"] .grammar-choice :is(.source-choice, #preview-profile),
+main[data-view="sounds"] .sound-choice :is(.source-choice, #sound-preset) { display: none; }
+main[data-view="grammar"] #grammar-cards, main[data-view="sounds"] #sound-cards { display: grid; }
+.wizard-choice-group { gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+#sound-card-options { display: grid; gap: 10px; }
+.wizard-choice-group legend { padding: 0; margin-bottom: 12px; font-weight: 650; }
+.wizard-choice-group label {
+  display: flex; align-items: center; gap: 12px; min-width: 0; margin: 0; padding: 13px 15px;
+  border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
 }
+.wizard-choice-group label:hover { background: #f9f1f7; }
+.wizard-choice-group label:has(:checked) { border-color: var(--workbench-primary); background: var(--workbench-raised); }
+.wizard-choice-group input { flex: none; margin: 0; accent-color: var(--workbench-primary); }
+.wizard-choice-group small { font-size: .8rem; font-weight: 400; }
+#wizard-seed-input { width: min(100%, 30rem); box-sizing: border-box; }
+#wizard-seed-error { color: var(--error); }
+#wizard-seed-panel .entry-actions { margin-top: 20px; }
 .wizard-review { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 0; border-block: 1px solid var(--line); }
+.wizard-next-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 20px 0; }
+.wizard-next-action h2, .wizard-next-action p { margin: 0; }
+.wizard-next-action p { margin-top: 5px; max-width: 49rem; }
 .wizard-review dl { display: flex; flex-wrap: wrap; flex: 1; gap: 12px 28px; }
 .wizard-review dd { margin-top: 4px; font-weight: 600; }
 #wizard-footer { margin-top: 16px; justify-content: flex-end; }
@@ -337,24 +371,25 @@ main:not([data-view="workspace"]) #reference-panel,
 main:not([data-view="workspace"]) #lexical-panel,
 main:not([data-view="home"]) #wizard-landing,
 main:not(:is([data-view="workspace"], [data-view="open"], [data-view="save"])) #project-panel,
-main:is([data-view="home"], [data-view="open"], [data-view="save"]) #preview-settings,
-main:is([data-view="home"], [data-view="open"], [data-view="save"], [data-view="sounds"]) #workbench {
+main:is([data-view="home"], [data-view="open"], [data-view="save"], [data-view="seed"]) #preview-settings,
+main:is([data-view="home"], [data-view="open"], [data-view="save"], [data-view="grammar"], [data-view="seed"], [data-view="sounds"]) #workbench {
   display: none;
 }
-main:is([data-view="sounds"], [data-view="sentence"], [data-view="result"], [data-view="open"], [data-view="save"]) :is(#workbench > section, .workbench-grid > section, #project-panel, #preview-settings) { margin-top: 0; }
+main:is([data-view="grammar"], [data-view="sounds"], [data-view="seed"], [data-view="sentence"], [data-view="result"], [data-view="open"], [data-view="save"]) :is(#workbench > section, .workbench-grid > section, #project-panel, #preview-settings, #wizard-seed-panel) { margin-top: 0; }
 main:is([data-view="open"], [data-view="save"]) :is(#finite-title, #finite-session, #finite-close),
 main[data-view="open"] :is(#finite-create, .archive-save-help),
 main[data-view="save"] :is(#finite-open, .archive-open-help),
 main[data-view="save"]:not(:has(#finite-pending:not([hidden]))) #finite-recover,
 main[data-view="workspace"][data-page] :is(#finite-create, .archive-save-help),
 main[data-view="workspace"][data-page]:has(#finite-session:not([hidden])) :is(label[for="finite-root"], #finite-root, #finite-open, #archive-help),
-main[data-view="sounds"] #preview-title,
+main[data-view="grammar"] :is(#generate-preview, .sound-choice, #preview-status),
+main[data-view="sounds"] .grammar-choice,
+main:is([data-view="grammar"], [data-view="sounds"]) :is(#preview-title, .seed-field),
 main[data-view="sounds"] #preview-status:not(:is([data-kind="error"], [data-kind="busy"])),
 main[data-view="sentence"] #compose-title,
 main[data-view="sentence"] #sentence-result,
 main[data-view="sentence"] section[aria-labelledby="lexicon-title"],
 main[data-view="sentence"] #workbench > section,
-main[data-view="sentence"] #wizard-save,
 main[data-view="sentence"] #wizard-restart,
 main[data-view="result"] #wizard-generate,
 main[data-view="result"] #preview-form,
@@ -362,16 +397,19 @@ main[data-view="result"] #audio-status,
 main[data-view="result"] #sentence-result > .row {
   display: none;
 }
+main[data-view="result"]:not([data-page="language"]) :is(#wizard-next-action, #wizard-review, #wizard-footer) { display: none; }
 /* A saved project and a generated preview share the page selector. */
 main[data-view="workspace"][data-page]:not([data-page="projects"]) :is(.archive-fields, .developer-tools),
 main[data-view="workspace"][data-page]:not(:is([data-page="projects"], [data-page="history"], [data-page="samples"])) #project-panel,
 main[data-view="workspace"][data-page]:not([data-page="history"]) .archive-history,
 main[data-view="workspace"][data-page]:not([data-page="samples"]) .archive-samples,
 main[data-view="workspace"]:is([data-page="history"], [data-page="samples"]) #finite-status:not([data-kind="error"]):not([data-kind="success"]),
-main[data-view="workspace"][data-page]:not(:is([data-page="language"], [data-page="history"])) #preview-settings,
+main[data-view="workspace"][data-page]:not(:is([data-page="language"], [data-page="history"], [data-page="settings"])) #preview-settings,
+main[data-view="workspace"][data-page="settings"] #generate-preview,
+main[data-view="workspace"][data-page="language"] :is(#preview-title, .design-choices, .seed-field),
 main[data-view="workspace"][data-page]:not([data-page="lexicon"]) #lexical-panel,
 main[data-view="workspace"][data-page]:not([data-page="reference"]) #reference-panel,
-main[data-view="workspace"]:is([data-page="projects"], [data-page="reference"], [data-page="samples"]) #workbench,
+main[data-view="workspace"]:is([data-page="projects"], [data-page="reference"], [data-page="samples"], [data-page="settings"]) #workbench,
 main:is([data-view="workspace"], [data-view="result"])[data-page]:not(:is([data-page="language"], [data-page="lexicon"])) .workbench-grid,
 main:is([data-view="workspace"], [data-view="result"])[data-page]:not([data-page="language"]) section[aria-labelledby="compose-title"],
 main:is([data-view="workspace"], [data-view="result"])[data-page]:not([data-page="lexicon"]) section[aria-labelledby="lexicon-title"],
@@ -383,7 +421,7 @@ main:is([data-view="workspace"], [data-view="result"])[data-page]:not([data-page
 main:is([data-view="workspace"], [data-view="result"]) .workbench-grid { grid-template-columns: minmax(0, 1fr); }
 main[data-view="sentence"] .workbench-grid { grid-template-columns: minmax(0, 1fr); }
 main:is([data-view="sentence"], [data-view="result"], [data-view="workspace"][data-page="history"]) #preview-settings { border: 0; padding: 0; margin: 0; background: transparent; }
-main:is([data-view="sentence"], [data-view="result"], [data-view="workspace"][data-page="history"]) #preview-settings > :not(.design-layout),
+main:is([data-view="sentence"], [data-view="result"], [data-view="workspace"][data-page="history"]) #preview-settings > :not(.design-controls),
 main:is([data-view="sentence"], [data-view="result"], [data-view="workspace"][data-page="history"]) .design-controls > :not(#preview-status),
 main:is([data-view="sentence"], [data-view="result"], [data-view="workspace"][data-page="history"]) #preview-status:not(:is([data-kind="error"], [data-kind="busy"])) { display: none; }
 main[data-view="result"] .sentence-card { margin-top: 0; }
@@ -391,15 +429,18 @@ main[data-view="result"] #workbench { margin-top: 16px; }
 main[data-view="result"] .workbench-grid { align-items: start; }
 main[data-view="result"] .table-scroll { max-height: 270px; }
 main[data-view="result"] #preview-surface { font: 500 clamp(1.8rem, 4vw, 3.2rem) / 1.15 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
-main[data-view="sounds"] #generate-preview { margin-inline-start: auto; }
+main:is([data-view="grammar"], [data-view="sounds"]) .design-choices { display: block; max-width: 38rem; }
+main:is([data-view="grammar"], [data-view="sounds"]) .design-actions, #wizard-seed-panel .entry-actions { justify-content: flex-end; }
 @media (min-width: 980px) {
   main[data-view="sentence"] .sentence-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 730px) {
   .wizard-landing { grid-template-columns: 1fr; }
   .design-choices { grid-template-columns: 1fr; }
-  .landing-art { min-block-size: 180px; background-position: 60% 42%; }
-  .recent-projects { padding-block: 20px; }
+  .recent-projects { border-inline-start: 0; border-block-start: 1px solid var(--line); padding: 20px 0 0; }
+}
+@media (max-width: 430px) {
+  .workbench-description { display: none; }
 }
 .eyebrow { color: var(--ink-plum); font-size: .7rem; letter-spacing: .15em; font-weight: 650; }
 h2 { font-size: 1.05rem; margin-top: 0; }
@@ -483,8 +524,8 @@ button { min-height: 44px; }
 .sound-dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
 .sound-dialog[open]:not(:modal) { position: relative; margin: 16px auto; }
 .sound-dialog::backdrop { background: #2418479c; }
-.sound-dialog-header { padding: 20px 24px; background: linear-gradient(105deg, #ebe1ff, #e0efff); border-bottom: 1px solid var(--line); }
-.sound-dialog-header h2 { margin: 0; font-size: 1.42rem; }
+.sound-dialog-header { padding: 20px 24px; background: #faf1f5; border-bottom: 1px solid var(--line); }
+.sound-dialog-header h2 { margin: 0; font: 650 1.42rem/1.4 var(--display-font); }
 .sound-dialog-body { overflow: auto; padding: 12px 24px; }
 .sound-dialog-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; padding: 14px 24px; border-top: 1px solid var(--line); }
 .sound-page-choices { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -497,7 +538,7 @@ button { min-height: 44px; }
 #sound-design-status[data-kind="error"] { color: var(--error); }
 #sound-design-status[data-kind="success"] { color: var(--ink-blue); }
 .sound-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px; margin: 12px 0; }
-.sound-option { display: grid; grid-template-columns: minmax(0, 1fr) 66px; gap: 8px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #faf7ff; }
+.sound-option { display: grid; grid-template-columns: minmax(0, 1fr) 66px; gap: 8px; align-items: start; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #fdf8fb; }
 .sound-option label { margin: 0; overflow-wrap: anywhere; }
 .sound-option label input { width: auto; margin-right: .4rem; accent-color: var(--workbench-primary); }
 .sound-option small { display: block; color: var(--text-muted); font-size: .75rem; font-weight: 400; line-height: 1.4; margin-top: .25rem; }

@@ -55,7 +55,7 @@ last_verified: 2026-11-28
   Rust 预览并消费实际报告，应用提交到当前草稿，取消恢复原设置。Escape 关闭对话框
   并将焦点还给触发按钮。真实 Rust 浏览器任务验证了回滚、错误、试算、提交和窄屏。
   [W3C 对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
-- 本地附带插画由内置 ImageGen 生成。[插画文件](../apps/desktop/web/assets/atlas-observatory.png)
+- 当期插画由内置 ImageGen 生成。用户复评后从应用资源撤下，原文件保留在历史提交。
 
 <details>
 <summary>插画生成提示词</summary>
@@ -63,6 +63,21 @@ last_verified: 2026-11-28
 Use case: stylized-concept. Asset: full-bleed landscape key art for an original Chinese-language fantasy conlang desktop game creator, used as a right-hand illustration panel and as a home banner. Paint an original anime JRPG visual-novel still: a youthful adult androgynous traveling linguist with pale lavender hair, cropped sky-blue cloak with gold trim, sitting beside an open ivory atlas at a mountain observatory, magical silver-blue ribbons of sound curling through the air above the book. Layered floating peaks, distant spires, lilac clouds and a mint pre-dawn horizon. Clean 2D hand-drawn Japanese animation cel shading, expressive character design, interesting silhouette, refined light and sharp readable foreground. Main subject around the center-right; keep everything important in center 65 percent for tall side-panel cropping, quiet left edge. Palette ink indigo, periwinkle, ice blue, pale moonlight gold. Draw no writing, typography, UI, logos, frames, or existing characters. Landscape 3:2.
 
 </details>
+
+## 2026-11-28 细节风格、无边框窗口与单任务创建
+
+- 首页并列开始创作与最近档案。细金线、微小星纹、粉灰与浅紫用于界面细节。
+  Tauri 无边框窗口用内置拖动区和小型窗口控制。现有档案可在「语言设置」查看
+  已锁定的设置，在「词句」独立组句。[Tauri 自定义窗口](https://v2.tauri.app/learn/window-customization/)
+- 创建主流程改为选语法、填种子、选声音、写例句、看结果。种子默认 1，输入 0 会
+  随机取一个非零的 u64，并把实际编号用于生成、显示和保存。语法与声音使用卡片选择。
+- 结果页直接提供「保存并继续创作」和「导出手册」。演化页根据 Rust 轨迹汇总每步的
+  命中次数，重复规则没有额外命中时会明确显示。Chromium 用真实 Rust 调用覆盖了
+  五步创建、种子规则、直接下载、保存并重开、音变命中与窄屏。
+- 核对 Rust 的 `Segment::CONFIGURABLE_ALL` 与声学预设。声音弹窗按辅音、元音
+  分组并显示 11＋5 的可选范围，基础合成支持其中 12 个。/q/、/ʃ/、/ʔ/、
+  /ə/、挤喉音和搭嘴音目前不在生成音库。音库扩展需要同时验证候选上限和旧档哈希。
+  [国际语音学会 IPA 表](https://www.internationalphoneticassociation.org/IPAcharts/IPA_charts_TI/IPA_charts_TI.html)
 
 ## 2026-11-28 独立复盘与 Alpha 恢复入口
 
