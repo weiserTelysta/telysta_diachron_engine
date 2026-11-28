@@ -7,9 +7,9 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main>
+    <main data-view="home">
       <header class="masthead">
-        <div class="workbench-brand"><span class="wordmark">telysta<span class="accent">.</span></span><span class="workbench-description">本地语言工坊</span></div>
+        <div class="workbench-brand"><button id="wizard-home" class="brand-button" type="button" aria-label="Telysta 首页"><span class="wordmark">telysta<span class="accent">.</span></span></button><span class="workbench-description">架空语言工作台</span></div>
         <nav class="workbench-nav" aria-label="工作台导航">
           <a class="with-symbol symbol-folder" href="#finite-title">创作档案</a>
           <a class="with-symbol symbol-sound" href="#preview-title">语言工作台</a>
@@ -18,9 +18,18 @@
           <a class="with-symbol symbol-download" href="#export-title">导出说明</a>
         </nav>
       </header>
-      <h1>让世界拥有自己的语言。</h1>
-      <p class="lede">从一套小而完整的规则开始：生成词汇，组合句子，读懂它的结构。</p>
-      <section class="project-panel" aria-labelledby="finite-title">
+      <div id="wizard-landing" class="wizard-landing">
+        <div><h1 id="landing-title" tabindex="-1">创作一门语言</h1>
+          <p class="lede">为你的世界选择声音与语法，写下第一句话。</p>
+          <div class="row entry-actions"><button class="entry-action with-symbol symbol-sound" data-wizard-start type="button">开始创作</button><button class="entry-action secondary" data-wizard-go="workspace" type="button">完整工作台</button></div>
+        </div>
+        <div class="recent-projects"><h2>最近使用的档案</h2><p id="recent-empty" class="muted">打开或保存项目后，它会出现在这里。</p><ul id="recent-projects"></ul><button class="entry-action secondary with-symbol symbol-folder" data-wizard-go="projects" type="button">打开已有档案</button></div>
+      </div>
+      <div id="wizard-header" class="wizard-header" hidden>
+        <button id="wizard-back" type="button" class="entry-action secondary">返回上一步</button>
+        <p id="wizard-progress" class="muted"></p><h1 id="wizard-heading" tabindex="-1"></h1>
+      </div>
+      <section id="project-panel" class="project-panel" aria-labelledby="finite-title">
         <h2 id="finite-title" tabindex="-1">创作档案</h2>
         <label for="finite-root">本地项目文件夹</label>
         <input id="finite-root" class="full-input" autocomplete="off" placeholder="/home/you/Languages/my-world" />
@@ -112,7 +121,7 @@
         <section aria-labelledby="lexical-compare-title"><h3 id="lexical-compare-title">对照同源分支</h3><p class="muted">用当前所选意义比较两支和真实共同祖先；缺席的义项或未启用的层显示缺口，不自动引入词条。</p><label for="lexical-compare-branch">与哪一支对照</label><select id="lexical-compare-branch"></select><div class="row action-row"><button id="lexical-compare" class="secondary" type="button">对照完整词句</button><button id="lexical-export-comparison" class="secondary" type="button" disabled>导出同版对照</button></div><div id="lexical-comparison-result" hidden></div></section>
       </section>
       <section id="preview-settings" class="seed-panel" aria-labelledby="preview-title">
-        <div><h2 id="preview-title" tabindex="-1">01 / 生成一份语言</h2><p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p></div>
+        <div><h2 id="preview-title" tabindex="-1">生成一份语言</h2><p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p></div>
         <label for="preview-profile">语言结构方案</label><select id="preview-profile"><option value="telysta-preview-agglutinative.v1">SOV 黏着型 · 后缀表达数与时态</option><option value="telysta-isolating-svo.v1">SVO 分析型 · 独立粒子表达数与时态</option></select>
         <label class="sound-panel" for="sound-preset">声韵与词根构型</label><select id="sound-preset" aria-describedby="sound-preset-description" disabled><option value="legacy">经典词根 · CVCV（如 saka）</option></select>
         <p id="sound-preset-description" class="muted">经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。</p>
@@ -133,7 +142,7 @@
       <div id="workbench" hidden>
         <div class="workbench-grid">
           <section aria-labelledby="compose-title">
-            <h2 id="compose-title">02 / 组合一句话</h2>
+            <h2 id="compose-title">组合一句话</h2>
             <form id="preview-form">
               <div class="form-grid">
                 <div><label for="preview-subject">主语</label><select id="preview-subject"></select></div>
@@ -142,12 +151,13 @@
                 <div><label for="preview-tense">时间</label><select id="preview-tense"><option value="Present">现在</option><option value="Past">过去</option></select></div>
                 <div><label for="preview-object">宾语</label><select id="preview-object"></select></div>
                 <div><label for="preview-object-number">宾语数量</label><select id="preview-object-number"><option value="Singular">单数</option><option value="Plural">复数</option></select></div>
+                <div><label for="preview-speech-act">句子用途</label><select id="preview-speech-act"><option value="Statement">陈述</option><option value="Question">是非问句</option></select></div>
               </div>
               <div class="row action-row"><label class="check"><input id="preview-negative" type="checkbox" />句子否定</label><button id="swap-roles" class="secondary" type="button">交换主宾</button></div>
-              <p class="muted">改好后点击「生成语言」查看结果。sleep / walk 不使用宾语；主语仅支持有生词项。</p>
+              <p class="muted">sleep / walk 不使用宾语。主语使用有生词项。</p>
             </form>
             <article id="sentence-result" hidden class="sentence-card" aria-live="polite">
-              <p class="eyebrow">YOUR SENTENCE</p><p id="preview-surface" class="surface"></p><p id="preview-phonemic" class="phonemic"></p>
+              <p id="preview-surface" class="surface"></p><p id="preview-phonemic" class="phonemic"></p>
               <dl class="analysis-lines"><dt>词素</dt><dd id="preview-segmentation"></dd><dt>注释</dt><dd id="preview-gloss"></dd><dt>意义</dt><dd id="preview-meaning"></dd></dl>
               <div class="row action-row"><button id="listen-sentence" class="secondary" type="button" disabled>基础合成试听</button><button id="export-audio" class="secondary" type="button" disabled>导出 WAV</button></div>
               <p id="audio-status" class="muted" role="status" aria-live="polite">打开或创建本地档案后，可试听当前生成句。基础源滤波近似，非自然人声。</p>
@@ -157,7 +167,7 @@
           <section aria-labelledby="lexicon-title"><h2 id="lexicon-title">词汇札记 <span class="muted">/ 20</span></h2><p id="sound-shape-summary" class="muted"></p><div class="table-scroll"><table><thead><tr><th>词形</th><th>释义标签</th></tr></thead><tbody id="preview-lexicon"></tbody></table></div></section>
         </div>
         <section aria-labelledby="history-title">
-          <h2 id="history-title">03 / 看见语言的变化</h2>
+          <h2 id="history-title">看见语言的变化</h2>
           <p class="muted">按顺序选择作者指定的音变。每步只处理词内音段，可跨词素边界；这些是创作规则，不是历史预测。</p>
           <div id="preview-history-controls" class="form-grid">
             <div><label for="history-step-1">第 1 步</label><select id="history-step-1"><option value="">不添加变化</option><option value="IntervocalicVoicing">元音间清塞音浊化 · p/t/k → b/d/g</option><option value="FinalFrontVowelLoss">词末前高元音删除 · i → Ø</option><option value="SibilantStopMerger">齿龈擦音合流 · s → t</option></select></div>
@@ -186,6 +196,12 @@
         </section>
         <section aria-labelledby="analyze-title"><h2 id="analyze-title">05 / 试着读懂一句话</h2><p class="muted">按此语言的词序和词缀输入。分析器会从文本识别词项、数量、否定和时间；尚不支持自由翻译。</p><label for="preview-analyze">句子文本</label><div class="row"><input id="preview-analyze" autocomplete="off" spellcheck="false" maxlength="256" /><button id="analyze-preview" class="secondary" type="button">分析句子</button></div><p id="analysis-status" role="status" aria-live="polite"></p><pre id="analysis-result" hidden></pre></section>
         <section class="export-panel" aria-labelledby="export-title"><div><h2 id="export-title" tabindex="-1">把这份语言带走。</h2><p class="muted">导出音系、词典、范式与当前例句，继续你的世界构建。</p></div><button id="export-preview" class="entry-action with-symbol symbol-download" type="button" disabled>导出语言说明 .md</button><p id="export-context" class="muted">当前是内存预览。打开或创建档案后，可以保存修订与样例。词汇与规则是明确的创作选择，语音播放将在后续阶段加入。</p><details><summary>版本与分析记录</summary><pre id="preview-details"></pre></details></section>
+      </div>
+      <div id="wizard-footer" class="row entry-actions" hidden>
+        <button id="wizard-generate" class="entry-action" type="button">生成结果</button>
+        <button id="wizard-save" class="entry-action" data-wizard-go="projects" type="button">保存祖语设置</button>
+        <button id="wizard-analyze" class="entry-action secondary" type="button" aria-expanded="false">试着分析句子</button>
+        <button id="wizard-restart" class="entry-action secondary" data-wizard-start type="button">重新开始</button>
       </div>
       <details class="developer-tools"><summary>已有项目与开发工具</summary>
       <p class="muted">Telysta / official project runtime</p>
@@ -265,5 +281,6 @@
     <script src="canon.js"></script>
     <script src="audio.js"></script>
     <script src="comparison.js"></script>
+    <script src="wizard.js"></script>
   </body>
 </html>

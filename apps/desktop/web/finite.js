@@ -179,6 +179,7 @@
     catch (error) { close(); el("finite-root").value = root; throw error; }
     el("preview-settings").hidden = lexical || reference;
     if (lexical || reference) el("workbench").hidden = true;
+    window.telystaWizard?.projectOpened(root);
     updateControls();
     return true;
   }

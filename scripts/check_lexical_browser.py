@@ -103,6 +103,8 @@ def main() -> None:
             )):
                 project = artifacts / f"project-{index}"
                 page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
+                if page.locator('main[data-view="home"]').count():
+                    page.get_by_role("button", name="完整工作台").click()
                 page.wait_for_function("!document.querySelector('#sound-preset').disabled")
                 page.locator("#preview-profile").select_option(profile)
                 if configured:

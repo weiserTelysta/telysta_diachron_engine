@@ -344,9 +344,30 @@ impl PreviewLanguage {
 
     /// Documentation is projected from the same generated roots and analyses.
     pub fn manual(&self, examples: &[Meaning]) -> Result<String, ExpressionGap> {
+        self.preview_manual(examples, false)
+    }
+
+    pub fn manual_with_polar_questions(
+        &self,
+        examples: &[Meaning],
+    ) -> Result<String, ExpressionGap> {
+        self.preview_manual(examples, true)
+    }
+
+    fn preview_manual(
+        &self,
+        examples: &[Meaning],
+        polar_questions: bool,
+    ) -> Result<String, ExpressionGap> {
         let utterances = examples
             .iter()
-            .map(|m| self.realize(m))
+            .map(|m| {
+                if polar_questions {
+                    self.realize_with_polar_questions(m)
+                } else {
+                    self.realize(m)
+                }
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let profile = self.profile().as_str();
         let mut out = format!(
@@ -416,6 +437,9 @@ impl PreviewLanguage {
             out.push_str("\n## 语法与范式\n\n这是创作 profile 的选择，不是普遍语言规则。语序为 S (O) (NEG) V；否定作用于整句。四个谓词的主语限有生名词；see/carry 需要宾语，sleep/walk 不接受宾语。名词短语的指称/定指尚未解析，不代表完整场景意义。\n\n");
         }
         out.push_str(&grammar::paradigm_manual(self));
+        if polar_questions {
+            out.push_str("\n### 是非问句\n\n独立句末粒子 `ma`（Q）询问整个命题是否成立。它位于陈述句框架之后，保留原句的角色、时态、数量和否定。若句中有否定，询问的就是否定命题。实际拼写、读音和音变见例句。\n");
+        }
         out.push_str("\n逐词素注释采用大写语法缩写、连字符边界和显式零实现 Ø，参照 [Leipzig Glossing Rules](https://www.eva.mpg.de/lingua/resources/glossing-rules.php)。这只是记法，不是语言学真实性证明。SG/PL 为单数/复数，PRS/PST 为现在/过去，NEG 为句子否定。\n");
         if derived {
             out.push_str("\n## 词典\n\n| 词项身份 | 当前拼写 | 释义标签 |\n|---|---|---|\n");
@@ -442,10 +466,16 @@ impl PreviewLanguage {
         }
         out.push_str(&self.sound_design_manual());
         out.push_str(&self.history_manual(&utterances));
-        if !self.rules.is_empty() || self.spelling_mode != history::SpellingMode::Phonemic {
-            out.push_str("\n## 限制\n\n只支持此 profile 的陈述句、句子否定、名词单复数与现在/过去区分；没有问句、命令、量化、复杂时体、自由翻译、派生词族或历史真实性验证。释义是展示标签，分析不从标签猜意义。无数据集先验或自然度评分。祖语词根互异是简化选择；音变后可合流，歧义不会用目标答案消除。\n");
+        out.push_str("\n## 限制\n\n");
+        out.push_str(if polar_questions {
+            "支持此 profile 的陈述句、是非问句、句子否定、名词单复数与现在/过去区分；没有特指问句、命令"
         } else {
-            out.push_str("\n## 限制\n\n只支持此 profile 的陈述句、句子否定、名词单复数与现在/过去区分；没有问句、命令、量化、复杂时体、自由翻译、派生词族、音变或历史真实性验证。释义是展示标签，分析不从标签猜意义。无数据集先验或自然度评分。全部词根在此 profile 中互异是简化选择，不是其他语言的要求。\n");
+            "只支持此 profile 的陈述句、句子否定、名词单复数与现在/过去区分；没有问句、命令"
+        });
+        if !self.rules.is_empty() || self.spelling_mode != history::SpellingMode::Phonemic {
+            out.push_str("、量化、复杂时体、自由翻译、派生词族或历史真实性验证。释义是展示标签，分析不从标签猜意义。无数据集先验或自然度评分。祖语词根互异是简化选择；音变后可合流，歧义不会用目标答案消除。\n");
+        } else {
+            out.push_str("、量化、复杂时体、自由翻译、派生词族、音变或历史真实性验证。释义是展示标签，分析不从标签猜意义。无数据集先验或自然度评分。全部词根在此 profile 中互异是简化选择，不是其他语言的要求。\n");
         }
         Ok(out)
     }

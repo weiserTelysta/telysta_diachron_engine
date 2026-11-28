@@ -13,6 +13,7 @@ pub const REQUEST_SCHEMA: &str = "telysta-language-preview-request.v1";
 pub const REQUEST_SCHEMA_V2: &str = "telysta-language-preview-request.v2";
 pub const REQUEST_SCHEMA_V3: &str = "telysta-language-preview-request.v3";
 pub const REQUEST_SCHEMA_V4: &str = "telysta-language-preview-request.v4";
+pub const REQUEST_SCHEMA_V5: &str = "telysta-language-preview-request.v5";
 const REPORT_SCHEMA: &str = "telysta-language-preview-report.v1";
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +64,19 @@ struct PreviewRequestV4 {
     sound_changes: Vec<BuiltinChange>,
     spelling_mode: SpellingMode,
     generation: SoundDesign,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PreviewRequestV5 {
+    schema_version: String,
+    profile: ProfileId,
+    root_seed: String,
+    meaning: Meaning,
+    analyze_text: Option<String>,
+    sound_changes: Vec<BuiltinChange>,
+    spelling_mode: SpellingMode,
+    generation: Option<SoundDesign>,
 }
 
 #[derive(Debug, Serialize)]
@@ -247,6 +261,23 @@ pub fn preview_language(
                     Some(raw.generation),
                 )
             }
+            REQUEST_SCHEMA_V5 => {
+                let raw: PreviewRequestV5 = serde_json::from_str(request_json)
+                    .map_err(|e| PreviewError::new("invalid_request", e.to_string()))?;
+                (
+                    PreviewRequest {
+                        schema_version: raw.schema_version,
+                        root_seed: raw.root_seed,
+                        meaning: raw.meaning,
+                        analyze_text: raw.analyze_text,
+                    },
+                    raw.sound_changes,
+                    raw.spelling_mode,
+                    true,
+                    raw.profile,
+                    raw.generation,
+                )
+            }
             _ => {
                 return Err(PreviewError::new(
                     "unsupported_schema",
@@ -258,7 +289,8 @@ pub fn preview_language(
         REQUEST_SCHEMA,
         REQUEST_SCHEMA_V2,
         REQUEST_SCHEMA_V3,
-        REQUEST_SCHEMA_V4
+        REQUEST_SCHEMA_V4,
+        REQUEST_SCHEMA_V5,
     ]
     .contains(&request.schema_version.as_str()));
     let seed = request
@@ -291,13 +323,14 @@ pub fn preview_language(
         .evolve(&rules, spelling)
         .map_err(|e| PreviewError::new("invalid_history", e.to_string()))?;
     let v3 = request.schema_version == REQUEST_SCHEMA_V3;
-    let mut report = report_from_language(
+    let mut report = build_report(
         &language,
         &ancestor,
         seed,
         request.meaning,
         request.analyze_text,
         v2,
+        request.schema_version == REQUEST_SCHEMA_V5,
     )?;
     if v3 {
         report.schema_version = "telysta-language-preview-report.v3";
@@ -315,6 +348,30 @@ pub(crate) fn report_from_language(
     analyze_text: Option<String>,
     v2: bool,
 ) -> Result<PreviewReport, PreviewError> {
+    build_report(language, ancestor, seed, meaning, analyze_text, v2, false)
+}
+
+fn build_report(
+    language: &PreviewLanguage,
+    ancestor: &PreviewLanguage,
+    seed: u64,
+    meaning: Meaning,
+    analyze_text: Option<String>,
+    v2: bool,
+    polar_questions: bool,
+) -> Result<PreviewReport, PreviewError> {
+    let realize: fn(&PreviewLanguage, &Meaning) -> Result<Utterance, ExpressionGap> =
+        if polar_questions {
+            PreviewLanguage::realize_with_polar_questions
+        } else {
+            PreviewLanguage::realize
+        };
+    let analyze: fn(&PreviewLanguage, &str) -> Result<Utterance, ExpressionGap> = if polar_questions
+    {
+        PreviewLanguage::analyze_with_polar_questions
+    } else {
+        PreviewLanguage::analyze
+    };
     let history = if v2 {
         let replayed = ancestor
             .evolve(language.rules(), language.spelling_mode())
@@ -324,8 +381,7 @@ pub(crate) fn report_from_language(
             ancestor_sha256: ancestor.fingerprint(),
             rules: language.rules().to_vec(),
             spelling_mode: language.spelling_mode(),
-            ancestor_sentence: ancestor
-                .realize(&meaning)
+            ancestor_sentence: realize(ancestor, &meaning)
                 .map_err(|gap| PreviewError::new(gap_code(&gap), gap.to_string()))?
                 .into(),
             replay_verified: replayed.report_json() == language.report_json(),
@@ -334,8 +390,7 @@ pub(crate) fn report_from_language(
     } else {
         None
     };
-    let sentence = language
-        .realize(&meaning)
+    let sentence = realize(language, &meaning)
         .map_err(|gap| PreviewError::new(gap_code(&gap), gap.to_string()))?;
     let history = history.map(|mut history| {
         history.trace = sentence
@@ -359,7 +414,15 @@ pub(crate) fn report_from_language(
         history
     });
     let mut examples = vec![meaning];
-    let analyzed = analyze_text.map(|text| match language.analyze(&text) {
+    if matches!(
+        examples[0].speech_act,
+        telysta_core::preview::SpeechAct::Question
+    ) {
+        let mut statement = examples[0].clone();
+        statement.speech_act = telysta_core::preview::SpeechAct::Statement;
+        examples.push(statement);
+    }
+    let analyzed = analyze_text.map(|text| match analyze(language, &text) {
         Ok(utterance) => {
             if !examples.contains(utterance.meaning()) {
                 examples.push(utterance.meaning().clone());
@@ -399,11 +462,16 @@ pub(crate) fn report_from_language(
             },
         })
         .collect();
-    let manual_markdown = language
-        .manual(&examples)
-        .map_err(|gap| PreviewError::new(gap_code(&gap), gap.to_string()))?;
+    let manual_markdown = if polar_questions {
+        language.manual_with_polar_questions(&examples)
+    } else {
+        language.manual(&examples)
+    }
+    .map_err(|gap| PreviewError::new(gap_code(&gap), gap.to_string()))?;
     Ok(PreviewReport {
-        schema_version: if language.generation().is_some() {
+        schema_version: if polar_questions {
+            "telysta-language-preview-report.v5"
+        } else if language.generation().is_some() {
             "telysta-language-preview-report.v4"
         } else if language.profile() == ProfileId::IsolatingSvoV1 {
             "telysta-language-preview-report.v3"

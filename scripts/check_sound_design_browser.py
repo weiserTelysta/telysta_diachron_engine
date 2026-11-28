@@ -71,6 +71,8 @@ def main() -> None:
         profiles = ["telysta-preview-agglutinative.v1", "telysta-isolating-svo.v1"]
         for index, profile in enumerate(profiles):
             page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
+            if page.locator('main[data-view="home"]').count():
+                page.get_by_role("button", name="完整工作台").click()
             page.wait_for_function("!document.querySelector('#sound-preset').disabled")
             assert page.locator("#sound-preset").is_visible()
             assert not page.locator("#sound-design-panel").evaluate("node=>node.open")
