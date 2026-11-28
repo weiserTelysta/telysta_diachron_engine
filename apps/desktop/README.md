@@ -38,7 +38,7 @@ under ADR-015, described below and in the
 
 ## Try the language preview
 
-The home screen lists recently opened or saved archives. **开始创作** leads through language settings, a first sentence, and the result. **完整工作台** opens the detailed controls for sound changes and saved projects. The wizard keeps your draft when you step back and resets it when you choose **重新开始**.
+The home screen lists recently opened or saved archives. Choose **开始创作**, configure the language, select **下一步**, and compose your first sentence. The wizard keeps your draft when you step back and resets it when you choose **重新开始**. The result has separate pages for the example, dictionary, sound changes, text analysis and manual. Opening an archive adds the project pages available for that archive.
 
 Select **是非问句** in the sentence step to opt into preview request/report v5. Rust realizes a separate clause-final `ma` (Q) in both profiles and reads back the actual surface independently. The exported manual includes both the question and its matching statement. Question support is available in the stateless preview. Saving the ancestral settings continues to use the existing project grammar for its saved scenes.
 
@@ -48,10 +48,14 @@ After installing the native dependencies in the development guide:
 cargo +1.88.0 run -p telysta-desktop --locked
 ```
 
-Select a **语言结构方案**, click **生成语言**, change the sentence selectors, then generate again. Enter a sentence
-under **试着读懂一句话** and click **分析句子**. Seed 42 yields `kimu mati suta`
-(hunter-SG child-SG see-PRS); swapping roles changes which noun is the subject.
-**导出语言说明** downloads the currently computed Markdown. Edits invalidate old output
+Select a **语言结构方案**, click **下一步**, change the sentence selectors, and click **生成结果**. Open
+**文本分析**, enter a sentence and click **分析句子**. With SOV and seed 42, the recommended **多样词根** gives
+`sarib mebta satta`, while **经典词根** reproduces `kimu mati suta` (hunter-SG child-SG see-PRS).
+The recommended preset has 13 out of 20 roots outside CVCV for this example. Open **词汇** to see
+actual root shapes. C stands for a consonant and V for a vowel. A root shape describes the root
+without grammatical endings. The currently supported root shapes start with a consonant.
+Swapping roles changes which noun is the subject.
+In **手册**, **导出语言说明** downloads the currently computed Markdown. Edits invalidate old output
 and exports; stale responses cannot restore them. Results remain in memory only.
 
 Headless core manual export:

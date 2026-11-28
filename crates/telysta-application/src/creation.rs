@@ -90,6 +90,18 @@ fn presets() -> Vec<Preset> {
     };
     vec![
         Preset {
+            id: "varied.v1",
+            label: "多样词根（推荐）",
+            description: "可生成短词根、词尾辅音和词中辅音连缀。16 种音段采用相同权重。",
+            generation: SoundDesign::all_sounds([
+                (Cv, 2),
+                (Cvc, 5),
+                (Cvcv, 4),
+                (Cvccv, 4),
+                (Cvcvc, 4),
+            ]),
+        },
+        Preset {
             id: "elven.v2",
             label: "精灵语 · 流音与多样词根",
             description:

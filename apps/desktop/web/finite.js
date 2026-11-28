@@ -99,6 +99,8 @@
       referenceView = true;
     }
     const lexical = data.schemaVersion === "telysta-finite-project-response.v7";
+    const previous = state?.data;
+    const destination = reference && !previous?.reference ? "reference" : lexical && !previous?.lexical ? "lexicon" : null;
     if (lexical) {
       validateLexical(data);
       if (data.writeContext.commandSchema !== "telysta-finite-command.v5") throw new Error("只读资料不能替代正式打开的词汇档案。");
@@ -115,6 +117,7 @@
     invalidateImpact();
     state = { data, root };
     el("finite-root").value = root;
+    el("finite-location").textContent = root;
     el("finite-session").hidden = false;
     el("finite-identity").textContent = `${data.projectId} · ${data.rootSpec.profile === "telysta-isolating-svo.v1" ? "SVO 分析型" : "SOV 黏着型"}`;
     el("finite-head").textContent = data.historyHead;
@@ -179,7 +182,7 @@
     catch (error) { close(); el("finite-root").value = root; throw error; }
     el("preview-settings").hidden = lexical || reference;
     if (lexical || reference) el("workbench").hidden = true;
-    window.telystaWizard?.projectOpened(root);
+    window.telystaWizard?.projectOpened(root, destination);
     updateControls();
     return true;
   }
@@ -195,6 +198,7 @@
     window.telystaLexical?.setProject(null);
     window.telystaReference?.setProject(null);
     el("preview-settings").hidden = false;
+    window.telystaWizard?.showProjectPage("projects");
     updateControls();
     status("已回到内存预览；本地档案保留。");
   }
@@ -316,7 +320,10 @@
     validateReference(data, snapshot.data);
     if (render(data, snapshot.root) !== false) status("已只读进入名字与场景工作区；语言层和保存格式未改变。", "success");
   }));
-  el("finite-close").addEventListener("click", close);
+  el("finite-close").addEventListener("click", () => {
+    close();
+    window.telystaWizard?.projectClosed();
+  });
   el("finite-root").addEventListener("input", () => { if (state) close(); });
   el("finite-retry").addEventListener("click", () => task(retry));
   el("finite-recover").addEventListener("click", () => task(async () => {
@@ -438,8 +445,14 @@
     el("finite-impact").hidden = false;
   }
   function change(action) {
-    if (state?.data.reference) return window.telystaReference.previewChange(action, el("finite-reason").value);
-    if (state?.data.lexical) return window.telystaLexical.previewChange(action, el("finite-reason").value);
+    if (state?.data.reference) {
+      window.telystaWizard?.showProjectPage("reference");
+      return window.telystaReference.previewChange(action, el("finite-reason").value);
+    }
+    if (state?.data.lexical) {
+      window.telystaWizard?.showProjectPage("lexicon");
+      return window.telystaLexical.previewChange(action, el("finite-reason").value);
+    }
     return task(async () => {
       if (pending || persistenceBlocked) throw new Error("请先处理待确认的保存请求。");
       const snapshot = state;
@@ -494,16 +507,25 @@
   el("finite-fork").addEventListener("click", () => {
     const command = { kind: "forkBranch", branchId: `branch-${uuid()}`, label: el("finite-branch-name").value,
       sourceBranch: state?.data.branchContext?.activeBranch || "main", sourceHead: el("finite-fork-source").value };
-    if (state?.data.reference) return window.telystaReference.previewCommand(command, el("finite-reason").value);
+    if (state?.data.reference) {
+      window.telystaWizard?.showProjectPage("reference");
+      return window.telystaReference.previewCommand(command, el("finite-reason").value);
+    }
     return task(async () => submit(request(command, el("finite-reason").value), state.root));
   });
   el("finite-switch-branch").addEventListener("click", () => {
     const command = { kind: "selectBranch", branchId: el("finite-branch").value };
-    if (state?.data.reference) return window.telystaReference.previewCommand(command, el("finite-reason").value);
+    if (state?.data.reference) {
+      window.telystaWizard?.showProjectPage("reference");
+      return window.telystaReference.previewCommand(command, el("finite-reason").value);
+    }
     return task(async () => submit(request(command, el("finite-reason").value), state.root));
   });
   function sample(kind) {
-    if (state?.data.reference) return window.telystaReference.previewSample(kind, el("finite-annotation").value);
+    if (state?.data.reference) {
+      window.telystaWizard?.showProjectPage("reference");
+      return window.telystaReference.previewSample(kind, el("finite-annotation").value);
+    }
     return task(async () => {
       if (!state) throw new Error("请先打开本地档案。");
       const query = state.data.lexical ? null : window.telystaPreview.request();
