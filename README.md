@@ -16,7 +16,7 @@ rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
 cargo +1.88.0 run -p telysta-desktop --locked
 ```
 
-1. Choose a seed and one of the two language profiles. Generate a preview and change a sentence's participants, number, tense, or polarity.
+1. Select **开始创作** to choose a voice and grammar, compose a statement or yes/no question, and export the result. You can step back to edit your choices or start over.
 2. Create an ancestral language project in a new local folder. Save a sound change or spelling choice after previewing its impact, then reopen the folder to continue.
 3. Open the names and scenes workspace and enter a reason for the edits. Enable the lexicon and reference layers, add a name, link it to a character, and save a short scene. Fork a descendant branch, compare it with the ancestor, and export the language manual for the selected revision.
 

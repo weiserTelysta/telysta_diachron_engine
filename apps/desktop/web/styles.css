@@ -284,7 +284,7 @@ button.entry-action.secondary:enabled:active {
   scroll-margin-top: 24px;
 }
 @media (min-width: 900px) {
-  main:has(#finite-session[hidden]):has(#preview-settings:not([hidden])) {
+  main[data-view="workspace"]:has(#finite-session[hidden]):has(#preview-settings:not([hidden])) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 20px;
@@ -295,6 +295,68 @@ button.entry-action.secondary:enabled:active {
   main > .project-panel, main > .seed-panel {
     align-self: start;
   }
+}
+.brand-button {
+  border: 0; padding: 0; background: transparent; color: inherit;
+}
+.wizard-landing {
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(28px, 7vw, 96px); align-items: start;
+  padding: clamp(32px, 7vw, 100px) 0;
+}
+.wizard-landing .lede { margin: 16px 0 32px; }
+.recent-projects { border-inline-start: 1px solid var(--workbench-outline); padding-inline-start: 32px; min-width: 0; }
+#recent-projects { list-style: none; margin: 0 0 20px; padding: 0; }
+#recent-projects button { display: block; width: 100%; text-align: start; background: transparent; color: inherit; border: 0; border-bottom: 1px solid #403d52; border-radius: 0; overflow-wrap: anywhere; }
+#recent-projects button:hover { background: var(--workbench-raised); }
+.wizard-header { margin: 20px 0 28px; }
+#wizard-progress { margin: 24px 0 4px; }
+#wizard-heading { font-size: clamp(2rem, 5vw, 3.4rem); }
+#wizard-footer { margin-top: 22px; }
+main:not([data-view="workspace"]) .workbench-nav,
+main:not([data-view="workspace"]) .developer-tools,
+main:not([data-view="workspace"]) #reference-panel,
+main:not([data-view="workspace"]) #lexical-panel,
+main:not([data-view="home"]) #wizard-landing,
+main:not([data-view="workspace"]):not([data-view="projects"]) #project-panel,
+main:is([data-view="home"], [data-view="projects"]) #preview-settings,
+main:is([data-view="home"], [data-view="projects"], [data-view="sounds"]) #workbench {
+  display: none;
+}
+main:is([data-view="sounds"], [data-view="sentence"], [data-view="projects"]) { max-width: 780px; }
+main:is([data-view="sounds"], [data-view="sentence"], [data-view="projects"]) > section { margin-top: 12px; }
+main[data-view="projects"] #finite-title,
+main[data-view="projects"] #finite-session,
+main[data-view="sounds"] #preview-title,
+main[data-view="sentence"] #compose-title,
+main[data-view="sentence"] #sentence-result,
+main[data-view="sentence"] section[aria-labelledby="lexicon-title"],
+main[data-view="sentence"] #workbench > section,
+main[data-view="sentence"] #wizard-save,
+main[data-view="sentence"] #wizard-restart,
+main[data-view="sentence"] #wizard-analyze,
+main[data-view="result"] #wizard-generate,
+main[data-view="result"] #preview-form,
+main[data-view="result"] #audio-status,
+main[data-view="result"] #sentence-result > .row,
+main[data-view="result"] section[aria-labelledby="history-title"],
+main[data-view="result"]:not([data-inspect="true"]) section[aria-labelledby="analyze-title"] {
+  display: none;
+}
+main[data-view="sentence"] .workbench-grid { grid-template-columns: minmax(0, 1fr); }
+main:is([data-view="sentence"], [data-view="result"]) #preview-settings { border: 0; padding: 0; margin: 0; background: transparent; }
+main:is([data-view="sentence"], [data-view="result"]) #preview-settings > :not(#preview-status),
+main:is([data-view="sentence"], [data-view="result"]) #preview-status:not([data-kind="error"]) { display: none; }
+main[data-view="result"] .sentence-card { margin-top: 0; }
+main[data-view="result"] { display: flex; flex-direction: column; }
+main[data-view="result"] > #workbench { order: 1; }
+main[data-view="result"] #wizard-footer { margin-top: 0; }
+main[data-view="result"] .workbench-grid { align-items: start; }
+main[data-view="result"] .table-scroll { max-height: 270px; }
+main[data-view="result"] #preview-surface { font: 500 clamp(1.8rem, 4vw, 3.2rem) / 1.15 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
+@media (max-width: 730px) {
+  .wizard-landing { grid-template-columns: 1fr; }
+  .recent-projects { border-inline-start: 0; border-block-start: 1px solid var(--workbench-outline); padding: 24px 0 0; }
 }
 .eyebrow { color: #ebbcba; font-size: .7rem; letter-spacing: .15em; font-weight: 650; }
 h2 { font-size: 1.05rem; margin-top: 0; }

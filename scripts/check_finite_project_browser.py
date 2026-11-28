@@ -53,6 +53,8 @@ def main() -> None:
           return result;
         }}};""")
         page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
+        if page.locator('main[data-view="home"]').count():
+            page.get_by_role("button", name="完整工作台").click()
         assert page.locator("#finite-pending").is_hidden()
         assert page.locator("#finite-recover").is_visible()
         page.locator("#finite-root").fill(str(project))

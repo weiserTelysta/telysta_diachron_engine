@@ -45,6 +45,8 @@ def main() -> None:
           return window.rustPreview(args.requestJson);
         }}};""")
         page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
+        if page.locator('main[data-view="home"]').count():
+            page.get_by_role("button", name="完整工作台").click()
         page.locator("#generate-preview").click()
         page.locator("#sentence-result").wait_for(state="visible")
         assert page.locator("#preview-surface").inner_text() == "kimu mati suta"

@@ -51,8 +51,10 @@
   }
   function request(withAnalysis) {
     const generation = window.telystaSoundDesign?.read();
+    const question = el("preview-speech-act").value === "Question" && !window.telystaProject?.isOpen();
     return JSON.stringify({
-      schemaVersion: generation ? "telysta-language-preview-request.v4" : "telysta-language-preview-request.v3",
+      schemaVersion: question ? "telysta-language-preview-request.v5"
+        : generation ? "telysta-language-preview-request.v4" : "telysta-language-preview-request.v3",
       ...(generation ? { generation } : {}),
       profile: el("preview-profile").value || "telysta-preview-agglutinative.v1",
       soundChanges: [1, 2, 3].map((i) => el(`history-step-${i}`).value).filter(Boolean),
@@ -64,7 +66,7 @@
         object: predicateIsTransitive() ? phrase("object") : null,
         polarity: el("preview-negative").checked ? "Negative" : "Positive",
         tense: el("preview-tense").value || "Present",
-        speech_act: "Statement",
+        speech_act: question ? "Question" : "Statement",
       },
       analyzeText: withAnalysis ? el("preview-analyze").value : null,
     });
@@ -84,10 +86,10 @@
     const noun = (n) => lexicon.find((e) => e.id.Noun === n)?.gloss || n;
     const describe = (p) => `${noun(p.noun)}（${p.number === "Plural" ? "复数" : "单数"}）`;
     const verb = lexicon.find((e) => e.id.Predicate === m.predicate)?.gloss || m.predicate;
-    return `主语：${describe(m.subject)}；动作：${verb}${m.object ? `；宾语：${describe(m.object)}` : ""}；${m.polarity === "Negative" ? "否定" : "肯定"}；${m.tense === "Past" ? "过去" : "现在"}`;
+    return `${m.speech_act === "Question" ? "询问是否成立\n" : ""}主语：${describe(m.subject)}；动作：${verb}${m.object ? `；宾语：${describe(m.object)}` : ""}；${m.polarity === "Negative" ? "否定" : "肯定"}；${m.tense === "Past" ? "过去" : "现在"}`;
   }
   function render(data) {
-    if (!["telysta-language-preview-report.v1", "telysta-language-preview-report.v2", "telysta-language-preview-report.v3", "telysta-language-preview-report.v4"].includes(data.schemaVersion)) {
+    if (!["telysta-language-preview-report.v1", "telysta-language-preview-report.v2", "telysta-language-preview-report.v3", "telysta-language-preview-report.v4", "telysta-language-preview-report.v5"].includes(data.schemaVersion)) {
       throw new Error("不支持的语言预览报告版本。");
     }
     if (data.schemaVersion === "telysta-language-preview-report.v4" && !data.soundDesign) throw new Error("声音设计报告缺失，请重新生成。");
@@ -156,6 +158,7 @@
   }
   async function run(withAnalysis) {
     if (busy) return;
+    const wizardView = window.telystaWizard?.currentView();
     const currentRevision = revision;
     let requestJson;
     try { requestJson = request(withAnalysis); }
@@ -163,6 +166,7 @@
     busy = true;
     report = null;
     generate.disabled = true;
+    window.telystaWizard?.setBusy(true);
     analyze.disabled = true;
     exporter.disabled = true;
     el("sentence-result").hidden = true;
@@ -179,12 +183,14 @@
         : await invoke("preview_language", { requestJson });
       if (revision !== currentRevision) return;
       render(response.data);
+      if (!withAnalysis) window.telystaWizard?.advancePreview(wizardView);
       status(window.telystaProject?.isOpen() ? "已从保存的语言修订生成句子与说明。" : "语言已生成。你可以调整句子、检查结构，或导出说明。");
     } catch (error) {
       if (revision === currentRevision) status(error?.message || String(error), "error");
     } finally {
       busy = false;
       generate.disabled = false;
+      window.telystaWizard?.setBusy(false);
       analyze.disabled = false;
     }
   }
@@ -227,11 +233,26 @@
     request: () => JSON.parse(request(true)),
     invalidate: () => invalidate(true),
     refresh: () => run(false),
+    resetDraft() {
+      seed.value = seed.defaultValue;
+      el("preview-profile").selectedIndex = 0;
+      profileHelp();
+      for (const [field, value] of Object.entries({subject: "Hunter", object: "Child", predicate: "See", "subject-number": "Singular", "object-number": "Singular", tense: "Present", "speech-act": "Statement", analyze: ""})) {
+        el(`preview-${field}`).value = value;
+      }
+      el("preview-negative").checked = false;
+      for (const id of ["history-step-1", "history-step-2", "history-step-3", "history-spelling"] ) el(id).selectedIndex = 0;
+      el("workbench").hidden = true;
+      lexicon = [];
+      invalidate(true);
+    },
     setProject(open, rootSeed, profile) {
       invalidate(true);
       if (open) seed.value = rootSeed;
       if (open) el("preview-profile").value = profile;
       el("preview-profile").disabled = open;
+      el("preview-speech-act").disabled = open;
+      if (open) el("preview-speech-act").value = "Statement";
       profileHelp();
       seed.disabled = open;
       for (const id of ["history-step-1", "history-step-2", "history-step-3", "history-spelling"]) {

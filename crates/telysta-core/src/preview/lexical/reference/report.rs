@@ -338,6 +338,7 @@ fn token_label(token: &ReferenceToken) -> String {
                     MorphKind::Present => "现在时（零形式）".into(),
                     MorphKind::Past => "过去时".into(),
                     MorphKind::Negation => "否定".into(),
+                    MorphKind::PolarQuestion => "是非疑问".into(),
                 },
                 Contribution::Root { .. } => "名词词根".into(),
                 Contribution::Source { .. } => "构词来源".into(),

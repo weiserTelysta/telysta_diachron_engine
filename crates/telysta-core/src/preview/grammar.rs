@@ -73,6 +73,7 @@ pub enum MorphKind {
     Present,
     Past,
     Negation,
+    PolarQuestion,
 }
 
 impl MorphKind {
@@ -101,6 +102,7 @@ impl MorphKind {
             ],
             Self::Past => vec![Segment::T, Segment::A],
             Self::Negation => vec![Segment::N, Segment::U],
+            Self::PolarQuestion => vec![Segment::M, Segment::A],
         })
     }
 
@@ -112,6 +114,7 @@ impl MorphKind {
             Self::Present => "PRS",
             Self::Past => "PST",
             Self::Negation => "NEG",
+            Self::PolarQuestion => "Q",
         }
     }
 }
@@ -141,13 +144,17 @@ pub struct WordAnalysis {
 }
 impl WordAnalysis {
     pub(super) fn new(language: &PreviewLanguage, kinds: &[MorphKind]) -> Self {
+        Self::try_new(language, kinds)
+            .expect("private history was validated against every finite paradigm")
+    }
+
+    fn try_new(language: &PreviewLanguage, kinds: &[MorphKind]) -> Option<Self> {
         let source: Vec<_> = kinds.iter().map(|kind| kind.exponent(language)).collect();
         let conservative_spelling = (language.spelling_mode
             == super::history::SpellingMode::Conservative)
             .then(|| spell(&source.iter().flatten().copied().collect::<Vec<_>>()));
-        let (realized, traces) = super::history::transform(&source, &language.rules)
-            .expect("private history was validated against every finite paradigm");
-        Self {
+        let (realized, traces) = super::history::transform(&source, &language.rules).ok()?;
+        Some(Self {
             morphs: kinds
                 .iter()
                 .zip(realized)
@@ -158,7 +165,7 @@ impl WordAnalysis {
                 .collect(),
             conservative_spelling,
             traces,
-        }
+        })
     }
     pub fn traces(&self) -> &[super::history::RuleTrace] {
         &self.traces
@@ -460,6 +467,64 @@ impl PreviewLanguage {
             meaning: meaning.clone(),
             words,
         })
+    }
+
+    fn polar_question_word(&self) -> Result<WordAnalysis, ExpressionGap> {
+        WordAnalysis::try_new(self, &[MorphKind::PolarQuestion])
+            .ok_or(ExpressionGap::UnsupportedSpeechAct(SpeechAct::Question))
+    }
+
+    fn finish_polar_question(mut clause: Utterance, marker: WordAnalysis) -> Utterance {
+        clause.schema_version = "telysta-preview-utterance.v4";
+        clause.meaning.speech_act = SpeechAct::Question;
+        clause.words.push(marker);
+        clause
+    }
+
+    /// Opt-in preview convention: a standalone final particle asks whether
+    /// the complete clause holds, including any clause negation.
+    pub fn realize_with_polar_questions(
+        &self,
+        meaning: &Meaning,
+    ) -> Result<Utterance, ExpressionGap> {
+        if meaning.speech_act != SpeechAct::Question {
+            return self.realize(meaning);
+        }
+        let mut proposition = meaning.clone();
+        proposition.speech_act = SpeechAct::Statement;
+        let clause = self.realize(&proposition)?;
+        Ok(Self::finish_polar_question(
+            clause,
+            self.polar_question_word()?,
+        ))
+    }
+
+    /// Analyze both clause readings when the surface contains a final marker.
+    /// The requested generation meaning never participates in this decision.
+    pub fn analyze_with_polar_questions(&self, surface: &str) -> Result<Utterance, ExpressionGap> {
+        if surface.len() > 256 {
+            return Err(ExpressionGap::InputTooLong);
+        }
+        let statement = self.analyze(surface);
+        let Some((clause, final_word)) = surface.trim().rsplit_once(char::is_whitespace) else {
+            return statement;
+        };
+        let Ok(marker) = self.polar_question_word() else {
+            return statement;
+        };
+        if final_word != marker.surface() {
+            return statement;
+        }
+        match (statement, self.analyze(clause)) {
+            (Ok(_), Ok(_)) | (_, Err(ExpressionGap::AmbiguousSurface)) => {
+                Err(ExpressionGap::AmbiguousSurface)
+            }
+            (Ok(statement), Err(_)) => Ok(statement),
+            (Err(ExpressionGap::AmbiguousSurface), _) => Err(ExpressionGap::AmbiguousSurface),
+            (Err(_), question) => {
+                question.map(|clause| Self::finish_polar_question(clause, marker))
+            }
+        }
     }
 
     /// Recognize the actual surface using the profile lexicon and slot grammar.

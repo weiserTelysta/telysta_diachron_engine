@@ -38,6 +38,10 @@ under ADR-015, described below and in the
 
 ## Try the language preview
 
+The home screen lists recently opened or saved archives. **开始创作** leads through language settings, a first sentence, and the result. **完整工作台** opens the detailed controls for sound changes and saved projects. The wizard keeps your draft when you step back and resets it when you choose **重新开始**.
+
+Select **是非问句** in the sentence step to opt into preview request/report v5. Rust realizes a separate clause-final `ma` (Q) in both profiles and reads back the actual surface independently. The exported manual includes both the question and its matching statement. Question support is available in the stateless preview. Saving the ancestral settings continues to use the existing project grammar for its saved scenes.
+
 After installing the native dependencies in the development guide:
 
 ```bash
@@ -72,7 +76,7 @@ project file or a Genesis artifact.
 Profile `telysta-preview-agglutinative.v1` has 16 noun roots, 4 predicates, CVCV roots,
 S (O) (NEG) V, PL `-mi`, PST `-ta`, NEG `nu`, SG/PRS zero exponents. All subjects must
 be animate. These are explicitly chosen creative restrictions, not empirical laws.
-Both profiles exclude reference resolution, questions and free translation.
+Requests v1–v4 cover statements. Preview v5 adds polar questions. Preview profiles have no reference resolution or free translation.
 This restriction describes the isolated preview. Saved projects can explicitly
 enable the bounded reference layer described under Names and short scenes below.
 The second profile `telysta-isolating-svo.v1` uses `NP(S) [ta:PST] [nu:NEG] V [NP(O)]`,

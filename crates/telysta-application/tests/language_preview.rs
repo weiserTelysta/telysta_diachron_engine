@@ -13,6 +13,65 @@ fn request() -> Value {
 }
 
 #[test]
+fn polar_questions_use_a_final_word_and_analyze_the_actual_clause_independently() {
+    for profile in [
+        "telysta-preview-agglutinative.v1",
+        "telysta-isolating-svo.v1",
+    ] {
+        let mut input = request();
+        input["schemaVersion"] = json!("telysta-language-preview-request.v5");
+        input["profile"] = json!(profile);
+        input["soundChanges"] = json!(["IntervocalicVoicing"]);
+        input["spellingMode"] = json!("Conservative");
+        let statement = preview_language(&input.to_string())
+            .unwrap()
+            .data
+            .sentence
+            .surface;
+        input["meaning"]["speech_act"] = json!("Question");
+        input["analyzeText"] = json!(statement);
+        let report =
+            serde_json::to_value(preview_language(&input.to_string()).unwrap().data).unwrap();
+        assert_eq!(
+            report["schemaVersion"],
+            "telysta-language-preview-report.v5"
+        );
+        let question = format!("{statement} ma");
+        assert_eq!(report["sentence"]["surface"], question);
+        assert!(report["sentence"]["gloss"]
+            .as_str()
+            .unwrap()
+            .ends_with(" Q"));
+        assert_eq!(
+            report["analyzed"]["sentence"]["analysis"]["meaning"]["speech_act"],
+            "Statement"
+        );
+        assert!(report["manualMarkdown"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("**{statement}**")));
+
+        input["meaning"]["polarity"] = json!("Positive");
+        input["analyzeText"] = json!(question);
+        let report =
+            serde_json::to_value(preview_language(&input.to_string()).unwrap().data).unwrap();
+        assert_eq!(report["analyzed"]["status"], "ok");
+        assert_eq!(
+            report["analyzed"]["sentence"]["analysis"]["meaning"]["speech_act"],
+            "Question"
+        );
+        assert_eq!(
+            report["analyzed"]["sentence"]["analysis"]["meaning"]["polarity"],
+            "Negative"
+        );
+        input["analyzeText"] = json!(format!("{question} ma"));
+        let report =
+            serde_json::to_value(preview_language(&input.to_string()).unwrap().data).unwrap();
+        assert_eq!(report["analyzed"]["status"], "gap");
+    }
+}
+
+#[test]
 fn report_uses_core_analysis_and_exports_the_same_sentence() {
     let first = preview_language(&request().to_string()).unwrap();
     assert_eq!(first.data.sentence.surface, "kimumi mati nu sutata");

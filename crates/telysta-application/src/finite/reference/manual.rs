@@ -25,6 +25,7 @@ fn morph(kind: MorphKind) -> String {
         MorphKind::Present => "现在时".into(),
         MorphKind::Past => "过去时".into(),
         MorphKind::Negation => "否定".into(),
+        MorphKind::PolarQuestion => "是非疑问".into(),
     }
 }
 fn contributions(word: &LexicalWord) -> String {
