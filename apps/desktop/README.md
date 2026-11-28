@@ -29,7 +29,7 @@ below are Rust names; Tauri JavaScript arguments use camelCase, e.g. `runId` and
 | `finite_project(request_json)` | Creates/opens a finite formal local project, appends sound changes, changes spelling, saves samples, recovers and reads same-revision reports. |
 | `render_speech(request_json)` | Reads an identified saved revision and renders a bounded, non-authoritative pronunciation plan and PCM16 WAV. |
 
-The default Rosé Pine interface generates a finite creative language, composes sentences,
+The desktop interface generates a finite creative language, composes sentences,
 swaps subject/object, adjusts number/tense/negation, analyzes actual text and downloads a
 Markdown manual. Existing project and Blueprint tools are under a collapsed section.
 Built-in Blueprint compiler capabilities remain `planned`. Finite formal projects use the same kernel
@@ -41,6 +41,8 @@ under ADR-015, described below and in the
 The home screen lists recently opened or saved archives. Choose **开始创作**, configure the language, select **下一步**, and compose your first sentence. The wizard keeps your draft when you step back and resets it when you choose **重新开始**. The result has separate pages for the example, dictionary, sound changes, text analysis and manual. Opening an archive adds the project pages available for that archive.
 
 Select **是非问句** in the sentence step to opt into preview request/report v5. Rust realizes a separate clause-final `ma` (Q) in both profiles and reads back the actual surface independently. The exported manual includes both the question and its matching statement. Question support is available in the stateless preview. Saving the ancestral settings continues to use the existing project grammar for its saved scenes.
+
+Open **高级声音参数** to edit phonemes and root shapes in separate pages. **试算分布** asks Rust for the frequency table of the proposed configuration. **应用修改** validates and updates the unsaved design. **取消** or Escape restores the original draft. On a saved archive this dialog shows the locked sound parameters and available statistics.
 
 After installing the native dependencies in the development guide:
 
