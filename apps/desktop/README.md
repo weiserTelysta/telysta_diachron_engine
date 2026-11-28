@@ -4,8 +4,8 @@ The Tauri workbench calls `telysta-application` for language previews, saved pro
 historical branches, vocabulary, names, and short scenes. The Rust application owns storage
 and calls `telysta-core` for generation and analysis. Desktop operation needs no Python runtime.
 
-The workbench uses Rosé Pine colors, Material 3-style navigation and action hierarchy,
-and local Material Symbols. [Icon sources and license](./web/assets/material-symbols/README.md)
+The desktop uses a frameless window with drag space and window controls in the top bar.
+Navigation follows the creation steps and uses local Material Symbols. [Icon sources and license](./web/assets/material-symbols/README.md)
 
 ## Commands
 
@@ -38,7 +38,7 @@ under ADR-015, described below and in the
 
 ## Try the language preview
 
-The home screen lists recently opened or saved archives. Choose **开始创作**, configure the language, select **下一步**, and compose your first sentence. The wizard keeps your draft when you step back and resets it when you choose **重新开始**. The result has separate pages for the example, dictionary, sound changes, text analysis and manual. Opening an archive adds the project pages available for that archive.
+The home screen lists recently opened or saved archives. Choose **开始创作** to select grammar, confirm a seed, choose sounds, compose an example and inspect the result. The seed starts at 1. Enter 0 to generate a random seed and record its actual value. From the result, **保存并继续创作** opens the archive form and **导出手册** downloads the manual. A saved preview project shows its locked grammar and sounds under **语言设置**.
 
 Select **是非问句** in the sentence step to opt into preview request/report v5. Rust realizes a separate clause-final `ma` (Q) in both profiles and reads back the actual surface independently. The exported manual includes both the question and its matching statement. Question support is available in the stateless preview. Saving the ancestral settings continues to use the existing project grammar for its saved scenes.
 
@@ -50,7 +50,7 @@ After installing the native dependencies in the development guide:
 cargo +1.88.0 run -p telysta-desktop --locked
 ```
 
-Select a **语言结构方案**, click **下一步**, change the sentence selectors, and click **生成结果**. Open
+Choose a grammar, confirm the seed, pick a sound preset, select **去写例句**, and click **生成结果** after setting the sentence. Open
 **文本分析**, enter a sentence and click **分析句子**. With SOV and seed 42, the recommended **多样词根** gives
 `sarib mebta satta`, while **经典词根** reproduces `kimu mati suta` (hunter-SG child-SG see-PRS).
 The recommended preset has 13 out of 20 roots outside CVCV for this example. Open **词汇** to see

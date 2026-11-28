@@ -3,16 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#eeeafd" />
+    <meta name="theme-color" content="#f8f3f8" />
     <title>Telysta Diachron Engine</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <main data-view="home">
       <header class="masthead">
-        <div class="workbench-brand"><button id="wizard-home" class="brand-button" type="button" aria-label="Telysta 首页"><span class="wordmark">telysta<span class="accent">.</span></span></button><span class="workbench-description">架空语言创作</span></div>
+        <div class="masthead-window" data-tauri-drag-region>
+          <div class="workbench-brand"><button id="wizard-home" class="brand-button" type="button" aria-label="Telysta 首页"><span class="wordmark">telysta<span class="accent">.</span></span></button><span class="workbench-description" data-tauri-drag-region>架空语言创作</span></div>
+          <div class="window-drag-space" data-tauri-drag-region></div>
+          <div id="window-controls" class="window-controls" role="group" aria-label="窗口控制" hidden>
+            <button type="button" data-window-action="minimize" aria-label="最小化" title="最小化"></button>
+            <button type="button" data-window-action="toggleMaximize" aria-label="最大化或还原" title="最大化或还原"></button>
+            <button type="button" data-window-action="close" aria-label="关闭窗口" title="关闭窗口"></button>
+          </div>
+        </div>
+        <p id="window-error" role="status" hidden></p>
         <nav class="workbench-nav" aria-label="创作页面">
           <button type="button" data-page="projects">档案</button>
+          <button type="button" data-page="settings">语言设置</button>
           <button type="button" data-page="language">词句</button>
           <button type="button" data-page="lexicon">词汇</button>
           <button type="button" data-page="reference">名字与场景</button>
@@ -23,17 +33,18 @@
         </nav>
       </header>
       <div id="wizard-landing" class="wizard-landing">
-        <div class="landing-copy"><h1 id="landing-title" tabindex="-1">创作一门语言</h1>
+        <div class="landing-copy"><div class="folio-rule" aria-hidden="true"></div><h1 id="landing-title" tabindex="-1">创作一门语言</h1>
           <p class="lede">为你的世界选择声音与语法，写下第一句话。</p>
           <div class="row entry-actions"><button class="entry-action with-symbol symbol-sound" data-wizard-start type="button">开始创作</button></div>
         </div>
-        <div class="landing-art" aria-hidden="true"></div>
-        <div class="recent-projects"><h2>最近使用的档案</h2><p id="recent-empty" class="muted">打开或保存项目后，它会出现在这里。</p><ul id="recent-projects"></ul><button class="entry-action secondary with-symbol symbol-folder" data-wizard-go="open" type="button">打开已有档案</button></div>
+        <div class="recent-projects"><div class="archive-heading"><h2>最近档案</h2><button class="entry-action secondary with-symbol symbol-folder" data-wizard-go="open" type="button">打开已有档案</button></div><p id="recent-empty" class="muted">打开或保存项目后，它会出现在这里。</p><ul id="recent-projects"></ul></div>
       </div>
       <div id="wizard-header" class="wizard-header" hidden>
         <ol id="wizard-progress" aria-label="创作进度">
-          <li data-step="sounds">设计语言</li>
-          <li data-step="sentence">写一句话</li>
+          <li>选语法</li>
+          <li>填种子</li>
+          <li>选声音</li>
+          <li>写例句</li>
           <li data-step="result">查看结果</li>
         </ol>
         <div class="wizard-heading-row"><h1 id="wizard-heading" tabindex="-1"></h1><button id="wizard-back" type="button" class="entry-action secondary">返回上一步</button></div>
@@ -141,24 +152,41 @@
       </section>
       <section id="preview-settings" class="seed-panel" aria-labelledby="preview-title">
         <h2 id="preview-title" tabindex="-1">语言设置</h2>
-        <div class="design-layout">
         <div class="design-controls">
-        <div class="design-choices"><div>
-        <label for="preview-profile">语法</label><select id="preview-profile"><option value="telysta-preview-agglutinative.v1">SOV 黏着型 · 后缀表达数与时态</option><option value="telysta-isolating-svo.v1">SVO 分析型 · 独立语法词表达数与时态</option></select>
-        <p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p>
-        </div><div>
-        <label for="sound-preset">声韵与词根构型</label><select id="sound-preset" aria-describedby="sound-preset-description" disabled><option value="legacy">经典词根 · CVCV（如 saka）</option></select>
-        <p id="sound-preset-description" class="muted">经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。</p>
-        <button id="open-sound-design" class="entry-action secondary with-symbol symbol-sound" aria-haspopup="dialog" type="button">高级声音参数</button>
-        </div></div>
-        <div class="row entry-actions">
-          <div class="seed-field"><label for="preview-seed">种子（Seed）</label><input id="preview-seed" name="seed" value="42" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" /><small id="seed-help">同一设置和种子会复现相同词汇。范围 0–18446744073709551615。</small></div>
-          <button id="generate-preview" class="entry-action with-symbol symbol-sound" type="button">生成语言</button>
+          <div class="design-choices">
+            <div class="grammar-choice">
+              <label class="source-choice" for="preview-profile">语序与构词方式</label><select id="preview-profile" aria-describedby="profile-help"><option value="telysta-preview-agglutinative.v1">SOV 黏着型 · 后缀表达数与时态</option><option value="telysta-isolating-svo.v1">SVO 分析型 · 独立语法词表达数与时态</option></select>
+              <fieldset id="grammar-cards" class="wizard-choice-group">
+                <legend>这门语言怎样排列主语、动作和宾语？</legend>
+                <label><input type="radio" name="wizard-grammar" value="telysta-preview-agglutinative.v1" /><span><strong>主语 → 宾语 → 动作</strong><small>猎人 孩子 看 · SOV 黏着型</small></span></label>
+                <label><input type="radio" name="wizard-grammar" value="telysta-isolating-svo.v1" /><span><strong>主语 → 动作 → 宾语</strong><small>猎人 看 孩子 · SVO 分析型</small></span></label>
+              </fieldset>
+              <p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p>
+            </div>
+            <div class="sound-choice">
+              <label class="source-choice" for="sound-preset">声韵与词根构型</label><select id="sound-preset" aria-describedby="sound-preset-description" disabled><option value="legacy">经典词根 · CVCV（如 saka）</option></select>
+              <fieldset id="sound-cards" class="wizard-choice-group" aria-describedby="sound-preset-description"><legend>选择声音预设</legend><div id="sound-card-options"></div></fieldset>
+              <p id="sound-preset-description" class="muted">经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。</p>
+              <button id="open-sound-design" class="entry-action secondary with-symbol symbol-sound" aria-haspopup="dialog" type="button">高级声音参数</button>
+            </div>
+          </div>
+          <div class="row entry-actions design-actions">
+            <div class="seed-field"><label for="preview-seed">种子（Seed）</label><input id="preview-seed" name="seed" value="42" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" /><small id="seed-help">同一设置和种子会复现相同词汇。</small></div>
+            <button id="wizard-next-grammar" class="entry-action" data-wizard-go="seed" type="button">填写种子</button>
+            <button id="generate-preview" class="entry-action" type="button">生成语言</button>
+          </div>
+          <p id="wizard-random-seed" class="muted" role="status" hidden></p>
+          <p id="preview-status" class="muted" role="status" aria-live="polite"></p>
         </div>
-        <p id="preview-status" class="muted" role="status" aria-live="polite">点击生成，开始探索词与句子的关系。</p>
-        </div>
-        <div class="design-art" aria-hidden="true"></div>
-        </div>
+      </section>
+      <section id="wizard-seed-panel" aria-label="填写种子">
+        <form id="wizard-seed-form" novalidate>
+          <label for="wizard-seed-input">种子（Seed）</label>
+          <input id="wizard-seed-input" name="seed-draft" value="1" inputmode="numeric" autocomplete="off" spellcheck="false" required aria-describedby="wizard-seed-help wizard-seed-error" />
+          <p id="wizard-seed-help" class="muted">默认种子为 1。输入 0 会随机选一个种子，并记录实际编号供下次复现。</p>
+          <p id="wizard-seed-error" role="status" hidden></p>
+          <div class="row entry-actions"><button class="entry-action" type="submit">选声音</button></div>
+        </form>
       </section>
       <dialog id="sound-design-panel" class="sound-dialog" aria-labelledby="sound-dialog-title">
         <div class="sound-dialog-header"><h2 id="sound-dialog-title" tabindex="-1">高级声音参数</h2></div>
@@ -170,7 +198,12 @@
           </div>
           <p id="sound-design-status" role="status" aria-live="polite" class="muted">正在加载声音参数…</p><button id="sound-reload" class="secondary" type="button" hidden>重试加载参数</button>
           <div id="sound-config-fields" hidden>
-            <div class="sound-inventory"><p class="muted">勾选参与生成的音。语法所需音段会在下方注明。</p><div id="sound-phones" class="sound-grid"></div></div>
+            <div class="sound-inventory">
+              <p id="sound-inventory-summary" class="muted"></p>
+              <div class="inventory-group"><h3>辅音</h3><div id="sound-phones" class="sound-grid"></div></div>
+              <div class="inventory-group"><h3>元音</h3><div id="sound-vowels" class="sound-grid"></div></div>
+              <details><summary>当前音库的范围</summary><p class="muted">目前没有 /q/、/ʃ/、/ʔ/ 或 /ə/，也没有挤喉音和搭嘴音。此处的音段可用于词形与分析，基础合成试听覆盖的音更少。</p></details>
+            </div>
             <div class="sound-shapes"><p class="muted">C 是辅音，V 是元音。权重越高，生成时越偏向该构型。</p><div id="sound-shapes" class="sound-grid"></div></div>
           </div>
           <div class="sound-distribution">
@@ -222,7 +255,7 @@
           </div>
           <p id="history-controls-help" class="muted">依次选择音变，再更新预览。合流可能让句子出现多种解释。</p>
           <button id="workspace-refresh-history" class="secondary" type="button">更新演化预览</button>
-          <div id="history-result" hidden aria-live="polite"><dl><dt>祖语</dt><dd id="history-before"></dd><dt>当前拼写</dt><dd id="history-after"></dd><dt>当前读音</dt><dd id="history-pronunciation"></dd><dt>重放</dt><dd id="history-replay"></dd></dl><details class="trace-details"><summary>逐词、逐步查看规则命中</summary><div class="table-scroll"><table><thead><tr><th>词 / 步骤</th><th>规则</th><th>变化前 → 后</th><th>命中</th></tr></thead><tbody id="history-trace"></tbody></table></div></details></div>
+          <div id="history-result" hidden aria-live="polite"><p id="history-step-summary"></p><dl><dt>祖语</dt><dd id="history-before"></dd><dt>当前拼写</dt><dd id="history-after"></dd><dt>当前读音</dt><dd id="history-pronunciation"></dd><dt>重放</dt><dd id="history-replay"></dd></dl><details class="trace-details"><summary>逐词、逐步查看规则命中</summary><div class="table-scroll"><table><thead><tr><th>词 / 步骤</th><th>规则</th><th>变化前 → 后</th><th>命中</th></tr></thead><tbody id="history-trace"></tbody></table></div></details></div>
         </section>
         <section id="comparison-panel" hidden aria-labelledby="comparison-title">
           <p class="eyebrow">SAVED LANGUAGE / FAMILY</p>
@@ -243,13 +276,19 @@
         <section aria-labelledby="analyze-title"><h2 id="analyze-title">分析一句话</h2><p class="muted">输入这门语言的句子。分析器会识别词项、数量、否定、时间和句子用途。</p><label for="preview-analyze">句子文本</label><div class="row"><input id="preview-analyze" autocomplete="off" spellcheck="false" maxlength="256" /><button id="analyze-preview" class="secondary" type="button">分析句子</button></div><p id="analysis-status" role="status" aria-live="polite"></p><pre id="analysis-result" hidden></pre></section>
         <section class="export-panel" aria-labelledby="export-title"><div><h2 id="export-title" tabindex="-1">把这份语言带走。</h2><p class="muted">导出音系、词典、范式与当前例句，继续你的世界构建。</p></div><button id="export-preview" class="entry-action with-symbol symbol-download" type="button" disabled>导出语言说明 .md</button><p id="export-context" class="muted">当前是内存预览。打开或创建档案后，可以保存修订与样例。词汇与规则是明确的创作选择，语音播放将在后续阶段加入。</p><details><summary>版本与分析记录</summary><pre id="preview-details"></pre></details></section>
       </div>
+      <div id="wizard-next-action" class="wizard-next-action" hidden>
+        <div><h2>接下来可以继续创作</h2><p class="muted">保存语言设置后，可从首页重开档案，继续扩充词汇、演化语言和写场景。只想带走这次结果，可以导出手册。</p></div>
+        <div class="row entry-actions">
+          <button id="wizard-save" class="entry-action" data-wizard-go="save" type="button">保存并继续创作</button>
+          <button id="wizard-export" class="entry-action secondary with-symbol symbol-download" type="button">导出手册</button>
+        </div>
+      </div>
       <aside id="wizard-review" class="wizard-review" aria-label="语言设置摘要" hidden>
         <dl><div><dt>语法</dt><dd id="review-profile"></dd></div><div><dt>声音预设</dt><dd id="review-preset"></dd></div><div><dt>种子</dt><dd id="review-seed"></dd></div></dl>
-        <button class="entry-action secondary" data-wizard-go="sounds" type="button">修改设计</button>
+        <button class="entry-action secondary" data-wizard-go="grammar" type="button">修改语言设置</button>
       </aside>
       <div id="wizard-footer" class="row entry-actions" hidden>
         <button id="wizard-generate" class="entry-action" type="button">生成结果</button>
-        <button id="wizard-save" class="entry-action" data-wizard-go="save" type="button">保存祖语设置</button>
         <button id="wizard-restart" class="entry-action secondary" data-wizard-start type="button">重新开始</button>
       </div>
       <details class="developer-tools"><summary>已有项目与开发工具</summary>
@@ -321,6 +360,7 @@
       </section>
       </details>
     </main>
+    <script src="window-controls.js"></script>
     <script src="app.js"></script>
     <script src="sound-design.js"></script>
     <script src="preview.js"></script>

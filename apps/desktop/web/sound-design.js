@@ -46,6 +46,7 @@
     }
     el("sound-cancel").textContent = editSession ? "取消" : "关闭";
     el("sound-reload").disabled = loading;
+    window.telystaWizard?.refreshSoundChoices();
   }
   function readFields() {
     const values = (rows) => Object.fromEntries([...rows].filter(([, row]) => row.enabled.checked).map(([id, row]) => {
@@ -239,10 +240,16 @@
       const data = response.data;
       if (data.schemaVersion !== "telysta-language-creation-options-response.v1" || !data.defaultGeneration) throw new Error("不支持的声音参数目录。");
       catalog = data;
-      phones.clear(); shapes.clear(); el("sound-phones").replaceChildren(); el("sound-shapes").replaceChildren();
+      phones.clear(); shapes.clear();
+      for (const id of ["sound-phones", "sound-vowels", "sound-shapes"]) el(id).replaceChildren();
       const option = (value, label) => { const item = document.createElement("option"); item.value = value; item.textContent = label; return item; };
       mode.replaceChildren(option("legacy", "经典词根 · CVCV（如 saka）"), ...catalog.presets.map((p) => option(p.id, p.label)), option("custom", "自定义声音参数"));
-      for (const sound of catalog.sounds) field(sound.id, `/${sound.symbol}/`, sound.description, "sound-phones", phones);
+      let vowels = 0;
+      for (const sound of catalog.sounds) {
+        if (sound.isVowel) vowels++;
+        field(sound.id, `/${sound.symbol}/`, sound.description, sound.isVowel ? "sound-vowels" : "sound-phones", phones);
+      }
+      el("sound-inventory-summary").textContent = `当前可选 ${catalog.sounds.length - vowels} 个辅音和 ${vowels} 个元音。语法所需的音已注明。`;
       for (const shape of catalog.rootShapes) field(shape, shape, "裸词根构型", "sound-shapes", shapes);
       populate(projectOpen ? savedGeneration : draft);
       grammarNotes();
@@ -293,6 +300,7 @@
     selectDefault() {
       const recommended = catalog?.presets.find((preset) => preset.id === "varied.v1");
       populate(recommended?.generation ?? null);
+      grammarNotes();
       window.telystaPreview?.invalidate();
     },
     setBusy(value) { writeBusy = value; updateControls(); },

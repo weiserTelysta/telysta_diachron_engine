@@ -141,6 +141,12 @@
       el("history-after").textContent = data.sentence.surface;
       el("history-pronunciation").textContent = `/${data.sentence.phonemic}/`;
       el("history-replay").textContent = data.history.replayVerified ? "从 seed 与规则顺序重新计算，结果一致" : "重放未通过";
+      const hits = new Map();
+      for (const { stage, effects } of data.history.trace) {
+        hits.set(stage, (hits.get(stage) ?? 0) + effects.length);
+      }
+      el("history-step-summary").textContent = [...hits].sort(([a], [b]) => a - b).map(([stage, count]) =>
+        `第 ${stage + 1} 步${count ? `改变 ${count} 处` : "没有命中"}`).join(" · ");
       el("history-trace").replaceChildren(...data.history.trace.map((trace) => {
         const row = document.createElement("tr");
         const hits = trace.effects.map((e) => `词素 ${e.morphIndex + 1} · 原位置 ${e.sourceOffset + 1}`).join("；") || "无命中";
@@ -280,7 +286,7 @@
   };
   function profileHelp() {
     el("profile-help").textContent = el("preview-profile").value === "telysta-isolating-svo.v1"
-      ? "有限分析型方案：NP(S) [ta 过去] [nu 否定] V [NP(O)]；N 后独立 mu 表复数。词句读音来自实际词界与音变。"
-      : "有限黏着型方案：S (O) (NEG) V；后缀 -mi 表复数、-ta 表过去。同一方案与 seed 会得到相同词汇。";
+      ? "主语、动作、宾语，类似「猎人 看 孩子」。复数 mu 和过去 ta 各用一个独立的词。"
+      : "主语、宾语、动作，类似「猎人 孩子 看」。复数 -mi 和过去 -ta 分别附在名词和动词后。";
   }
 })();
