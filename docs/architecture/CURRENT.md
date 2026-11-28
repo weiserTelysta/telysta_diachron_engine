@@ -139,7 +139,7 @@ profile `telysta-preview-agglutinative.v1` 是创作选择，无数据集先验�
 application 的 `preview_language` 接收原始 JSON，验证 request v1、规范 u64 seed
 字符串与领域限制，返回 report v1 和同源 Markdown；不打开或写入项目。
 Tauri 在 blocking worker 中调用该用例；webview 只选择词项与展示报告，换 seed/
-意义会失效旧结果和导出，迟到响应按输入修订号丢弃。界面采用本地 Rosé Pine 配色。
+意义会失效旧结果和导出，迟到响应按输入修订号丢弃。
 下载为 Markdown Blob；Chromium 检查不替代原生 WebKit/各平台下载验证。
 
 预览不能反序列化为 `PreviewLanguage`，没有直接导入/Genesis 转换；该独立路径不保存。
@@ -423,6 +423,8 @@ Rust返回16音特征/说明、五根型、1..16权重、两方案实际语法�
 实际允许集、权重和根型，经版本化预览与保存接口生成。标签由完整参数精确匹配，
 未勾选音不自动恢复，语法冲突显示错误。实际计数与说明来自同一Rust报告。
 设置编辑使句子、分布、对照、影响和导出失效，迟到结果不能恢复旧输出。
+高级参数弹窗暂存修改，同一 Rust 预览命令可试算实际分布。应用前验证配置，取消保留
+先前设计，已保存档案的祖语参数只读。
 
 v6写路由优先writeContext.commandSchema，canon事实用hasCanonHistory；只读
 v3/v4/v5报告不覆盖正式state。原durable pending在调用writer前保存完整参数，

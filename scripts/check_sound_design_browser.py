@@ -194,10 +194,13 @@ def main() -> None:
             download.value.save_as(output)
             assert output.read_text(encoding="utf-8") == reopened["manualMarkdown"]
             assert reopened["historyHead"] in reopened["manualMarkdown"]
+            page.locator("#open-sound-design").click()
+            page.locator("#sound-page-distribution").click()
             page.locator("#sound-design-panel").screenshot(path=str(artifacts / f"parameters-desktop-{index}.png"))
             page.set_viewport_size({"width":390,"height":844})
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.locator("#sound-design-panel").screenshot(path=str(artifacts / f"parameters-mobile-{index}.png"))
+            page.locator("#sound-cancel").click()
             page.set_viewport_size({"width":1360,"height":1000})
             assert not errors, errors
         context.close()

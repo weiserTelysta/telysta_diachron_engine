@@ -47,6 +47,23 @@ last_verified: 2026-11-28
   在 390 像素宽验证设计页无横向滚动。专项命令断言仍覆盖实际 Rust 读写。人类作者
   独立试用待记录。
 
+## 2026-11-28 二次元视觉和高级声音弹窗
+
+- 首页和语言设计页使用本地原创插画，整个桌面界面采用浅色靛紫和雾蓝。核心
+  创建步骤与已有档案仍使用统一窗口边距。
+- 用原生对话框替换内联高级参数区。音素、词根构型和实际分布可独立查看。试算调用
+  Rust 预览并消费实际报告，应用提交到当前草稿，取消恢复原设置。Escape 关闭对话框
+  并将焦点还给触发按钮。真实 Rust 浏览器任务验证了回滚、错误、试算、提交和窄屏。
+  [W3C 对话框模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
+- 本地附带插画由内置 ImageGen 生成。[插画文件](../apps/desktop/web/assets/atlas-observatory.png)
+
+<details>
+<summary>插画生成提示词</summary>
+
+Use case: stylized-concept. Asset: full-bleed landscape key art for an original Chinese-language fantasy conlang desktop game creator, used as a right-hand illustration panel and as a home banner. Paint an original anime JRPG visual-novel still: a youthful adult androgynous traveling linguist with pale lavender hair, cropped sky-blue cloak with gold trim, sitting beside an open ivory atlas at a mountain observatory, magical silver-blue ribbons of sound curling through the air above the book. Layered floating peaks, distant spires, lilac clouds and a mint pre-dawn horizon. Clean 2D hand-drawn Japanese animation cel shading, expressive character design, interesting silhouette, refined light and sharp readable foreground. Main subject around the center-right; keep everything important in center 65 percent for tall side-panel cropping, quiet left edge. Palette ink indigo, periwinkle, ice blue, pale moonlight gold. Draw no writing, typography, UI, logos, frames, or existing characters. Landscape 3:2.
+
+</details>
+
 ## 2026-11-28 独立复盘与 Alpha 恢复入口
 
 - 核对了有限项目的生产代码与 ADR。ADR-015–018 已有有限身份、作者确认、可重放

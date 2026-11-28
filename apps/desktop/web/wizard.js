@@ -53,6 +53,7 @@
     if ((view === "sentence" || view === "result") && el("workbench").hidden) view = "sounds";
     if (view === "result" && el("sentence-result").hidden) view = "sentence";
     if (push && view !== main.dataset.view) history.pushState({ telystaView: view }, "");
+    if (view !== main.dataset.view && el("sound-design-panel").open) el("sound-design-panel").close();
     const page = pages[view];
     main.dataset.view = view;
     selectPage(view === "workspace" ? "projects" : "language");
@@ -89,7 +90,6 @@
     window.telystaPreview.resetDraft();
     await window.telystaSoundDesign.ready;
     window.telystaSoundDesign.selectDefault();
-    el("sound-design-panel").open = false;
     show("sounds");
     starting = false;
   }

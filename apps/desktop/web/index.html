@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eeeafd" />
     <title>Telysta Diachron Engine</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -22,10 +23,11 @@
         </nav>
       </header>
       <div id="wizard-landing" class="wizard-landing">
-        <div><h1 id="landing-title" tabindex="-1">创作一门语言</h1>
+        <div class="landing-copy"><h1 id="landing-title" tabindex="-1">创作一门语言</h1>
           <p class="lede">为你的世界选择声音与语法，写下第一句话。</p>
           <div class="row entry-actions"><button class="entry-action with-symbol symbol-sound" data-wizard-start type="button">开始创作</button></div>
         </div>
+        <div class="landing-art" aria-hidden="true"></div>
         <div class="recent-projects"><h2>最近使用的档案</h2><p id="recent-empty" class="muted">打开或保存项目后，它会出现在这里。</p><ul id="recent-projects"></ul><button class="entry-action secondary with-symbol symbol-folder" data-wizard-go="open" type="button">打开已有档案</button></div>
       </div>
       <div id="wizard-header" class="wizard-header" hidden>
@@ -139,27 +141,49 @@
       </section>
       <section id="preview-settings" class="seed-panel" aria-labelledby="preview-title">
         <h2 id="preview-title" tabindex="-1">语言设置</h2>
+        <div class="design-layout">
+        <div class="design-controls">
         <div class="design-choices"><div>
         <label for="preview-profile">语法</label><select id="preview-profile"><option value="telysta-preview-agglutinative.v1">SOV 黏着型 · 后缀表达数与时态</option><option value="telysta-isolating-svo.v1">SVO 分析型 · 独立语法词表达数与时态</option></select>
         <p id="profile-help" class="muted">SOV 语序，后缀 -mi 表复数、-ta 表过去。</p>
         </div><div>
         <label for="sound-preset">声韵与词根构型</label><select id="sound-preset" aria-describedby="sound-preset-description" disabled><option value="legacy">经典词根 · CVCV（如 saka）</option></select>
         <p id="sound-preset-description" class="muted">经典词根为辅音＋元音＋辅音＋元音。选择北方语预设可尝试词尾辅音和辅音连缀。</p>
+        <button id="open-sound-design" class="entry-action secondary with-symbol symbol-sound" aria-haspopup="dialog" type="button">高级声音参数</button>
         </div></div>
-        <details id="sound-design-panel" class="sound-panel">
-          <summary>高级声音参数</summary>
-          <p id="sound-design-status" role="status" aria-live="polite" class="muted">正在加载声音参数…</p><button id="sound-reload" class="secondary" type="button" hidden>重试加载参数</button>
-          <div id="sound-config-fields" hidden><h3>允许的音与相对权重</h3><p class="muted">未勾选的音排除于祖语生成。语法需要的音会标出；冲突时请调整参数或方案。</p>
-          <div id="sound-phones" class="sound-grid"></div>
-          <h3>裸词根构型与相对权重</h3><p class="muted">C 为辅音，V 为元音；这里不指定音节划分。完整词形还包含所选语法的表达。</p><div id="sound-shapes" class="sound-grid"></div></div>
-          <section id="sound-distribution" hidden><h3>生成后的实际分布</h3><p id="sound-distribution-summary" class="muted"></p><div class="table-scroll" tabindex="0" role="region" aria-label="音段分布表"><table><thead><tr><th>音</th><th>权重</th><th>祖语20根</th><th>祖语范式</th><th>当前范式</th></tr></thead><tbody id="sound-counts"></tbody></table></div></section>
-        </details>
         <div class="row entry-actions">
           <div class="seed-field"><label for="preview-seed">种子（Seed）</label><input id="preview-seed" name="seed" value="42" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="seed-help" /><small id="seed-help">同一设置和种子会复现相同词汇。范围 0–18446744073709551615。</small></div>
           <button id="generate-preview" class="entry-action with-symbol symbol-sound" type="button">生成语言</button>
         </div>
         <p id="preview-status" class="muted" role="status" aria-live="polite">点击生成，开始探索词与句子的关系。</p>
+        </div>
+        <div class="design-art" aria-hidden="true"></div>
+        </div>
       </section>
+      <dialog id="sound-design-panel" class="sound-dialog" aria-labelledby="sound-dialog-title">
+        <div class="sound-dialog-header"><h2 id="sound-dialog-title" tabindex="-1">高级声音参数</h2></div>
+        <div class="sound-dialog-body">
+          <div class="sound-page-choices" role="group" aria-label="声音参数页面">
+            <button id="sound-page-inventory" type="button">音素</button>
+            <button id="sound-page-shapes" type="button">词根构型</button>
+            <button id="sound-page-distribution" type="button">实际分布</button>
+          </div>
+          <p id="sound-design-status" role="status" aria-live="polite" class="muted">正在加载声音参数…</p><button id="sound-reload" class="secondary" type="button" hidden>重试加载参数</button>
+          <div id="sound-config-fields" hidden>
+            <div class="sound-inventory"><p class="muted">勾选参与生成的音。语法所需音段会在下方注明。</p><div id="sound-phones" class="sound-grid"></div></div>
+            <div class="sound-shapes"><p class="muted">C 是辅音，V 是元音。权重越高，生成时越偏向该构型。</p><div id="sound-shapes" class="sound-grid"></div></div>
+          </div>
+          <div class="sound-distribution">
+            <p id="sound-no-distribution" class="muted">生成词句后，这里会显示实际音段分布。</p>
+            <div id="sound-distribution" hidden><p id="sound-distribution-summary" class="muted"></p><div class="table-scroll" tabindex="0" role="region" aria-label="音段分布表"><table><thead><tr><th>音</th><th>权重</th><th>祖语词根</th><th>祖语范式</th><th>当前范式</th></tr></thead><tbody id="sound-counts"></tbody></table></div></div>
+          </div>
+        </div>
+        <div class="sound-dialog-actions">
+          <button id="sound-cancel" class="entry-action secondary" type="button">取消</button>
+          <button id="sound-check" class="entry-action secondary" type="button">试算分布</button>
+          <button id="sound-apply" class="entry-action" type="button">应用修改</button>
+        </div>
+      </dialog>
       <div id="workbench" hidden>
         <div class="workbench-grid">
           <section aria-labelledby="compose-title">

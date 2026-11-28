@@ -49,8 +49,7 @@
       number: el(`preview-${role}-number`).value || "Singular",
     };
   }
-  function request(withAnalysis) {
-    const generation = window.telystaSoundDesign?.read();
+  function request(withAnalysis, generation = window.telystaSoundDesign?.read()) {
     const question = el("preview-speech-act").value === "Question" && !window.telystaProject?.isOpen();
     return JSON.stringify({
       schemaVersion: question ? "telysta-language-preview-request.v5"
@@ -238,6 +237,9 @@
   });
   window.telystaPreview = {
     request: () => JSON.parse(request(true)),
+    inspectSoundDesign(generation) {
+      return window.__TAURI__.core.invoke("preview_language", { requestJson: request(false, generation) });
+    },
     invalidate: () => invalidate(true),
     refresh: () => run(false),
     resetDraft() {

@@ -21,6 +21,7 @@ cargo +1.88.0 run -p telysta-desktop --locked
 
 新创作默认使用「多样词根」，允许词尾辅音和词中辅音连缀。选「经典词根」可复现固定
 CVCV 的旧示例。「词汇」页显示实际构型分布。C 代表辅音，V 代表元音。
+打开「高级声音参数」可分别修改音素和词根构型，试算实际分布后再应用。
 [声音设计入门](./apps/desktop/README.md#try-the-language-preview)
 
 当前支持有限范围的组句和分析。你可以选择 SOV 黏着型或 SVO 分析型方案，调整声音偏好，

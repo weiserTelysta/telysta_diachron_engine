@@ -28,7 +28,7 @@ def main() -> None:
     def rust_call(_source: object, command: str, raw: str) -> dict:
         result = subprocess.run([str(EXAMPLES / COMMANDS[command])], input=raw, text=True,
                                 capture_output=True, check=False, timeout=30)
-        reply = json.loads(result.stdout if result.returncode == 0 else result.stderr)
+        reply = json.loads(result.stdout) if result.returncode == 0 else {"error": json.loads(result.stderr)}
         calls.append((command, reply))
         return reply
 
@@ -75,6 +75,39 @@ def main() -> None:
         assert page.locator('#wizard-progress [aria-current="step"]').inner_text() == "设计语言"
         assert page.locator("#sound-preset").input_value() == "varied.v1"
         page.screenshot(path=str(ARTIFACTS / "design.png"))
+        trigger = page.locator("#open-sound-design")
+        dialog = page.get_by_role("dialog", name="高级声音参数")
+        trigger.click()
+        dialog.wait_for(state="visible")
+        assert page.evaluate("document.activeElement.id") == "sound-dialog-title"
+        page.locator("#sound-page-shapes").click()
+        assert page.locator("#sound-phones").is_hidden()
+        page.locator("#sound-weight-CV").fill("5")
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        page.wait_for_function("document.activeElement.id === 'open-sound-design'")
+        trigger.click()
+        page.locator("#sound-enabled-N").uncheck()
+        page.locator("#sound-check").click()
+        page.locator('#sound-design-status[data-kind="error"]').wait_for(state="visible")
+        assert "当前语法需要 /n/" in page.locator("#sound-design-status").inner_text()
+        assert calls[-1][1]["error"]["code"] == "invalid_sound_design"
+        page.locator("#sound-enabled-N").check()
+        page.locator("#sound-page-shapes").click()
+        assert page.locator("#sound-weight-CV").input_value() == "2"
+        page.locator("#sound-weight-CV").fill("17")
+        page.locator("#sound-check").click()
+        assert "整数权重" in page.locator("#sound-design-status").inner_text()
+        page.locator("#sound-weight-CV").fill("5")
+        page.locator("#sound-check").click()
+        page.locator("#sound-distribution").wait_for(state="visible")
+        assert page.locator("#sound-counts tr").count() == 16
+        assert page.locator("#sound-preset").input_value() == "varied.v1"
+        page.screenshot(path=str(ARTIFACTS / "sound-dialog.png"))
+        page.locator("#sound-apply").click()
+        dialog.wait_for(state="hidden")
+        assert page.locator("#sound-preset").input_value() == "custom"
+        page.locator("#sound-preset").select_option("varied.v1")
         page.locator("#generate-preview").click()
         view("sentence")
         check_full_width('section[aria-labelledby="compose-title"]')
@@ -197,6 +230,12 @@ def main() -> None:
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=str(ARTIFACTS / "mobile-design.png"))
+        trigger.click()
+        dialog.wait_for(state="visible")
+        assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+        page.screenshot(path=str(ARTIFACTS / "mobile-sound-dialog.png"))
+        page.locator("#sound-cancel").click()
+        dialog.wait_for(state="hidden")
         assert not errors, errors
         browser.close()
     print(f"Creation wizard passed with {len(calls)} actual Rust calls. Screenshots: {ARTIFACTS}")

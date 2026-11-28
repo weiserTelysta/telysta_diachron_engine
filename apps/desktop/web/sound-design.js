@@ -14,8 +14,12 @@
   let writeBusy = false;
   let loading = false;
   let latestReport = null;
+  let modalActive = false;
+  let editSession = null;
   const phones = new Map(), shapes = new Map();
   const mode = el("sound-preset");
+  const dialog = el("sound-design-panel");
+  const soundPages = ["inventory", "shapes", "distribution"];
   function status(text, kind = "info") {
     el("sound-design-status").textContent = text;
     el("sound-design-status").dataset.kind = kind;
@@ -23,17 +27,24 @@
   function invalidateReport() {
     latestReport = null;
     el("sound-shape-summary").textContent = "";
-    el("sound-distribution").hidden = true;
-    el("sound-counts").replaceChildren();
+    renderDistribution(editSession?.report);
   }
   function configured() { return projectOpen ? !!savedGeneration : mode.value !== "legacy" && !!mode.value; }
   function updateControls() {
     mode.disabled = !catalog || projectOpen || writeBusy;
-    el("sound-config-fields").hidden = !configured();
+    const hasFields = configured() || !!editSession;
+    el("sound-config-fields").hidden = !hasFields;
+    el("sound-page-inventory").hidden = !hasFields;
+    el("sound-page-shapes").hidden = !hasFields;
     for (const rows of [phones, shapes]) for (const { enabled, weight } of rows.values()) {
-      enabled.disabled = !catalog || !configured() || projectOpen || writeBusy;
+      enabled.disabled = !catalog || !hasFields || projectOpen || writeBusy || !!editSession?.pending;
       weight.disabled = enabled.disabled || !enabled.checked;
     }
+    for (const id of ["sound-apply", "sound-check"]) {
+      el(id).hidden = projectOpen || !editSession;
+      el(id).disabled = !editSession || writeBusy || !!editSession.pending;
+    }
+    el("sound-cancel").textContent = editSession ? "取消" : "关闭";
     el("sound-reload").disabled = loading;
   }
   function readFields() {
@@ -48,6 +59,7 @@
   }
   function read() {
     if (projectOpen) return clone(savedGeneration);
+    if (editSession) return clone(editSession.generation);
     if (!configured()) return null;
     if (!catalog) throw new Error("声音参数目录尚未加载，请重试。");
     return readFields();
@@ -64,7 +76,7 @@
       ? generation ? "已保存的祖语参数；此档案中固定。后继音变的实际音段另列。" : "此档案使用原有限生成方案，未添加声音配置。"
       : generation ? "参数用于祖语的完整词形；语法冲突与候选空间由生成器检验。" : "可选择创作预设，再按你的偏好修改。");
   }
-  function populate(generation) {
+  function fillParameters(generation) {
     if (!catalog) return;
     const values = generation || catalog.defaultGeneration;
     for (const [rows, key] of [[phones, "phonemes"], [shapes, "rootShapes"]]) {
@@ -73,12 +85,44 @@
         row.weight.value = String(values[key][id] ?? catalog.minWeight);
       }
     }
+  }
+  function populate(generation) {
+    if (!catalog) return;
+    fillParameters(generation);
     mode.value = generation ? matching(generation)?.id || "custom" : "legacy";
     describe(generation);
     updateControls();
   }
+  function snapshotFields() {
+    return {
+      mode: mode.value,
+      phones: [...phones].map(([id, row]) => [id, row.enabled.checked, row.weight.value]),
+      shapes: [...shapes].map(([id, row]) => [id, row.enabled.checked, row.weight.value]),
+    };
+  }
+  function restoreFields(snapshot) {
+    for (const [rows, values] of [[phones, snapshot.phones], [shapes, snapshot.shapes]]) {
+      for (const [id, enabled, weight] of values) {
+        const row = rows.get(id);
+        if (!row) continue;
+        row.enabled.checked = enabled;
+        row.weight.value = weight;
+      }
+    }
+    mode.value = snapshot.mode;
+    try { describe(read()); } catch { status("已恢复尚未完整的自定义参数，请修正整数权重。", "error"); }
+    updateControls();
+  }
   function edited() {
     if (projectOpen || writeBusy) return;
+    if (editSession) {
+      editSession.changed = true;
+      editSession.report = null;
+      renderDistribution(null);
+      status("修改已暂存，可以先试算分布。");
+      updateControls();
+      return;
+    }
     let generation = null;
     try { generation = readFields(); } catch { /* Preserve invalid input for correction. */ }
     mode.value = matching(generation)?.id || "custom";
@@ -86,6 +130,82 @@
     if (!generation) status("自定义参数尚未完整，请填写有效的整数权重。", "error");
     updateControls();
     window.telystaPreview?.invalidate();
+  }
+  function showSoundPage(page) {
+    dialog.dataset.soundPage = page;
+    for (const item of soundPages) el(`sound-page-${item}`).setAttribute("aria-pressed", String(item === page));
+  }
+  function renderDistribution(report) {
+    const available = !!report && !!catalog;
+    el("sound-distribution").hidden = !available;
+    el("sound-no-distribution").hidden = available;
+    el("sound-no-distribution").textContent = editSession
+      ? "点击「试算分布」，查看当前参数生成的 20 个词根。"
+      : "生成词句后，这里会显示实际音段分布。";
+    const counts = el("sound-counts");
+    counts.replaceChildren();
+    if (!available) return;
+    const distribution = Object.entries(report.rootShapeCounts)
+      .filter(([, count]) => count > 0).map(([shape, count]) => `${shape} ${count} 个`).join("、");
+    el("sound-distribution-summary").textContent = `${distribution}。候选空间 ${report.rootCandidateCount.toLocaleString("zh-CN")}；全范式计数不代表篇章词频。`;
+    for (const sound of catalog.sounds) {
+      const row = document.createElement("tr");
+      for (const value of [`/${sound.symbol}/`, report.configuration.phonemes[sound.id] ?? "排除", report.rootPhoneCounts[sound.id], report.ancestralParadigmPhoneCounts[sound.id], report.currentParadigmPhoneCounts[sound.id]]) {
+        const cell = document.createElement("td"); cell.textContent = String(value); row.append(cell);
+      }
+      counts.append(row);
+    }
+  }
+  function beginSoundEdit() {
+    if (!catalog || projectOpen || editSession) return;
+    let generation = null;
+    try { generation = read(); } catch { /* Preserve unfinished weights when opening. */ }
+    editSession = { original: snapshotFields(), generation, changed: !configured(), report: null, pending: false };
+    if (!configured()) {
+      fillParameters(catalog.defaultGeneration);
+      status("应用后会使用自定义声音参数。");
+    }
+    updateControls();
+  }
+  async function inspectEdits(apply) {
+    const session = editSession;
+    if (!session || session.pending || writeBusy) return;
+    let generation;
+    try { generation = readFields(); } catch (error) { status(error.message, "error"); return; }
+    session.pending = true;
+    status("正在试算词根和音段分布…");
+    updateControls();
+    try {
+      if (!session.report) {
+        const response = await window.telystaPreview.inspectSoundDesign(generation);
+        if (session !== editSession) return;
+        const report = response.data?.soundDesign;
+        if (!report || stable(report.configuration) !== stable(generation)) throw new Error("声音报告不匹配，请重新试算。");
+        session.report = report;
+      }
+      if (apply) {
+        editSession = null;
+        populate(generation);
+        if (stable(session.generation) !== stable(generation)) window.telystaPreview.invalidate();
+        dialog.close();
+      } else {
+        renderDistribution(session.report);
+        showSoundPage("distribution");
+        status("试算完成。选择「应用修改」更新当前设计。", "success");
+      }
+    } catch (error) {
+      if (session !== editSession) return;
+      const profile = catalog.profiles.find((item) => item.id === el("preview-profile").value);
+      const missing = error?.code === "invalid_sound_design" && catalog.sounds.filter(({ id }) =>
+        profile?.grammarRequirements[id] && !Object.hasOwn(generation.phonemes, id));
+      if (missing?.length) {
+        showSoundPage("inventory");
+        status(`当前语法需要 ${missing.map(({ symbol }) => `/${symbol}/`).join("、")}。请重新勾选这些音素。`, "error");
+      } else status(error?.message || String(error), "error");
+    } finally {
+      session.pending = false;
+      updateControls();
+    }
   }
   function field(id, label, description, target, rows) {
     const row = document.createElement("div"); row.className = "sound-option";
@@ -127,6 +247,7 @@
       populate(projectOpen ? savedGeneration : draft);
       grammarNotes();
       if (latestReport) window.telystaSoundDesign.renderReport(latestReport);
+      if (modalActive) beginSoundEdit();
       el("sound-reload").hidden = true;
     } catch (error) {
       status(error?.message || String(error), "error"); el("sound-reload").hidden = false;
@@ -146,6 +267,27 @@
   });
   el("preview-profile").addEventListener("input", grammarNotes);
   el("sound-reload").addEventListener("click", load);
+  el("open-sound-design").addEventListener("click", () => {
+    if (modalActive) return;
+    modalActive = true;
+    beginSoundEdit();
+    showSoundPage(!catalog || (projectOpen && !savedGeneration) ? "distribution" : "inventory");
+    renderDistribution(!editSession?.changed ? latestReport : null);
+    dialog.showModal();
+    el("sound-dialog-title").focus();
+  });
+  for (const page of soundPages) el(`sound-page-${page}`).addEventListener("click", () => showSoundPage(page));
+  el("sound-apply").addEventListener("click", () => inspectEdits(true));
+  el("sound-check").addEventListener("click", () => inspectEdits(false));
+  el("sound-cancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    modalActive = false;
+    const session = editSession;
+    editSession = null;
+    if (session) restoreFields(session.original);
+    renderDistribution(latestReport);
+    el("open-sound-design").focus({ preventScroll: true });
+  });
   window.telystaSoundDesign = {
     read, configured, invalidateReport,
     selectDefault() {
@@ -157,21 +299,11 @@
     setProject(open, generation) {
       if (open && !projectOpen) {
         try { draft = read(); } catch { draft = null; }
-        draftFields = { mode: mode.value, phones: [...phones].map(([id, row]) => [id, row.enabled.checked, row.weight.value]),
-          shapes: [...shapes].map(([id, row]) => [id, row.enabled.checked, row.weight.value]) };
+        draftFields = snapshotFields();
       }
       projectOpen = open; savedGeneration = open ? clone(generation) : null;
       populate(open ? savedGeneration : draft);
-      if (!open && catalog && draftFields) {
-        for (const [rows, values] of [[phones, draftFields.phones], [shapes, draftFields.shapes]]) {
-          for (const [id, enabled, weight] of values) {
-            const row = rows.get(id); if (row) { row.enabled.checked = enabled; row.weight.value = weight; }
-          }
-        }
-        mode.value = draftFields.mode;
-        try { describe(read()); } catch { status("已恢复尚未完整的自定义参数，请修正整数权重。", "error"); }
-        updateControls();
-      }
+      if (!open && catalog && draftFields) restoreFields(draftFields);
       grammarNotes(); invalidateReport();
     },
     renderReport(report) {
@@ -184,15 +316,7 @@
       el("sound-shape-summary").textContent = `祖语词根构型（C 为辅音，V 为元音）\n${counts.map(([shape, count]) => `${shape} ${count} 个`).join("、")}`;
       latestReport = report;
       if (!catalog) { el("sound-design-status").textContent = "参数目录尚未加载；完整声音报告仍在语言说明中。"; return; }
-      el("sound-distribution").hidden = false;
-      el("sound-distribution-summary").textContent = `候选空间 ${report.rootCandidateCount}；20个实际词根。权重是相对倾向，全范式计数不代表篇章词频。`;
-      el("sound-counts").replaceChildren(...catalog.sounds.map((sound) => {
-        const row = document.createElement("tr");
-        for (const value of [`/${sound.symbol}/`, report.configuration.phonemes[sound.id] ?? "排除", report.rootPhoneCounts[sound.id], report.ancestralParadigmPhoneCounts[sound.id], report.currentParadigmPhoneCounts[sound.id]]) {
-          const cell = document.createElement("td"); cell.textContent = String(value); row.append(cell);
-        }
-        return row;
-      }));
+      renderDistribution(editSession?.report ?? (!editSession?.changed ? latestReport : null));
     },
     ready: load(),
   };
