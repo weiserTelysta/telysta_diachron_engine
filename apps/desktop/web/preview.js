@@ -158,11 +158,18 @@
   }
   async function run(withAnalysis) {
     if (busy) return;
+    const failure = (error) => {
+      const message = error?.message || String(error);
+      if (withAnalysis) {
+        el("analysis-status").textContent = message;
+        el("analysis-status").dataset.kind = "error";
+      } else status(message, "error");
+    };
     const wizardView = window.telystaWizard?.currentView();
     const currentRevision = revision;
     let requestJson;
     try { requestJson = request(withAnalysis); }
-    catch (error) { status(error?.message || String(error), "error"); return; }
+    catch (error) { failure(error); return; }
     busy = true;
     report = null;
     generate.disabled = true;
@@ -174,7 +181,7 @@
     el("history-result").hidden = true;
     el("analysis-status").textContent = "";
     el("preview-details").textContent = "";
-    status("正在本地生成并检验语言…");
+    status("正在本地生成并检验语言…", "busy");
     try {
       const invoke = window.__TAURI__?.core?.invoke;
       if (!invoke) throw new Error("请在 Telysta 桌面客户端中使用语言预览。");
@@ -186,7 +193,7 @@
       if (!withAnalysis) window.telystaWizard?.advancePreview(wizardView);
       status(window.telystaProject?.isOpen() ? "已从保存的语言修订生成句子与说明。" : "语言已生成。你可以调整句子、检查结构，或导出说明。");
     } catch (error) {
-      if (revision === currentRevision) status(error?.message || String(error), "error");
+      if (revision === currentRevision) failure(error);
     } finally {
       busy = false;
       generate.disabled = false;
@@ -259,12 +266,13 @@
         el(id).disabled = open;
       }
       el("preview-history-controls").hidden = open;
+      el("workspace-refresh-history").hidden = open;
       el("history-controls-help").textContent = open
-        ? "当前结果来自档案中已保存的变化链。请在上方创作档案追加音变或修改拼写；合流歧义会明确报告。"
-        : "选择后点击「生成语言」，比较变化。合流可能让句子出现多种解释；分析器会明确报告歧义。";
+        ? "这里显示当前样句在已保存变化链中的演化。"
+        : "依次选择音变，再更新预览。合流可能让句子出现多种解释。";
       generate.textContent = open ? "更新句子" : "生成语言";
       el("export-context").textContent = open
-        ? "说明来自当前保存的语言修订，并区分样例的来源与当前分析。修改语言请使用上方档案中的追加操作。"
+        ? "说明来自当前保存的语言修订，并区分样例的来源与当前分析。"
         : "当前是内存预览。打开或创建档案后，可以保存修订与样例。词汇与规则是明确的创作选择，语音播放将在后续阶段加入。";
     },
   };

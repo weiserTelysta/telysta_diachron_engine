@@ -13,6 +13,8 @@ import tempfile
 import wave
 from pathlib import Path
 
+from browser_workspace_fixture import mount_workspace_panels
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -44,6 +46,7 @@ def main() -> None:
         context = browser.new_context(viewport={"width": 1360, "height": 1000}, accept_downloads=True)
         context.set_offline(True)
         page = context.new_page()
+        mount_workspace_panels(page)
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.expose_binding("rustCall", rust_call)
@@ -53,8 +56,6 @@ def main() -> None:
           return result;
         }}};""")
         page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
-        if page.locator('main[data-view="home"]').count():
-            page.get_by_role("button", name="完整工作台").click()
         assert page.locator("#finite-pending").is_hidden()
         assert page.locator("#finite-recover").is_visible()
         page.locator("#finite-root").fill(str(project))
@@ -302,7 +303,7 @@ def main() -> None:
             assert north_id != "main"
             assert page.locator("#finite-head").inner_text() == root_head
             assert page.locator("#finite-history li").count() == 1
-            history = page.locator("#finite-session > details.trace-details")
+            history = page.locator("details").filter(has=page.locator("#finite-history"))
             if history.get_attribute("open") is None:
                 history.locator("summary").click()
             assert "共享祖史" in page.locator("#finite-history li").first.inner_text()

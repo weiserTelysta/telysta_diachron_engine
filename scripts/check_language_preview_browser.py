@@ -12,6 +12,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from browser_workspace_fixture import mount_workspace_panels
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -37,6 +39,7 @@ def main() -> None:
         context = browser.new_context(viewport={"width": 1360, "height": 1000}, accept_downloads=True)
         context.set_offline(True)
         page = context.new_page()
+        mount_workspace_panels(page)
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.expose_binding("rustPreview", rust_preview)
@@ -45,8 +48,6 @@ def main() -> None:
           return window.rustPreview(args.requestJson);
         }}};""")
         page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
-        if page.locator('main[data-view="home"]').count():
-            page.get_by_role("button", name="完整工作台").click()
         page.locator("#generate-preview").click()
         page.locator("#sentence-result").wait_for(state="visible")
         assert page.locator("#preview-surface").inner_text() == "kimu mati suta"

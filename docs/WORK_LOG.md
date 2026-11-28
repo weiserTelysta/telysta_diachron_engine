@@ -15,9 +15,10 @@ last_verified: 2026-11-28
 ## 2026-11-28 创作向导与是非问句预览
 
 - 首屏提供开始创作、最近档案与打开已有档案。生成向导依次显示设计语言、写下第一句
-  和查看结果，支持返回编辑及重新开始。最近路径来自实际成功打开或保存的档案。完整
-  工作台承接已有的词汇、分支、场景、作者确认和恢复。界面采用按步骤聚焦、保留填写
-  内容和明确返回操作的做法。[GOV.UK 表单页面](https://design-system.service.gov.uk/patterns/question-pages/)
+  和查看结果，支持返回编辑及重新开始。最近路径来自实际成功打开或保存的档案。
+  根据作者反馈，移除了首页的全量面板入口。结果和档案通过顶部选页切换，每次只显示
+  当前页面。分支与音变归入「演化」，创作样例独立成页。界面保留填写内容并提供明确
+  返回操作。[GOV.UK 表单页面](https://design-system.service.gov.uk/patterns/question-pages/)
 - 独立 Rust 预览 v5 为两种句式增加句末 `ma`，以独立语法词实现是非疑问。生成和独立
   分析共享实际词形，保留命题时态、否定、词界和音变轨迹。导出包含问句及对应陈述。
   现有项目命令与存储范围保持原样，正式保存场景仍采用旧陈述关系。
@@ -28,6 +29,23 @@ last_verified: 2026-11-28
 - 有限档案浏览器回归、声音配置两方案和正式场景浏览器单组通过。用固定 Tauri CLI
   重建 Debian 13 amd64 候选包，解包后在本机 WSLg 看到 Tauri 与 WebKit 进程启动。
   普通 Debian 桌面的安装后原生验收按当前 Alpha 计划继续。
+
+## 2026-11-28 窗口布局、建档路径和默认词根
+
+- 默认窗口为 1280×880。所有页面共用窗口边距，语法和声音分列，组句在宽屏使用四列。
+  创建步骤显示当前位置，结果提供设置摘要和返回修改入口。打开已有档案与保存新档案
+  各有自己的主操作。评审依据是步骤状态、相关字段分组、按需显示高级选项和可见键盘焦点。
+  [Carbon 步骤指引](https://www.carbondesignsystem.com/building-blocks/core/components/progress-indicator/guidelines)
+  [NN/g 表单设计](https://www.nngroup.com/articles/4-principles-reduce-cognitive-load/)
+  [Vercel 界面审查 Skill](https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines)
+- 找到截图中辅音元音交替的来源：新建曾默认选择经典方案，经典裸词根固定 CVCV。
+  新建和重新开始采用 Rust 目录中的「多样词根」，支持 CV、CVC、CVCV、CVCCV 和
+  CVCVC。SOV、Seed 42 的同一例句从经典模式的 `kimu mati suta` 变为
+  `sarib mebta satta`。经典模式的 20 个词根都是 CVCV，新预设同组实测 7 个
+  CVCV，另外 13 个来自其余四种构型。词根目前均从辅音开始。
+- 按实际界面完成键盘保存、回退和重开档案，在 1100 像素窗口测量主面板占满可用宽度，
+  在 390 像素宽验证设计页无横向滚动。专项命令断言仍覆盖实际 Rust 读写。人类作者
+  独立试用待记录。
 
 ## 2026-11-28 独立复盘与 Alpha 恢复入口
 

@@ -148,6 +148,11 @@
   el("sound-reload").addEventListener("click", load);
   window.telystaSoundDesign = {
     read, configured, invalidateReport,
+    selectDefault() {
+      const recommended = catalog?.presets.find((preset) => preset.id === "varied.v1");
+      populate(recommended?.generation ?? null);
+      window.telystaPreview?.invalidate();
+    },
     setBusy(value) { writeBusy = value; updateControls(); },
     setProject(open, generation) {
       if (open && !projectOpen) {

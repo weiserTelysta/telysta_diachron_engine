@@ -11,6 +11,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from browser_workspace_fixture import mount_workspace_panels
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -48,6 +50,7 @@ def main() -> None:
         context = browser.new_context(viewport={"width": 1360, "height": 1000}, accept_downloads=True)
         context.set_offline(True)
         page = context.new_page()
+        mount_workspace_panels(page)
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.expose_binding("rustCall", rust_call)
@@ -71,8 +74,6 @@ def main() -> None:
         profiles = ["telysta-preview-agglutinative.v1", "telysta-isolating-svo.v1"]
         for index, profile in enumerate(profiles):
             page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
-            if page.locator('main[data-view="home"]').count():
-                page.get_by_role("button", name="完整工作台").click()
             page.wait_for_function("!document.querySelector('#sound-preset').disabled")
             assert page.locator("#sound-preset").is_visible()
             assert not page.locator("#sound-design-panel").evaluate("node=>node.open")

@@ -34,7 +34,7 @@ def main() -> None:
 
     with sync_playwright() as pw, TemporaryDirectory(dir=ARTIFACTS) as temp:
         browser = pw.chromium.launch(executable_path=args.chrome)
-        page = browser.new_page(viewport={"width": 1100, "height": 780}, accept_downloads=True)
+        page = browser.new_page(viewport={"width": 1100, "height": 760}, accept_downloads=True)
         errors: list[str] = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.expose_binding("rustCall", rust_call)
@@ -48,15 +48,46 @@ def main() -> None:
         def view(name: str) -> None:
             page.locator(f'main[data-view="{name}"]').wait_for(state="visible")
 
+        def select_page(name: str) -> None:
+            button = page.locator(f'.workbench-nav button[data-page="{name}"]')
+            button.click()
+            assert button.get_attribute("aria-current") == "page"
+
+        def check_full_width(selector: str) -> None:
+            masthead = page.locator(".masthead").bounding_box()
+            panel = page.locator(selector).bounding_box()
+            assert masthead and panel and panel["width"] >= 0.93 * page.viewport_size["width"]
+            assert panel["x"] == masthead["x"] and panel["width"] == masthead["width"]
+
         view("home")
         assert page.locator("#preview-settings").is_hidden()
+        assert page.locator(".workbench-nav").is_hidden()
         page.screenshot(path=str(ARTIFACTS / "home.png"))
+        page.get_by_role("button", name="打开已有档案").click()
+        view("open")
+        assert page.locator("#finite-open").is_visible()
+        assert page.locator("#finite-create").is_hidden()
+        assert page.locator("#finite-close").is_hidden()
+        page.locator("#wizard-back").click()
         page.get_by_role("button", name="开始创作").click()
+        view("sounds")
+        check_full_width("#preview-settings")
+        assert page.locator('#wizard-progress [aria-current="step"]').inner_text() == "设计语言"
+        assert page.locator("#sound-preset").input_value() == "varied.v1"
+        page.screenshot(path=str(ARTIFACTS / "design.png"))
+        page.locator("#generate-preview").click()
+        view("sentence")
+        check_full_width('section[aria-labelledby="compose-title"]')
+        assert page.locator('#wizard-progress [aria-current="step"]').inner_text() == "写一句话"
+        report = next(reply["data"] for command, reply in reversed(calls) if command == "preview_language")
+        assert report["soundDesign"]["rootShapeCounts"]["CVC"] > 0
+        assert report["soundDesign"]["rootShapeCounts"]["CVCCV"] > 0
+        page.screenshot(path=str(ARTIFACTS / "sentence.png"))
+        page.locator("#wizard-back").click()
         view("sounds")
         page.locator("#preview-seed").fill("84")
         page.wait_for_function("!document.querySelector('#sound-preset').disabled")
         page.locator("#sound-preset").select_option("elven.v2")
-        page.screenshot(path=str(ARTIFACTS / "design.png"))
         page.locator("#generate-preview").click()
         view("sentence")
         assert page.locator("#preview-seed").is_hidden()
@@ -70,30 +101,82 @@ def main() -> None:
         page.locator("#preview-negative").check()
         page.locator("#wizard-generate").click()
         view("result")
+        check_full_width('section[aria-labelledby="compose-title"]')
+        assert page.locator("#review-seed").inner_text() == "84"
         question = page.locator("#preview-surface").inner_text()
         assert question.endswith(" ma")
         assert page.locator("#preview-form").is_hidden()
+        assert page.locator(".export-panel").is_hidden()
+        assert page.locator("#preview-lexicon").is_hidden()
+        page.screenshot(path=str(ARTIFACTS / "result.png"))
+        select_page("lexicon")
+        assert page.locator("#preview-lexicon tr").count() == 20
+        assert page.locator("#preview-lexicon").is_visible()
+        assert page.locator("#preview-surface").is_hidden()
+        select_page("export")
         with page.expect_download() as download:
             page.locator("#export-preview").click()
         output = ARTIFACTS / "question-manual.md"
         download.value.save_as(output)
         report = next(reply["data"] for command, reply in reversed(calls) if command == "preview_language")
         assert output.read_bytes() == report["manualMarkdown"].encode()
-        page.evaluate("window.scrollTo(0, 0)")
-        page.screenshot(path=str(ARTIFACTS / "result.png"))
-        page.locator("#wizard-analyze").click()
+        select_page("analysis")
+        assert page.locator(".export-panel").is_hidden()
         page.locator("#preview-analyze").fill(question)
         page.locator("#analyze-preview").click()
         page.locator("#analysis-result").wait_for(state="visible")
         assert "询问是否成立" in page.locator("#analysis-result").inner_text()
+        select_page("history")
+        assert page.locator("#analysis-result").is_hidden()
+        page.locator("#history-step-1").select_option("IntervocalicVoicing")
+        page.locator("#workspace-refresh-history").click()
+        page.locator("#history-result").wait_for(state="visible")
         page.locator("#wizard-save").click()
-        view("projects")
+        view("save")
+        assert page.locator("#finite-create").is_visible()
+        assert page.locator("#finite-open").is_hidden()
+        assert page.locator("#finite-recover").is_hidden()
+        page.screenshot(path=str(ARTIFACTS / "save.png"))
+        page.locator("#wizard-back").click()
+        view("result")
+        assert page.locator("#preview-surface").inner_text().endswith(" ma")
+        page.locator("#wizard-save").click()
+        view("save")
         project = Path(temp) / "Harbor"
         page.locator("#finite-root").fill(str(project))
-        page.locator("#finite-create").click()
+        page.locator("#finite-root").press("Enter")
         view("workspace")
         assert (project / "project.json").is_file()
+        assert page.locator("#finite-location").inner_text() == str(project)
+        assert page.locator("#finite-root").is_hidden()
+        assert page.locator("#preview-settings").is_hidden()
+        assert page.locator("#finite-change").is_hidden()
+        select_page("language")
+        assert page.locator("#finite-root").is_hidden()
+        assert page.locator("#preview-form").is_visible()
         assert page.locator("#preview-speech-act").is_disabled()
+        select_page("history")
+        assert page.locator("#finite-change").is_visible()
+        assert page.locator("#finite-root").is_hidden()
+        assert page.locator("#finite-save-meaning").is_hidden()
+        page.screenshot(path=str(ARTIFACTS / "archive-history.png"))
+        page.locator("#finite-reason").fill("验证演化页的真实保存")
+        page.locator("#finite-append").click()
+        page.locator("#finite-impact").wait_for(state="visible")
+        page.locator("#finite-confirm-change").click()
+        page.wait_for_function("document.querySelector('#finite-revision').textContent.startsWith('2 次')")
+        assert page.locator('.workbench-nav button[data-page="history"]').get_attribute("aria-current") == "page"
+        select_page("samples")
+        assert page.locator("#finite-save-meaning").is_visible()
+        assert page.locator("#finite-change").is_hidden()
+        select_page("projects")
+        page.locator("#finite-reference").click()
+        page.locator("#reference-panel").wait_for(state="visible")
+        assert page.locator("#finite-root").is_hidden()
+        select_page("history")
+        assert page.locator("#reference-panel").is_hidden()
+        select_page("reference")
+        assert page.locator("#reference-panel").is_visible()
         page.locator("#wizard-home").click()
         page.reload()
         view("home")
@@ -110,7 +193,7 @@ def main() -> None:
         page.locator("#wizard-restart").click()
         view("sounds")
         assert page.locator("#preview-seed").input_value() == "42"
-        assert page.locator("#sound-preset").input_value() == "legacy"
+        assert page.locator("#sound-preset").input_value() == "varied.v1"
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=str(ARTIFACTS / "mobile-design.png"))
