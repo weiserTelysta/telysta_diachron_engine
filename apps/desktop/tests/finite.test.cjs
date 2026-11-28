@@ -55,6 +55,22 @@ test("empty project folder shows instructions before invoking Rust or saving any
   assert.equal(calls.length,0);
   assert.equal(ui.storage.size,0);
 });
+test("an interrupted project can be recovered from a fresh desktop session", async () => {
+  const calls = [];
+  const ui = client(async (_, args) => {
+    const action = JSON.parse(args.requestJson).action;
+    calls.push(action);
+    if (action.kind === "open") throw { code: "recovery_required", message: "pending publication" };
+    return response({ recovery: "committed" });
+  });
+  await ui.click("finite-open");
+  assert.match(ui.el("finite-status").textContent, /请点击「检查中断恢复」/);
+  assert.equal(ui.el("finite-pending").hidden, true);
+  await ui.click("finite-recover");
+  assert.deepEqual(calls, [{ kind: "open", projectRoot: "/world" }, { kind: "recover", projectRoot: "/world" }]);
+  assert.equal(ui.el("finite-status").dataset.kind, "success");
+  assert.equal(ui.storage.size, 0);
+});
 test("complete reference reads and writes bind the actual authority and command6 independently of current layers",async()=>{
   const calls=[],storage=new Map();
   const ui=client(async(_,args)=>{const raw=JSON.parse(args.requestJson);calls.push(raw);

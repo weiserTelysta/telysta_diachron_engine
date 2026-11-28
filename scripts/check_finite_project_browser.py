@@ -53,6 +53,8 @@ def main() -> None:
           return result;
         }}};""")
         page.goto((ROOT / "apps/desktop/web/index.html").as_uri())
+        assert page.locator("#finite-pending").is_hidden()
+        assert page.locator("#finite-recover").is_visible()
         page.locator("#finite-root").fill(str(project))
         page.locator("#finite-create").click()
         page.locator("#sentence-result").wait_for(state="visible")

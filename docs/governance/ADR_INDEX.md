@@ -36,7 +36,7 @@ ADR 接受前置又成为接受 ADR 后才能生成的结果。
 | [ADR-015](../adr/ADR-015-finite-language-project-delivery.md) | Accepted 有界设计（含 §10/§11/§12） | D3/D5-A、命名分支及三方对照已本地实现/验证；§12来源绑定确认/撤销、v3回放/恢复与客户端已独立AI审阅，本地验证完成 |
 | [ADR-016](../adr/ADR-016-author-sound-design.md) | Accepted（独立AI设计审阅） | 作者音段/权重/词根构型、预设与显式配置根v4；内核/保存/应用/桌面已本地实现并独立复核，原生IPC/发行另取证 |
 | [ADR-017](../adr/ADR-017-extensible-lexicon-and-word-formation.md) | Accepted（独立AI设计审阅） | 生产纯内核/名词句用/教程、v5保存/v7应用及有界Web桌面已实现并独立复核；原生IPC等另取证，不替代ADR-014 |
-| [ADR-018](../adr/ADR-018-names-reference-and-short-scenes.md) | Accepted | 有界名字/指称/场景设计；独立复审关闭来源上下文、版本及额度缺口，先实施纯内核；正式v6尚未实现 |
+| [ADR-018](../adr/ADR-018-names-reference-and-short-scenes.md) | Accepted | 名字、指称、场景的有界正式 v6 保存与应用读 6/回 8 已实施并独立审阅。桌面及安装验证见 WORK_LOG，整个 ADR 仍在实施中 |
 
 ## 当前实施门
 
@@ -49,8 +49,8 @@ ADR-011/012/013 与平台合同已完成独立 AI 接受，不自动证明其 wr
 - ADR-015 基础及 §10 已由独立架构与语言学 AI 接受；其 §8 明确覆盖下述整体
   节点/旧开工门，仅在有限范围替代。writer、Linux故障恢复和两种结构方案已有
   本地实现/验证，实际接受字节、reviewers与状态恢复链记录于既有AI evidence；
-  §11命名分支已经另获独立接受，代码范围与未完成的三方对照单独登记。原生IPC、平台
-  发行及整个G0B/umbrella未完成，实际队列只由产品计划维护。
+  §11 命名分支和三方对照已经另获独立接受。Linux 原生验证范围见 WORK_LOG，发行和
+  整个 G0B/umbrella 另有验收范围，实际队列只由产品计划维护。
 - ADR-007/008/009/010/014 尚未共同授权 LanguageState v3、Genesis、typed ChangeSet、
   ProjectManifest、JobStore 或 target project package 的生产实现。
 - ADR-011/012/013 已为 R1 本地分片提供设计接受；新持久化实现仍须版本化、实际故障/迁移验证与独立 AI 代码复审。

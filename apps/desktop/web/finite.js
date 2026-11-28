@@ -217,7 +217,14 @@
   }
   async function open() {
     const root = projectFolder();
-    const data = await invoke(envelope({ kind: "open", projectRoot: root }));
+    let data;
+    try { data = await invoke(envelope({ kind: "open", projectRoot: root })); }
+    catch (error) {
+      if (error?.code !== "recovery_required") throw error;
+      throw new Error(pending && pending.action.projectRoot !== root
+        ? "此档案需要恢复。请先处理下方其他档案的待确认请求，再检查此档案的中断恢复。"
+        : "此档案有中断的保存，请点击「检查中断恢复」。");
+    }
     if (await present(data, root) === false) return;
     status("已打开并重放验证本地档案。", "success");
     if (!state.data.lexical && !state.data.reference) await window.telystaPreview.refresh();
