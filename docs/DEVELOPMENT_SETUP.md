@@ -62,6 +62,9 @@ cargo +1.88.0 run -p telysta-desktop --locked
 也可在创作档案里预览并保存音变，创建后继分支，比较各分支与真实共同祖先。
 [桌面工作流与语境说明](../apps/desktop/README.md#names-and-short-scenes)
 
+若打开时提示保存曾中断，填写该项目目录并点击「检查中断恢复」。如果界面显示待确认
+的请求，恢复使用该请求所属的项目。随后可重试原请求以确认保存结果。
+
 有限档案的写入与恢复目前仅支持 Linux。Linux 调试版已走通一次实际原生 IPC、建档、
 短场景保存、重开和同版 Markdown 下载。Debian 安装包候选使用下方的显式配置构建。
 [执行记录](./WORK_LOG.md)

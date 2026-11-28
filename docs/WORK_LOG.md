@@ -12,6 +12,34 @@ last_verified: 2026-11-28
 [执行计划](./PRODUCT_DEVELOPMENT_PLAN.md)决定，Gate 状态只读
 [证据](./G0A_GATE_EVIDENCE_2026-07-17.json)。不得把本记录当成评审批准。
 
+## 2026-11-28 独立复盘与 Alpha 恢复入口
+
+- 核对了有限项目的生产代码与 ADR。ADR-015–018 已有有限身份、作者确认、可重放
+  声音设计、词汇与指称的实现。通用 Blueprint 编译和 ADR-014 的统一表达模型仍在
+  各自范围内。修正 CURRENT 开头只突出通用旧路径、ADR 索引仍写 v6 尚未实现的问题。
+- 确认了三套名词和指称输入共享有限语义特征，也确认了词序、标记与校验分派散落在
+  bootstrap、lexical 和 reference 三条执行路径。现有 `WordAnalysis`、词汇贡献、
+  `ReferenceUtterance` 与音变轨迹可支撑解释试验。固定两个 Seed 42 语言快照，在各自
+  快照仅改主语为复数，Rust 生成 `kimu` → `kimumi` 与 `pasa` → `pasa mu`。把
+  单数原句交给独立分析时，两边都读回单数，生成请求的复数目标未覆盖实际读法。
+- 在同一 SOV 场景档案路径重放前 9 和 17 笔提交，分别得到 7 和 8 个语言修订。
+  用 Rust 1.88 优化编译的应用 stdio 入口，每点重复七次。`evaluate` 响应从
+  322,657 增至 761,135 字节，内含手册由 122,820 增至 344,963 字节。中位时延为
+  46.57 与 84.87 ms，包括启动、验证重放、评估、完整投影和 JSON。两阶段的场景、
+  来源和分支也发生了变化，结果证明单句查询附带完整投影的成本，无法单独归因到重放
+  或预测大档案增长曲线。样本和脚本在本机 `target/alpha-debian-tools/`。
+- 用存储测试子进程在 `DirectorySynced` 真实退出。Chromium 驱动实际 Rust 读到
+  `recovery_required`，而全新客户端因无本地待确认记录无法看到恢复入口。现将
+  「检查中断恢复」放到档案主操作区，并在 Rust 返回该错误时告诉作者如何继续。用同一
+  中断档案再次运行，得到 `committed`，且关闭重开后 authority 和 head 与恢复结果
+  完全一致。保留原请求重试路径。Rust 34 项定向检查、68 项桌面 JS、完整 Chromium
+  有限档案流程和文档检查通过。
+- Debian 13 隔离验证基于 `debian:trixie-slim` amd64 官方镜像。APT 安装原候选及声明的
+  运行依赖，dpkg 安装重建的恢复修订包，动态链接器解析全部依赖。PRoot 下以容器策略
+  跳过系统服务初始化及 tmpfiles。隔离图形启动在 PRoot 内的应用数据目录初始化阶段
+  返回 `EEXIST`，未拿到正常作用域的原生窗口。安装与图形日志在本机
+  `target/alpha-debian-tools/`。普通 Debian 桌面原生验收和实际作者试用仍待完成。
+
 ## 2026-11-28 首次试用、词形多样性诊断与 Debian 候选包
 
 - WSLg 首次试用复用本机已有的 WebKitGTK SDK，绕过系统 `pkg-config` 和开发库缺失。

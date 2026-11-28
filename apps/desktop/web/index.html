@@ -29,9 +29,10 @@
           <button id="finite-create" class="entry-action with-symbol symbol-new-folder" type="button">创建祖语项目</button>
           <button id="finite-open" class="entry-action secondary with-symbol symbol-folder" type="button">打开项目</button>
           <button id="finite-close" class="entry-action secondary" type="button" disabled>回到预览</button>
+          <button id="finite-recover" class="entry-action secondary" type="button">检查中断恢复</button>
         </div>
         <p id="finite-status" role="status" aria-live="polite" class="muted">未打开档案；可以先探索下方预览。</p>
-        <div id="finite-pending" hidden><p id="finite-pending-description"></p><div class="row"><button id="finite-retry" class="secondary" type="button">重试原请求</button><button id="finite-recover" class="secondary" type="button">检查中断恢复</button><button id="finite-discard" class="secondary" type="button" hidden>丢弃未提交请求</button></div></div>
+        <div id="finite-pending" hidden><p id="finite-pending-description"></p><div class="row"><button id="finite-retry" class="secondary" type="button">重试原请求</button><button id="finite-discard" class="secondary" type="button" hidden>丢弃未提交请求</button></div></div>
         <div id="finite-session" hidden>
           <dl class="project-facts"><dt>项目</dt><dd id="finite-identity"></dd><dt>当前修订</dt><dd id="finite-revision"></dd><dt>历史标识</dt><dd id="finite-head"></dd></dl>
           <button id="finite-reference" class="secondary" type="button">进入名字、指称与短场景工作区</button>

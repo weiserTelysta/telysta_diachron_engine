@@ -3,15 +3,24 @@ document_type: architecture-description
 decision_status: not-applicable
 implementation_status: verified
 normative_scope: current
-last_verified: 2026-11-06
+last_verified: 2026-11-28
 verification_source: docs/G0A_GATE_EVIDENCE_2026-07-17.json
 ---
 
 # Current Architecture
 
-本文描述当前实现。完整的 subject commit、subject tree、输入 fingerprint
-和历史验证运行仅由 `verification_source` 指向的 GateEvidence 提供，避免在本文中复制会失效的动态哈希。
-本文不授权 target 架构。
+本文描述当前实现。`verification_source` 指向历史 G0A 的 subject 与验证记录。
+有限项目的后续验证见 [WORK_LOG](../WORK_LOG.md)。本文不授权 target 架构。
+
+### 有限语言项目概览
+
+| 当前入口 | 实际能力与范围 |
+|---|---|
+| 祖语与后继语言 | SOV 黏着型和 SVO 分析型、配置声音和词根构型、作者指定音变、拼写策略及实际读音。独立分析在有限关系内报告歧义和缺口 |
+| 正式档案 | Linux 本地写入、原子发布、恢复、重放与分支实际共同祖先比较。显式启用作者确认、声音配置、词汇及指称层。详见 §9、§12–§18 和 ADR-017/018 实施条目 |
+| 创作材料 | 词项与义项、有限复合和派生、名字与所指个体、说话者和受话者、短场景及有来源绑定的作者确认与影响预览。支持四个内置谓词及有限陈述句 |
+| 教学与审查 | 同修订词典、语法、词素贡献、读音、音变与注释例句可以导出。现有证据可用于分步教学，替代构式和自由语义输入仍待扩展 |
+| 桌面交付 | Tauri 通过版本化 Rust 应用接口运行。Debian 13 x86_64 有可构建候选，发行状态与实测范围记录在 WORK_LOG |
 
 ## 1. 组件图
 
@@ -32,7 +41,7 @@ telysta-application
 
 telysta-core
   ├─ finite: validated root/history/proof/ledger/sample transactions and full replay
-  ├─ isolated preview: typed phonology, finite grammar, surface analyzer, manual
+  ├─ shared preview module: typed phonology, finite grammar, independent analyzer, manual
   ├─ EntityId / TimeModel + distinct execution ID wrappers
   ├─ OperationRequest declarations / immutable OperationSpec v2 / parent-checked RunSpec v2
   ├─ LanguageState v2
@@ -67,7 +76,7 @@ scripts/linguistic_review.py + experiments/linguistic-execution/
       includes five finite orthography relation facets, not a production parser
 ```
 
-## 2. 当前权威数据
+## 2. 通用对象与 v1 兼容路径
 
 | 对象 | 当前格式 | 当前能力 |
 |---|---|---|
@@ -79,7 +88,7 @@ scripts/linguistic_review.py + experiments/linguistic-execution/
 | Operation/Run inputs | request v1 / spec v2 / run v2 | 请求声明、不可变 spec、规范摘要、父锁与批内唯一性校验；未登记或执行 |
 | Data catalog | `telysta-data-manifest.v1` | 元数据与 pinned payload 原始字节 checksum 校验；catalog hash 可为空；无 table/record membership 校验 |
 
-## 3. 已知边界
+## 3. 通用架构的已知边界
 
 - `telysta-application` 首片已接管现有读会话与 Blueprint 检查；desktop 不再
   直接依赖 storage。通用 Operation/Run 登记、Job 与 staging 未实现；有限项目 mutation 见 §9。
