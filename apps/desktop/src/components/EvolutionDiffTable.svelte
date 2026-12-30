@@ -1,0 +1,554 @@
+<script lang="ts">
+  import Button from './Button.svelte';
+  import StatusBadge from './StatusBadge.svelte';
+  import { interpolate, t, type UiLocale } from '../lib/i18n';
+  import type { ProjectEvolutionReport, ProjectEvolutionRow } from '../lib/ipc';
+  import { paginateItems } from '../lib/lexiconQuery';
+
+  type DiffFilter = 'all' | 'changed' | 'missing_ipa';
+
+  interface Props {
+    locale: UiLocale;
+    report: ProjectEvolutionReport | null;
+    loading?: boolean;
+    error?: string | null;
+    onJumpToLexeme?: (lexemeId: string) => void;
+    onGoToForge?: () => void;
+    onGoToLexicon?: () => void;
+  }
+
+  let {
+    locale,
+    report,
+    loading = false,
+    error = null,
+    onJumpToLexeme,
+    onGoToForge,
+    onGoToLexicon,
+  }: Props = $props();
+
+  const copy = $derived(t(locale));
+
+  let activeFilter = $state<DiffFilter>('all');
+  let expandedLexemeId = $state<string | null>(null);
+  let page = $state(1);
+  let pageSize = $state(25);
+
+  const filteredRows = $derived.by(() => {
+    const rows = report?.rows ?? [];
+    if (activeFilter === 'changed') {
+      return rows.filter((r) => r.differsAVsB);
+    }
+    if (activeFilter === 'missing_ipa') {
+      return rows.filter((r) => r.status === 'missing_ipa');
+    }
+    return rows;
+  });
+
+  const pageSlice = $derived(paginateItems(filteredRows, page, pageSize));
+
+  $effect(() => {
+    if (page > pageSlice.totalPages) {
+      page = pageSlice.totalPages;
+    }
+  });
+
+  function setFilter(next: DiffFilter) {
+    activeFilter = next;
+    page = 1;
+  }
+
+  function toggleRow(id: string) {
+    expandedLexemeId = expandedLexemeId === id ? null : id;
+  }
+
+  function shortGloss(row: ProjectEvolutionRow): string {
+    if (locale === 'zh-CN') {
+      return row.shortGlossZh ?? row.shortGlossEn ?? '';
+    }
+    return row.shortGlossEn ?? row.shortGlossZh ?? '';
+  }
+
+  function formatSegments(segs: string[] | null): string {
+    if (!segs || segs.length === 0) return '—';
+    return `/${segs.join('')}/`;
+  }
+
+  function rowReason(row: ProjectEvolutionRow): string {
+    if (row.status === 'missing_ipa') return copy.evoMissingIpa;
+    if (row.status === 'eval_error') return copy.evoEvalError;
+    if (row.differsAVsB) return copy.evoDiffChanged;
+    if (row.nonMatchReasonB) return copy.nonMatch[row.nonMatchReasonB];
+    return copy.sandboxUnchanged;
+  }
+
+  function segmentChanged(row: ProjectEvolutionRow, idx: number): boolean {
+    if (!row.differsAVsB) return false;
+    const a = row.formalASegments ?? [];
+    const b = row.candidateBSegments ?? [];
+    return a[idx] !== b[idx];
+  }
+</script>
+
+<section class="diff-shell" aria-label={copy.evoTableAria}>
+  <div class="diff-top">
+    <div class="diff-heading-row">
+      <h2 class="diff-title">{copy.evoHeading}</h2>
+      {#if report && report.retiredExcluded > 0}
+        <span class="retired-note">
+          {interpolate(copy.evoRetiredExcluded, { n: report.retiredExcluded })}
+        </span>
+      {/if}
+    </div>
+
+    {#if report}
+      <div class="filter-pills" role="tablist">
+        <button
+          type="button"
+          class={['filter-pill', activeFilter === 'all' && 'active']}
+          onclick={() => setFilter('all')}
+        >
+          {copy.evoFilterAll} ({report.activeTotal})
+        </button>
+        <button
+          type="button"
+          class={['filter-pill', activeFilter === 'changed' && 'active']}
+          onclick={() => setFilter('changed')}
+        >
+          {copy.evoFilterChanged} ({report.changedAVsB})
+        </button>
+        <button
+          type="button"
+          class={['filter-pill', activeFilter === 'missing_ipa' && 'active']}
+          onclick={() => setFilter('missing_ipa')}
+        >
+          {copy.evoFilterMissingIpa} ({report.missingIpaCount})
+        </button>
+      </div>
+    {/if}
+  </div>
+
+  {#if error}
+    <div class="diff-banner danger" role="alert">{error}</div>
+  {:else if report?.candidateBError}
+    <div class="diff-banner warn" role="alert">
+      {copy.evoBrokenDraftNotice} ({report.candidateBError})
+    </div>
+  {/if}
+
+  {#if loading && !report}
+    <div class="diff-empty">{copy.evoLoading}</div>
+  {:else if !report || report.activeTotal === 0}
+    <div class="diff-empty">
+      <p>{copy.evoEmptyLexicon}</p>
+      <div class="empty-actions">
+        {#if onGoToForge}
+          <Button variant="primary" size="sm" onclick={onGoToForge}>
+            {copy.evoGoToForgeBtn}
+          </Button>
+        {/if}
+        {#if onGoToLexicon}
+          <Button variant="secondary" size="sm" onclick={onGoToLexicon}>
+            {copy.evoGoToLexiconBtn}
+          </Button>
+        {/if}
+      </div>
+    </div>
+  {:else if pageSlice.items.length === 0}
+    <div class="diff-empty">{copy.evoEmptyFilter}</div>
+  {:else}
+    <div class="diff-table-wrap">
+      <table class="diff-table">
+        <thead>
+          <tr>
+            <th>{copy.evoColEntry}</th>
+            <th>{copy.evoColFormalA}</th>
+            <th class="col-b-head">{copy.evoColCandidateB}</th>
+            <th>{copy.evoColReason}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each pageSlice.items as row (row.lexemeId)}
+            <tr
+              class={[
+                'diff-row',
+                expandedLexemeId === row.lexemeId && 'expanded',
+                row.differsAVsB && 'has-diff',
+              ]}
+              onclick={() => toggleRow(row.lexemeId)}
+            >
+              <td class="entry-cell">
+                <span class="entry-head">{row.citationSpelling}</span>
+                {#if shortGloss(row)}
+                  <span class="entry-gloss">{shortGloss(row)}</span>
+                {/if}
+              </td>
+              <td class="ipa-cell ipa-text">
+                {#if row.status === 'missing_ipa'}
+                  <span class="muted-cell">—</span>
+                {:else}
+                  {formatSegments(row.formalASegments)}
+                {/if}
+              </td>
+              <td class="ipa-cell ipa-text col-b-cell">
+                {#if row.status === 'missing_ipa'}
+                  <span class="muted-cell">—</span>
+                {:else if row.candidateBSegments}
+                  <span class="ipa-seg-wrap">
+                    /{#each row.candidateBSegments as seg, idx}<span
+                        class={['ipa-seg', segmentChanged(row, idx) && 'seg-changed']}
+                      >{seg}</span>{/each}/
+                  </span>
+                {:else}
+                  <span class="muted-cell">!</span>
+                {/if}
+              </td>
+              <td class="status-cell">
+                {#if row.differsAVsB}
+                  <StatusBadge tone="compare" label={copy.evoDiffChanged} />
+                {:else if row.status === 'missing_ipa'}
+                  <StatusBadge tone="muted" label={copy.evoMissingIpa} />
+                {:else if row.status === 'eval_error'}
+                  <StatusBadge tone="danger" label={copy.evoEvalError} />
+                {:else}
+                  <span class="reason-muted">{copy.sandboxUnchanged}</span>
+                {/if}
+              </td>
+            </tr>
+
+            {#if expandedLexemeId === row.lexemeId}
+              <tr class="detail-row">
+                <td colspan="4">
+                  <div class="detail-panel">
+                    <div class="detail-kv">
+                      <span>{copy.colIpa}</span>
+                      <span class="ipa-text">
+                        {row.underlyingSegments.length > 0
+                          ? `/${row.underlyingSegments.join(' ')}/`
+                          : copy.evoMissingIpa}
+                      </span>
+                    </div>
+                    <div class="detail-kv">
+                      <span>{copy.evoDetailTrace}</span>
+                      <span>{rowReason(row)}</span>
+                    </div>
+                    <div class="detail-kv">
+                      <span>{copy.evoDetailRefs}</span>
+                      <span>{row.occurrenceCount}</span>
+                    </div>
+                    {#if onJumpToLexeme}
+                      <div class="detail-actions">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onclick={() => onJumpToLexeme(row.lexemeId)}
+                        >
+                          {copy.evoJumpLexemeBtn}
+                        </Button>
+                      </div>
+                    {/if}
+                  </div>
+                </td>
+              </tr>
+            {/if}
+          {/each}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar">
+      <span class="page-summary">
+        {pageSlice.startIndex + 1}–{pageSlice.endIndex} / {pageSlice.totalItems}
+      </span>
+      <div class="page-controls">
+        <select
+          class="page-size-select"
+          aria-label={copy.pageSizeLabel}
+          bind:value={pageSize}
+          onchange={() => (page = 1)}
+        >
+          <option value={25}>25 / {copy.pageUnit}</option>
+          <option value={50}>50 / {copy.pageUnit}</option>
+          <option value={100}>100 / {copy.pageUnit}</option>
+        </select>
+        <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
+          {copy.pagePrev}
+        </Button>
+        <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={pageSlice.page >= pageSlice.totalPages}
+          onclick={() => (page += 1)}
+        >
+          {copy.pageNext}
+        </Button>
+      </div>
+    </div>
+  {/if}
+</section>
+
+<style>
+  .diff-shell {
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .diff-top {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .diff-heading-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .diff-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .retired-note {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .filter-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .filter-pill {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-canvas);
+    color: var(--ink-secondary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--dur-micro) ease;
+  }
+
+  .filter-pill:hover {
+    border-color: var(--brand-border);
+    color: var(--ink-primary);
+  }
+
+  .filter-pill.active {
+    background: var(--brand-wash);
+    border-color: var(--brand-border);
+    color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .diff-banner {
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+  }
+
+  .diff-banner.warn {
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 35%, transparent);
+    color: var(--ink-primary);
+  }
+
+  .diff-banner.danger {
+    background: var(--status-danger-bg);
+    border: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
+    color: var(--status-danger);
+  }
+
+  .diff-table-wrap {
+    border: 1px solid var(--hairline-subtle);
+    border-radius: var(--radius-md);
+    overflow-x: auto;
+  }
+
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  .diff-table th {
+    text-align: left;
+    padding: 9px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    background: var(--surface-mat);
+    border-bottom: 1px solid var(--hairline-subtle);
+    white-space: nowrap;
+  }
+
+  .diff-table th.col-b-head {
+    color: var(--track-compare);
+  }
+
+  .diff-row {
+    height: 41px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--hairline-subtle);
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  .diff-row:hover {
+    background: var(--surface-subtle);
+  }
+
+  .diff-row.expanded {
+    background: var(--brand-wash);
+  }
+
+  .diff-row td {
+    padding: 7px 12px;
+    vertical-align: middle;
+  }
+
+  .entry-cell {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .entry-head {
+    font-weight: 600;
+    color: var(--brand-ink);
+  }
+
+  .entry-gloss {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .ipa-cell {
+    font-size: 17px;
+    white-space: nowrap;
+  }
+
+  .col-b-cell {
+    color: var(--track-compare);
+  }
+
+  .ipa-seg-wrap {
+    display: inline;
+  }
+
+  .seg-changed {
+    color: var(--brand-ink);
+    font-weight: 600;
+    border-bottom: 2px solid var(--brand-accent);
+    padding-bottom: 1px;
+  }
+
+  .muted-cell,
+  .reason-muted {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .detail-row td {
+    padding: 0;
+    background: var(--surface-canvas);
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .detail-panel {
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 22px;
+    font-size: 12.5px;
+  }
+
+  .detail-kv {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    color: var(--ink-secondary);
+  }
+
+  .detail-kv span:first-child {
+    color: var(--ink-muted);
+  }
+
+  .detail-actions {
+    margin-left: auto;
+  }
+
+  .pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .page-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .page-size-select {
+    height: var(--h-control-sm);
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .page-num {
+    min-width: 44px;
+    text-align: center;
+    color: var(--ink-secondary);
+  }
+
+  .diff-empty {
+    padding: 26px 16px;
+    text-align: center;
+    border: 1px dashed var(--hairline-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-canvas);
+    color: var(--ink-muted);
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .diff-empty p {
+    margin: 0;
+  }
+
+  .empty-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style>

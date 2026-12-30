@@ -41,7 +41,7 @@ export function decodeRuleDraft(
       v: 1,
       ruleSource: 'p -> b / V _ V',
       vowels: [...fallbackVowels],
-      paused: true,
+      paused: false,
       order: 0,
     };
   }
@@ -57,7 +57,7 @@ export function decodeRuleDraft(
           v: 1,
           ruleSource: parsed.ruleSource,
           vowels,
-          paused: typeof parsed.paused === 'boolean' ? parsed.paused : true,
+          paused: typeof parsed.paused === 'boolean' ? parsed.paused : false,
           order: typeof parsed.order === 'number' ? parsed.order : 0,
         };
       }
@@ -69,7 +69,7 @@ export function decodeRuleDraft(
     v: 1,
     ruleSource: trimmed,
     vowels: [...fallbackVowels],
-    paused: true,
+    paused: false,
     order: 0,
   };
 }

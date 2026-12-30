@@ -1039,7 +1039,7 @@
             {locale}
             projectId={snapshot.projectId}
             sessionToken={snapshot.sessionToken ?? 0}
-            lexemes={snapshot.lexemes}
+            currentRevision={snapshot.currentRevision}
             initialDraft={activeDraftContent}
             tempCandidate={snapshot.tempCandidate}
             {adoptedRefreshLockRev}
@@ -1049,6 +1049,15 @@
             onDiscardTempB={handleDiscardTempB}
             onAdoptTempB={() => void handleAdoptTempB()}
             onRetryAdoptRefresh={() => void handleRetryAdoptRefresh()}
+            onJumpToLexeme={(id) => {
+              const found = snapshot?.lexemes.find((l) => l.id === id);
+              if (found) {
+                activeSection = 'lexicon';
+                selectLexeme(found);
+              }
+            }}
+            onGoToForge={() => selectSection('phonology')}
+            onGoToLexicon={() => selectSection('lexicon')}
           />
         {:else}
           <EditionsView

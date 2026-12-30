@@ -1,6 +1,7 @@
 <script lang="ts">
   import Button from './Button.svelte';
   import ChipToggle from './ChipToggle.svelte';
+  import EvolutionDiffTable from './EvolutionDiffTable.svelte';
   import Icons from './Icons.svelte';
   import SegmentedControl from './SegmentedControl.svelte';
   import StatusBadge from './StatusBadge.svelte';
@@ -18,8 +19,8 @@
     ipc,
     isDiagnostic,
     type ApaSandboxReport,
-    type Lexeme,
     type PersistedTempCandidate,
+    type ProjectEvolutionReport,
     type StepResult,
   } from '../lib/ipc';
   import {
@@ -27,7 +28,6 @@
     COMMON_CONSONANTS,
     COMMON_VOWELS,
     RULE_PRESETS,
-    tokenizeIpaWord,
     type ContextKind,
     type RuleAction,
     type RulePreset,
@@ -44,7 +44,7 @@
     locale: UiLocale;
     projectId: string;
     sessionToken: number;
-    lexemes: Lexeme[];
+    currentRevision: string;
     initialDraft: string;
     tempCandidate: PersistedTempCandidate | null;
     adoptedRefreshLockRev?: string | null;
@@ -54,13 +54,16 @@
     onDiscardTempB: () => void;
     onAdoptTempB: () => void;
     onRetryAdoptRefresh?: () => void;
+    onJumpToLexeme?: (lexemeId: string) => void;
+    onGoToForge?: () => void;
+    onGoToLexicon?: () => void;
   }
 
   let {
     locale,
     projectId,
     sessionToken,
-    lexemes,
+    currentRevision,
     initialDraft,
     tempCandidate,
     adoptedRefreshLockRev = null,
@@ -70,6 +73,9 @@
     onDiscardTempB,
     onAdoptTempB,
     onRetryAdoptRefresh,
+    onJumpToLexeme,
+    onGoToForge,
+    onGoToLexicon,
   }: Props = $props();
 
   const copy = $derived(t(locale));
@@ -83,11 +89,13 @@
   let showAdvancedDsl = $state(false);
   let activeField = $state<'target' | 'replacement'>('target');
 
-  let pauseInTempB = $state(true);
+  let pauseInTempB = $state(false);
   let extraPronCanon = $state(false);
+  let showApaTutorial = $state(false);
 
-  let report = $state<ApaSandboxReport | null>(null);
-  let lexiconSteps = $state<StepResult[]>([]);
+  let projectReport = $state<ProjectEvolutionReport | null>(null);
+  let evalLoading = $state(false);
+  let apaReport = $state<ApaSandboxReport | null>(null);
   let ruleError = $state<string | null>(null);
   let draftStatus = $state<DraftControllerStatus>({
     state: 'synced',
@@ -257,38 +265,58 @@
     return copy.sandboxUnchanged;
   }
 
-  // Live pure zero-IO preview whenever DSL, vowels, options, or lexicon change
+  // Live pure zero-IO project Formal A vs Candidate B evaluation (Step 6: zero Apa requests on real projects!)
   let evalCounter = 0;
   $effect(() => {
     const currentDsl = rawDsl;
     const currentVowels = [...config.vowels];
     const currentPauseB = pauseInTempB;
     const currentExtraPron = extraPronCanon;
+    const wantApaTutorial = showApaTutorial;
     const currentLocale = locale;
-    const lexSamples = lexemes
-      .filter((l) => l.underlyingIpa && l.underlyingIpa.trim().length > 0)
-      .map((l) => tokenizeIpaWord(l.underlyingIpa ?? ''));
+    const _rev = currentRevision;
+    const _proj = projectId;
+    void _rev;
+    void _proj;
 
     const seq = ++evalCounter;
+    evalLoading = true;
     void (async () => {
       try {
-        const sandbox = await ipc.evaluateApaSandbox(
-          currentDsl,
-          currentVowels,
-          currentPauseB,
-          currentExtraPron,
-        );
-        const lexRes =
-          lexSamples.length > 0
-            ? await ipc.previewSoundChangeRule(currentDsl, currentVowels, lexSamples)
-            : [];
+        const nextProject = await ipc.evaluateProjectEvolution({
+          ruleSource: currentDsl,
+          vowels: currentVowels,
+          paused: currentPauseB,
+        });
         if (seq !== evalCounter) return;
-        report = sandbox;
-        lexiconSteps = lexRes;
-        ruleError = null;
+        projectReport = nextProject;
+        ruleError = nextProject.candidateBError ?? null;
+
+        // Only evaluate Apa sandbox if this project is explicitly the Apa demo AND the author opens the tutorial drawer
+        if (nextProject.isApaDemo && wantApaTutorial) {
+          try {
+            const sandbox = await ipc.evaluateApaSandbox(
+              currentDsl,
+              currentVowels,
+              currentPauseB,
+              currentExtraPron,
+            );
+            if (seq === evalCounter) {
+              apaReport = sandbox;
+            }
+          } catch {
+            if (seq === evalCounter) apaReport = null;
+          }
+        } else {
+          apaReport = null;
+        }
       } catch (err) {
         if (seq !== evalCounter) return;
         ruleError = isDiagnostic(err) ? formatDiagnostic(currentLocale, err) : String(err);
+      } finally {
+        if (seq === evalCounter) {
+          evalLoading = false;
+        }
       }
     })();
   });
@@ -554,19 +582,7 @@
         </div>
       {/if}
 
-      {#if ruleError}
-        <div class="error-strip" role="alert">
-          <StatusBadge tone="danger" label={ruleError} />
-        </div>
-      {/if}
-    </div>
-  </section>
-
-  <!-- Right Column: Live Pure Preview & Apa A/B Comparison Sandbox -->
-  <section class="sandbox-card">
-    <div class="card-header">
-      <h2 class="serif-heading">{copy.sandboxHeading}</h2>
-      <div class="sandbox-toggles">
+      <div class="pause-toggle-row">
         <ChipToggle
           label={copy.sandboxTempBToggle}
           checked={pauseInTempB}
@@ -575,124 +591,139 @@
             scheduleDraftAutosave();
           }}
         />
-        <ChipToggle
-          label={copy.sandboxExtraPronToggle}
-          checked={extraPronCanon}
-          onclick={() => (extraPronCanon = !extraPronCanon)}
-        />
       </div>
+
+      {#if ruleError}
+        <div class="error-strip" role="alert">
+          <StatusBadge tone="danger" label={ruleError} />
+        </div>
+      {/if}
     </div>
+  </section>
 
-    {#if report}
-      <div class="table-wrap">
-        <table class="studio-table">
-          <thead>
-            <tr>
-              <th>{copy.sandboxColEntry}</th>
-              <th>{copy.sandboxColUnderlying}</th>
-              <th>{copy.sandboxColFormalA}</th>
-              <th>{copy.sandboxColTempB}</th>
-              <th>{copy.sandboxColExplain}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each report.entries as entry}
-              <tr>
-                <td>
-                  <strong>
-                    {entry.caseId === 'apa_ancient_word'
-                      ? copy.sandboxCaseAncient
-                      : copy.sandboxCasePerson}
-                  </strong>
-                  <div class="sub-tag">⟨{entry.spelling}⟩</div>
-                </td>
-                <td class="ipa-text muted-ipa">{formatIpa(entry.underlyingIpa)}</td>
-                <td class="ipa-text">
-                  <span class="seg-stream">
-                    /{#each entry.formalAIpa as seg, idx}<span
-                        class={['seg-unit', entry.changedIndicesA.includes(idx) && 'seg-changed']}
-                        >{seg}</span
-                      >{/each}/
-                  </span>
-                </td>
-                <td class="ipa-text">
-                  <span class={['variant-b-pill', entry.differsBetweenAAndB && 'differs']}>
-                    {formatIpa(entry.tempBIpa)}
-                  </span>
-                </td>
-                <td class="explain-cell">
-                  {entry.anchorKind === 'after_rule'
-                    ? copy.nonMatch.skipped_by_historical_anchor
-                    : describeStep(entry.stepA)}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+  <!-- Right Column: Decoupled Project Formal A vs Candidate B Comparison (Step 6) -->
+  <div class="right-diff-col">
+    <EvolutionDiffTable
+      {locale}
+      report={projectReport}
+      loading={evalLoading}
+      error={ruleError}
+      {onJumpToLexeme}
+      {onGoToForge}
+      {onGoToLexicon}
+    />
 
-      <!-- Canon Constraint Panel -->
-      <div class="sub-panel">
-        <h3 class="sub-heading">{copy.sandboxCanonTitle}</h3>
-        <div class="canon-grid">
-          {#each report.cityCanonChecks as chk}
-            <div class="canon-row">
-              <div class="canon-meta">
-                <span class="canon-attr">
-                  {chk.attribute === 'spelling' ? copy.sandboxCanonSpelling : copy.sandboxCanonPron}
-                </span>
-                <span class="ipa-text canon-val">
-                  {chk.expected.kind === 'spelling'
-                    ? `⟨${chk.expected.value}⟩`
-                    : formatIpa(chk.expected.value)}
-                </span>
-                {#if chk.actual}
-                  <span class="canon-arrow">vs</span>
-                  <span class="ipa-text">
-                    {chk.actual.kind === 'spelling'
-                      ? `⟨${chk.actual.value}⟩`
-                      : formatIpa(chk.actual.value)}
-                  </span>
-                {/if}
+    {#if projectReport?.isApaDemo}
+      <div class="apa-tutorial-drawer">
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={() => (showApaTutorial = !showApaTutorial)}
+        >
+          {showApaTutorial ? copy.evoApaTutorialHide : copy.evoApaTutorialToggle}
+        </Button>
+
+        {#if showApaTutorial && apaReport}
+          <section class="sandbox-card">
+            <div class="card-header">
+              <div class="sandbox-toggles">
+                <ChipToggle
+                  label={copy.sandboxExtraPronToggle}
+                  checked={extraPronCanon}
+                  onclick={() => (extraPronCanon = !extraPronCanon)}
+                />
               </div>
-              <StatusBadge
-                tone={chk.status === 'pass'
-                  ? 'ok'
-                  : chk.status === 'deviation'
-                    ? 'warn'
-                    : 'compare'}
-                label={copy.canonStatus[chk.status]}
-              />
             </div>
-          {/each}
-        </div>
-      </div>
 
-      <!-- Counterexamples & Project Lexicon Live Preview -->
-      <div class="sub-panel">
-        <h3 class="sub-heading">{copy.sandboxCounterTitle}</h3>
-        <div class="counter-grid">
-          {#each report.counterexamples as step}
-            <div class="counter-chip">
-              <span class="ipa-text muted-ipa">{formatIpa(step.input)}</span>
-              <span class="mini-arrow">→</span>
-              <span class="ipa-text result-ipa">{formatIpa(step.output)}</span>
-              <span class="counter-reason">{describeStep(step)}</span>
+            <div class="table-wrap">
+              <table class="studio-table">
+                <thead>
+                  <tr>
+                    <th>{copy.sandboxColEntry}</th>
+                    <th>{copy.sandboxColUnderlying}</th>
+                    <th>{copy.sandboxColFormalA}</th>
+                    <th>{copy.sandboxColTempB}</th>
+                    <th>{copy.sandboxColExplain}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each apaReport.entries as entry}
+                    <tr>
+                      <td>
+                        <strong>
+                          {entry.caseId === 'apa_ancient_word'
+                            ? copy.sandboxCaseAncient
+                            : copy.sandboxCasePerson}
+                        </strong>
+                        <div class="sub-tag">⟨{entry.spelling}⟩</div>
+                      </td>
+                      <td class="ipa-text muted-ipa">{formatIpa(entry.underlyingIpa)}</td>
+                      <td class="ipa-text">
+                        <span class="seg-stream">
+                          /{#each entry.formalAIpa as seg, idx}<span
+                              class={['seg-unit', entry.changedIndicesA.includes(idx) && 'seg-changed']}
+                              >{seg}</span
+                            >{/each}/
+                        </span>
+                      </td>
+                      <td class="ipa-text">
+                        <span class={['variant-b-pill', entry.differsBetweenAAndB && 'differs']}>
+                          {formatIpa(entry.tempBIpa)}
+                        </span>
+                      </td>
+                      <td class="explain-cell">
+                        {entry.anchorKind === 'after_rule'
+                          ? copy.nonMatch.skipped_by_historical_anchor
+                          : describeStep(entry.stepA)}
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
             </div>
-          {/each}
-          {#each lexiconSteps as step, i}
-            <div class="counter-chip lex-chip">
-              <span class="lex-tag">{lexemes.filter((l) => l.underlyingIpa)[i]?.citationSpelling}</span>
-              <span class="ipa-text muted-ipa">{formatIpa(step.input)}</span>
-              <span class="mini-arrow">→</span>
-              <span class="ipa-text result-ipa">{formatIpa(step.output)}</span>
-              <span class="counter-reason">{describeStep(step)}</span>
+
+            <div class="sub-panel">
+              <h3 class="sub-heading">{copy.sandboxCanonTitle}</h3>
+              <div class="canon-grid">
+                {#each apaReport.cityCanonChecks as chk}
+                  <div class="canon-row">
+                    <div class="canon-meta">
+                      <span class="canon-attr">
+                        {chk.attribute === 'spelling'
+                          ? copy.sandboxCanonSpelling
+                          : copy.sandboxCanonPron}
+                      </span>
+                      <span class="ipa-text canon-val">
+                        {chk.expected.kind === 'spelling'
+                          ? `⟨${chk.expected.value}⟩`
+                          : formatIpa(chk.expected.value)}
+                      </span>
+                      {#if chk.actual}
+                        <span class="canon-arrow">vs</span>
+                        <span class="ipa-text">
+                          {chk.actual.kind === 'spelling'
+                            ? `⟨${chk.actual.value}⟩`
+                            : formatIpa(chk.actual.value)}
+                        </span>
+                      {/if}
+                    </div>
+                    <StatusBadge
+                      tone={chk.status === 'pass'
+                        ? 'ok'
+                        : chk.status === 'deviation'
+                          ? 'warn'
+                          : 'compare'}
+                      label={copy.canonStatus[chk.status]}
+                    />
+                  </div>
+                {/each}
+              </div>
             </div>
-          {/each}
-        </div>
+          </section>
+        {/if}
       </div>
     {/if}
-  </section>
+  </div>
 </div>
 
 <style>
@@ -1117,47 +1148,24 @@
     font-size: 11.5px;
   }
 
-  .counter-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  .right-diff-col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pause-toggle-row {
+    display: flex;
+    align-items: center;
     gap: 8px;
   }
 
-  .counter-chip {
+  .apa-tutorial-drawer {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    padding: 8px 10px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-sm);
-    font-size: 13px;
-  }
-
-  .lex-chip {
-    border-left: 3px solid var(--brand-accent);
-  }
-
-  .lex-tag {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--brand-ink);
-  }
-
-  .mini-arrow {
-    color: var(--ink-muted);
-  }
-
-  .result-ipa {
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .counter-reason {
-    width: 100%;
-    font-size: 11.5px;
-    color: var(--ink-muted);
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
   }
 
   .autosave-error {
