@@ -6,7 +6,7 @@ use std::path::Path;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
 use telysta_core::id::{EditionId, RevisionId};
-use telysta_storage::{CommitReceipt, CommitRequest, ProjectSnapshot, ProjectStore};
+pub use telysta_storage::{CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

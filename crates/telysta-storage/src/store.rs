@@ -21,7 +21,7 @@ use telysta_core::id::{
 pub const MAX_SESSION_UNDO: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "op", content = "data", rename_all = "snake_case")]
 pub enum Mutation {
     UpsertLexeme(Lexeme),
     UpsertSense(Sense),

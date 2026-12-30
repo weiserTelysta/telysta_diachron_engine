@@ -330,4 +330,34 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn mutation_json_wire_roundtrip_has_no_tag_collision_for_referent_and_block() {
+        let mut labels = BTreeMap::new();
+        labels.insert("zh-CN".into(), "阿帕城".into());
+        let req = CommitRequest {
+            operation_id: OperationId::new("op_wire").unwrap(),
+            expected_revision: telysta_core::id::RevisionId::new("rev_wire").unwrap(),
+            summary: "wire check".into(),
+            mutations: vec![
+                Mutation::UpsertReferent(Referent {
+                    id: ReferentId::new("ref_apa").unwrap(),
+                    kind: ReferentKind::Place,
+                    labels,
+                    private_note: None,
+                }),
+                Mutation::UpsertBlock(DocumentBlock {
+                    id: BlockId::new("blk_1").unwrap(),
+                    document_id: DocumentId::new("doc_1").unwrap(),
+                    position: 0,
+                    kind: BlockKind::GazetteerRow,
+                    raw_text: "Apa · 渡口".into(),
+                    lang_tag: "zh-CN".into(),
+                }),
+            ],
+        };
+        let json = serde_json::to_string(&req).expect("serialize");
+        let parsed: CommitRequest = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed, req);
+    }
 }
