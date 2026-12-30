@@ -1,0 +1,14 @@
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Telysta Diachron Engine
+Copyright (C) 2026 Telysta Contributors
+
+This project's source code is licensed under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later).
+
+The full official text of the GNU General Public License v3.0 is available at:
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+Third-party linguistic datasets, fonts, and first-party brand assets are
+tracked separately with their own licenses and provenance in
+THIRD_PARTY_LICENSES.md.

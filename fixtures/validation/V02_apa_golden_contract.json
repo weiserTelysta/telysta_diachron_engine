@@ -1,0 +1,71 @@
+{
+  "schema": "telysta-v3-validation-contract.v0",
+  "script": "Apa",
+  "source_text": "从 Apa 出发，Apa 遇见了守门人。石碑上的 apa 意为渡口。",
+  "rule_R": {
+    "id": "R_intervocalic_voicing",
+    "description": "p -> b / V _ V (word-internal, simultaneous on step input)",
+    "vowels_primary": ["a"],
+    "vowels_counterexample": ["a", "u"]
+  },
+  "cases": [
+    {
+      "id": "apa_ancient_word",
+      "entry_order": 2,
+      "stage_anchor": "before:R_intervocalic_voicing",
+      "underlying_ipa": ["a", "p", "a"],
+      "orthography_mode": "conservative",
+      "expected_spelling": "apa",
+      "expected_pronunciation_A": ["a", "b", "a"],
+      "expected_pronunciation_B_paused": ["a", "p", "a"],
+      "expected_changed_indices": [1],
+      "forbidden": ["skip_rule_due_to_late_entry_order"]
+    },
+    {
+      "id": "apa_late_borrowing_person",
+      "entry_order": 1,
+      "stage_anchor": "after:R_intervocalic_voicing",
+      "underlying_ipa": ["a", "p", "a"],
+      "orthography_mode": "conservative",
+      "expected_spelling": "Apa",
+      "expected_pronunciation_A": ["a", "p", "a"],
+      "expected_pronunciation_B_paused": ["a", "p", "a"],
+      "expected_changed_indices": [],
+      "forbidden": ["apply_rule_predating_borrowing_anchor"]
+    },
+    {
+      "id": "apa_city_spelling_only_canon",
+      "canon_constraints": [
+        { "attribute": "spelling", "expected": "Apa" }
+      ],
+      "when_etymology_missing": {
+        "expected_pronunciation_status": "unknown",
+        "expected_spelling_check": "pass"
+      },
+      "when_linked_to_ancient_word": {
+        "expected_predicted_pronunciation": ["a", "b", "a"],
+        "expected_spelling_check": "pass",
+        "expected_cross_attribute_conflict": false
+      },
+      "forbidden": ["auto_confirm_pronunciation", "flag_spelling_conflict_from_pronunciation_prediction"]
+    },
+    {
+      "id": "apa_city_with_extra_pronunciation_constraint",
+      "canon_constraints": [
+        { "attribute": "spelling", "expected": "Apa" },
+        { "attribute": "pronunciation", "expected": ["a", "p", "a"] }
+      ],
+      "when_linked_to_ancient_word": {
+        "expected_spelling_check": "pass",
+        "expected_pronunciation_check": "deviation",
+        "expected_predicted_pronunciation": ["a", "b", "a"]
+      },
+      "forbidden": ["mutate_map", "mutate_source_text", "mutate_published_E1"]
+    }
+  ],
+  "independent_counterexamples": [
+    { "input": ["u", "p", "u"], "expected": ["u", "b", "u"] },
+    { "input": ["p", "a"], "expected": ["p", "a"] },
+    { "input": ["a", "p"], "expected": ["a", "p"] }
+  ]
+}

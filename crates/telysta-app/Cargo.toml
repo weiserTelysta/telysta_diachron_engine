@@ -1,0 +1,16 @@
+[package]
+name = "telysta-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Application service orchestrating drafts, previews, idempotent commits, dual-scope undo, and safe exports."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+telysta-core = { path = "../telysta-core" }
+telysta-data = { path = "../telysta-data" }
+telysta-storage = { path = "../telysta-storage" }
+thiserror.workspace = true

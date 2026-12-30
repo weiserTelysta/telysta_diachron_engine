@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Tauri desktop shell for the Telysta language simulator."
+description = "Cross-platform Tauri v2 desktop shell for Telysta."
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -13,7 +13,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tauri = { version = "2", features = [] }
+telysta-app = { path = "../../../crates/telysta-app" }
 telysta-core = { path = "../../../crates/telysta-core" }
-telysta-application = { path = "../../../crates/telysta-application" }

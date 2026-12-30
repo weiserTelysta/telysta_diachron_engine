@@ -1,0 +1,12 @@
+[package]
+name = "telysta-data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Audited read-only linguistic reference metadata and starter concept catalogs for Telysta."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

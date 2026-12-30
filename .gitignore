@@ -1,18 +1,18 @@
-**/__pycache__/
-.venv/
-.pytest_cache/
-.ruff_cache/
-.coverage
-htmlcov/
-.cursor/*.log
-apps/desktop/src-tauri/gen/
-node_modules/
-dist/
-*.py[cod]
-*$py.class
-era_snapshots/
-logs/
+# Build artifacts
 target/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/build/
+apps/desktop/src-tauri/gen/
+
+# SQLite WAL sidecar & lock files
+*.telysta-wal
+*.telysta-shm
+*.telysta.lock
+
+# Local secrets & OS junk
 .env
 .env.*
 !.env.example
+.DS_Store
+Thumbs.db
