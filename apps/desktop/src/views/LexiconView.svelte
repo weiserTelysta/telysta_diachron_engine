@@ -2,19 +2,21 @@
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import IpaReferencePicker from '../components/IpaReferencePicker.svelte';
-  import SegmentedControl from '../components/SegmentedControl.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
-  import { interpolate, t, type UiLocale } from '../lib/i18n';
+  import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
   import { createImeGuard } from '../lib/ime';
   import {
     generateId,
     ipc,
+    isDiagnostic,
     type IpaReferenceEntry,
     type Lexeme,
     type LexiconSearchMode,
     type ProjectSnapshot,
+    type Sense,
   } from '../lib/ipc';
+  import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
   import {
     createLexemeSubmitGuard,
     type LexemeCommitOutcome,
@@ -45,12 +47,25 @@
 
   const copy = $derived(t(locale));
 
-  // Search state (3 independent search modes, B03 / C25)
+  // Table-first layout: add-word form drawer starts collapsed (`Step 7`)
+  let showAddDrawer = $state(false);
+  let showIpaPicker = $state(false);
+
+  // Stale-safe search state (3 modes via compact dropdown, P1-4 / C25)
   let searchMode = $state<LexiconSearchMode>('gloss_contains');
   let lexiconQuery = $state('');
   let matchedIds = $state<Set<string> | null>(null);
+  let searching = $state(false);
+  let searchError = $state<string | null>(null);
 
-  // Add Lexeme state
+  // Pagination (`25 / 50 / 100`)
+  let page = $state(1);
+  let pageSize = $state(25);
+
+  // Formal evolved pronunciation lookup map (indexed by lexemeId)
+  let formalPronMap = $state<Map<string, string | null>>(new Map());
+
+  // Add Lexeme form state
   let lexSpelling = $state('');
   let lexIpa = $state('');
   let glossZh = $state('');
@@ -58,66 +73,127 @@
   let register = $state('');
   let semanticNote = $state('');
   let privateNote = $state('');
-  let showIpaPicker = $state(false);
   let submitting = $state(false);
   let lockedRevisionId = $state<string | null>(null);
 
   const imeGuard = createImeGuard();
   const submitGuard = createLexemeSubmitGuard(() => generateId('op'));
 
+  const searchCoordinator = createSearchCoordinator<LexiconSearchMode>(
+    (mode, query) => ipc.searchLexicon(mode, query),
+    (state) => {
+      matchedIds = state.matchedIds;
+      searching = state.searching;
+      searchError = state.error
+        ? isDiagnostic(state.error)
+          ? formatDiagnostic(locale, state.error)
+          : copy.lexSearchError
+        : null;
+    },
+  );
+
+  // Reset per-project states cleanly when switching projects
   let lastProjectKey = '';
   $effect(() => {
     const key = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
     if (key !== lastProjectKey) {
       lastProjectKey = key;
       submitGuard.reset();
+      searchCoordinator.invalidate();
+      lexiconQuery = '';
       lockedRevisionId = null;
       submitting = false;
+      page = 1;
     }
   });
 
-  const searchOptions = $derived([
-    { value: 'gloss_contains', label: copy.searchModeGloss },
-    { value: 'exact_literal', label: copy.searchModeExact },
-    { value: 'phoneme_sequence', label: copy.searchModePhoneme },
-  ]);
-
-  let searchSeq = 0;
+  // Run stale-safe search whenever query, mode, or revision changes
   $effect(() => {
-    const q = lexiconQuery.trim();
+    const q = lexiconQuery;
     const m = searchMode;
     const _rev = snapshot.currentRevision;
     void _rev;
-    if (!q) {
-      matchedIds = null;
-      return;
-    }
-    const seq = ++searchSeq;
+    page = 1;
+    void searchCoordinator.run(m, q);
+  });
+
+  // Load current stage Formal A pronunciations once per revision for table display
+  let pronEvalSeq = 0;
+  $effect(() => {
+    const _rev = snapshot.currentRevision;
+    const _proj = snapshot.projectId;
+    void _rev;
+    void _proj;
+    const seq = ++pronEvalSeq;
     void (async () => {
       try {
-        const ids = await ipc.searchLexicon(m, q);
-        if (seq === searchSeq) {
-          matchedIds = new Set(ids);
+        const rep = await ipc.evaluateProjectEvolution(null);
+        if (seq !== pronEvalSeq) return;
+        const map = new Map<string, string | null>();
+        for (const row of rep.rows) {
+          map.set(
+            row.lexemeId,
+            row.formalASegments && row.formalASegments.length > 0
+              ? row.formalASegments.join('')
+              : null,
+          );
         }
+        formalPronMap = map;
       } catch {
-        if (seq === searchSeq) matchedIds = null;
+        if (seq === pronEvalSeq) {
+          formalPronMap = new Map();
+        }
       }
     })();
   });
 
-  const filteredLexemes = $derived.by(() => {
-    if (!matchedIds) return snapshot.lexemes;
-    return snapshot.lexemes.filter((l) => matchedIds?.has(l.id));
+  // Pre-index active senses in O(M) instead of scanning all senses per row
+  const sensesByLexeme = $derived.by(() => {
+    const map = new Map<string, Sense[]>();
+    for (const s of snapshot.senses) {
+      if (s.retired) continue;
+      const list = map.get(s.lexemeId);
+      if (list) list.push(s);
+      else map.set(s.lexemeId, [s]);
+    }
+    return map;
   });
 
-  function findSenses(lexemeId: string) {
-    return snapshot.senses.filter((s) => s.lexemeId === lexemeId && !s.retired);
+  const activeLexemes = $derived(snapshot.lexemes.filter((l) => !l.retired));
+
+  const filteredLexemes = $derived.by(() => {
+    if (searchError) return [];
+    if (!matchedIds) return activeLexemes;
+    return activeLexemes.filter((l) => matchedIds?.has(l.id));
+  });
+
+  const pageSlice = $derived(paginateItems(filteredLexemes, page, pageSize));
+
+  $effect(() => {
+    if (page > pageSlice.totalPages) {
+      page = pageSlice.totalPages;
+    }
+  });
+
+  function findSenses(lexemeId: string): Sense[] {
+    return sensesByLexeme.get(lexemeId) ?? [];
   }
 
-  function joinGlosses(lexemeId: string, lang: 'zh-CN' | 'en'): string {
+  function getFormalPron(lexemeId: string): string | null {
+    return formalPronMap.get(lexemeId) ?? null;
+  }
+
+  function isPronEvolved(lex: Lexeme): boolean {
+    const formal = formalPronMap.get(lex.id) ?? null;
+    const underlyingCompact = lex.underlyingIpa ? lex.underlyingIpa.replace(/\s+/g, '') : null;
+    return Boolean(formal && formal !== underlyingCompact);
+  }
+
+  function primaryGloss(lexemeId: string, lang: 'zh-CN' | 'en'): string {
     return findSenses(lexemeId)
       .map((s) => s.glosses[lang]?.trim())
       .filter((v): v is string => Boolean(v))
+      .slice(0, 2)
       .join(lang === 'zh-CN' ? '；' : '; ');
   }
 
@@ -175,7 +251,6 @@
       } else if (outcome.status === 'committed_refresh_failed') {
         lockedRevisionId = outcome.revisionId;
       }
-      // On `commit_failed`, intentionally KEEP all form inputs & focus for retry!
     } finally {
       submitting = false;
     }
@@ -198,145 +273,190 @@
   }
 </script>
 
-<header class="page-header">
-  <h1 class="serif-title">{copy.lexiconHeading}</h1>
-  <p>{copy.lexiconSubheading}</p>
-</header>
-
-<section class="lex-add-card">
-  <div class="card-top-row">
-    <h2 class="panel-title">{copy.addLexemeTitle}</h2>
-    <div class="ipa-helpers">
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={!lexSpelling.trim()}
-        onclick={guessIpaFromCurrentSpelling}
-      >
-        <Icons name="sparkle" size={14} />
-        <span>{copy.ipaGuessBtn}</span>
-      </Button>
-      <Button variant="tinted" size="sm" onclick={() => (showIpaPicker = !showIpaPicker)}>
-        <Icons name="sliders" size={14} />
-        <span>{showIpaPicker ? copy.ipaPickerHide : copy.ipaPickerToggle}</span>
-      </Button>
-    </div>
+<!-- Compact Table-First Lexicon Header & Toolbar (`Step 7`) -->
+<div class="lex-toolbar">
+  <div class="lex-title-cluster">
+    <h1 class="serif-title">{copy.navLexicon}</h1>
+    <span class="lex-count">{activeLexemes.length}</span>
   </div>
 
-  <div class="lex-form-grid">
-    <TextInput
-      id="lex-sp"
-      label={copy.spellingLabel}
-      bind:value={lexSpelling}
-      placeholder={copy.spellingPlaceholder}
-      disabled={Boolean(lockedRevisionId)}
-      onkeydown={handleFormKeydown}
-      oncompositionstart={imeGuard.onCompositionStart}
-      oncompositionend={imeGuard.onCompositionEnd}
-    />
-    <TextInput
-      id="lex-ipa"
-      label={copy.ipaLabel}
-      bind:value={lexIpa}
-      placeholder={copy.ipaPlaceholder}
-      ipa
-      disabled={Boolean(lockedRevisionId)}
-      onkeydown={handleFormKeydown}
-      oncompositionstart={imeGuard.onCompositionStart}
-      oncompositionend={imeGuard.onCompositionEnd}
-    />
-    <TextInput
-      id="lex-zh"
-      label={copy.glossZhLabel}
-      bind:value={glossZh}
-      placeholder={copy.glossZhPlaceholder}
-      disabled={Boolean(lockedRevisionId)}
-      onkeydown={handleFormKeydown}
-      oncompositionstart={imeGuard.onCompositionStart}
-      oncompositionend={imeGuard.onCompositionEnd}
-    />
-    <TextInput
-      id="lex-en"
-      label={copy.glossEnLabel}
-      bind:value={glossEn}
-      placeholder={copy.glossEnPlaceholder}
-      disabled={Boolean(lockedRevisionId)}
-      onkeydown={handleFormKeydown}
-      oncompositionstart={imeGuard.onCompositionStart}
-      oncompositionend={imeGuard.onCompositionEnd}
-    />
-  </div>
-
-  {#if showIpaPicker}
-    <IpaReferencePicker
-      {locale}
-      catalog={ipaCatalog}
-      phonology={snapshot.phonology}
-      onInsert={insertIpaSymbol}
-    />
-  {/if}
-
-  <div class="lex-meta-grid">
-    <TextInput
-      id="lex-reg"
-      label={copy.registerLabel}
-      bind:value={register}
-      placeholder={copy.registerPlaceholder}
-    />
-    <TextInput
-      id="lex-sem"
-      label={copy.semanticNoteLabel}
-      bind:value={semanticNote}
-      placeholder={copy.semanticNotePlaceholder}
-    />
-    <TextInput
-      id="lex-priv"
-      label={copy.privateNoteLabel}
-      bind:value={privateNote}
-      placeholder={copy.privateNotePlaceholder}
-    />
-  </div>
-
-  {#if lockedRevisionId}
-    <div class="refresh-lock-banner" role="alert">
-      <span>{interpolate(copy.lexRefreshFailedBanner, { rev: lockedRevisionId.slice(0, 12) })}</span>
-      <Button variant="primary" size="sm" onclick={handleRetryRefreshClick}>
-        {copy.lexRetryRefreshBtn}
-      </Button>
-    </div>
-  {/if}
-
-  <div class="panel-actions">
-    <Button
-      variant="primary"
-      disabled={!lexSpelling.trim() || submitting || Boolean(lockedRevisionId)}
-      onclick={submitLexeme}
-    >
-      <Icons name="plus" size={14} />
-      <span>{copy.commitLexemeBtn}</span>
-    </Button>
-  </div>
-</section>
-
-<section class="lex-table-card">
-  <div class="search-toolbar">
-    <div class="search-wrap">
-      <TextInput
+  <div class="lex-search-cluster">
+    <div class="search-input-box">
+      <input
         id="lex-search"
-        label={copy.lexiconSearchLabel}
+        type="text"
+        class="search-input"
         bind:value={lexiconQuery}
         placeholder={copy.lexiconSearchPlaceholder}
+        aria-label={copy.lexiconSearchLabel}
+      />
+      {#if lexiconQuery}
+        <button
+          type="button"
+          class="clear-btn"
+          onclick={() => (lexiconQuery = '')}
+          aria-label={copy.lexSearchClearBtn}
+        >
+          ×
+        </button>
+      {/if}
+    </div>
+
+    <select
+      class="mode-select"
+      bind:value={searchMode}
+      aria-label={copy.lexiconSearchLabel}
+    >
+      <option value="gloss_contains">{copy.searchModeGloss}</option>
+      <option value="exact_literal">{copy.searchModeExact}</option>
+      <option value="phoneme_sequence">{copy.searchModePhoneme}</option>
+    </select>
+
+    <Button
+      variant={showAddDrawer ? 'secondary' : 'primary'}
+      size="md"
+      onclick={() => (showAddDrawer = !showAddDrawer)}
+    >
+      <Icons name={showAddDrawer ? 'close' : 'plus'} size={14} />
+      <span>{showAddDrawer ? copy.lexCloseDrawerBtn : copy.lexAddDrawerBtn}</span>
+    </Button>
+  </div>
+</div>
+
+<!-- Collapsible New-Lexeme Form Drawer (keeps inputs intact across collapse or failure!) -->
+{#if showAddDrawer}
+  <section class="lex-add-drawer">
+    <div class="card-top-row">
+      <h2 class="panel-title">{copy.addLexemeTitle}</h2>
+      <div class="ipa-helpers">
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!lexSpelling.trim()}
+          onclick={guessIpaFromCurrentSpelling}
+        >
+          <Icons name="sparkle" size={14} />
+          <span>{copy.ipaGuessBtn}</span>
+        </Button>
+        <Button variant="tinted" size="sm" onclick={() => (showIpaPicker = !showIpaPicker)}>
+          <Icons name="sliders" size={14} />
+          <span>{showIpaPicker ? copy.ipaPickerHide : copy.ipaPickerToggle}</span>
+        </Button>
+      </div>
+    </div>
+
+    <div class="lex-form-grid">
+      <TextInput
+        id="lex-sp"
+        label={copy.spellingLabel}
+        bind:value={lexSpelling}
+        placeholder={copy.spellingPlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+        onkeydown={handleFormKeydown}
+        oncompositionstart={imeGuard.onCompositionStart}
+        oncompositionend={imeGuard.onCompositionEnd}
+      />
+      <TextInput
+        id="lex-ipa"
+        label={copy.ipaLabel}
+        bind:value={lexIpa}
+        placeholder={copy.ipaPlaceholder}
+        ipa
+        disabled={Boolean(lockedRevisionId)}
+        onkeydown={handleFormKeydown}
+        oncompositionstart={imeGuard.onCompositionStart}
+        oncompositionend={imeGuard.onCompositionEnd}
+      />
+      <TextInput
+        id="lex-zh"
+        label={copy.glossZhLabel}
+        bind:value={glossZh}
+        placeholder={copy.glossZhPlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+        onkeydown={handleFormKeydown}
+        oncompositionstart={imeGuard.onCompositionStart}
+        oncompositionend={imeGuard.onCompositionEnd}
+      />
+      <TextInput
+        id="lex-en"
+        label={copy.glossEnLabel}
+        bind:value={glossEn}
+        placeholder={copy.glossEnPlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+        onkeydown={handleFormKeydown}
+        oncompositionstart={imeGuard.onCompositionStart}
+        oncompositionend={imeGuard.onCompositionEnd}
       />
     </div>
-    <SegmentedControl
-      options={searchOptions}
-      bind:value={searchMode}
-      ariaLabel={copy.lexiconSearchLabel}
-    />
-  </div>
 
-  {#if filteredLexemes.length === 0}
-    <div class="empty-card">{copy.emptyLexemes}</div>
+    {#if showIpaPicker}
+      <IpaReferencePicker
+        {locale}
+        catalog={ipaCatalog}
+        phonology={snapshot.phonology}
+        onInsert={insertIpaSymbol}
+      />
+    {/if}
+
+    <div class="lex-meta-grid">
+      <TextInput
+        id="lex-reg"
+        label={copy.registerLabel}
+        bind:value={register}
+        placeholder={copy.registerPlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+      />
+      <TextInput
+        id="lex-sem"
+        label={copy.semanticNoteLabel}
+        bind:value={semanticNote}
+        placeholder={copy.semanticNotePlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+      />
+      <TextInput
+        id="lex-priv"
+        label={copy.privateNoteLabel}
+        bind:value={privateNote}
+        placeholder={copy.privateNotePlaceholder}
+        disabled={Boolean(lockedRevisionId)}
+      />
+    </div>
+
+    {#if lockedRevisionId}
+      <div class="refresh-lock-banner" role="alert">
+        <span>{interpolate(copy.lexRefreshFailedBanner, { rev: lockedRevisionId.slice(0, 12) })}</span>
+        <Button variant="primary" size="sm" onclick={handleRetryRefreshClick}>
+          {copy.lexRetryRefreshBtn}
+        </Button>
+      </div>
+    {/if}
+
+    <div class="panel-actions">
+      <Button
+        variant="primary"
+        disabled={!lexSpelling.trim() || submitting || Boolean(lockedRevisionId)}
+        onclick={submitLexeme}
+      >
+        <Icons name="plus" size={14} />
+        <span>{copy.commitLexemeBtn}</span>
+      </Button>
+    </div>
+  </section>
+{/if}
+
+<!-- Main Paginated Lexicon Table -->
+<section class="lex-table-shell">
+  {#if searchError}
+    <div class="search-error-bar" role="alert">
+      <span>{searchError}</span>
+      <Button variant="secondary" size="sm" onclick={() => void searchCoordinator.run(searchMode, lexiconQuery)}>
+        {copy.lexSearchRetryBtn}
+      </Button>
+    </div>
+  {:else if pageSlice.items.length === 0}
+    <div class="empty-card">
+      {searching ? copy.evoLoading : copy.emptyLexemes}
+    </div>
   {:else}
     <div class="table-wrap">
       <table class="lex-table">
@@ -344,13 +464,14 @@
           <tr>
             <th>{copy.colSpelling}</th>
             <th>{copy.colIpa}</th>
+            <th>{copy.colFormalPron}</th>
             <th>{copy.colZh}</th>
             <th>{copy.colEn}</th>
             <th>{copy.registerLabel}</th>
           </tr>
         </thead>
         <tbody>
-          {#each filteredLexemes as lex}
+          {#each pageSlice.items as lex (lex.id)}
             <tr
               class={[selectedLexemeId === lex.id && 'row-selected']}
               onclick={() => onSelectLexeme(lex)}
@@ -365,19 +486,22 @@
                   {/if}
                 </div>
               </td>
-              <td class="ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
-              <td>
-                {#if joinGlosses(lex.id, 'zh-CN')}
-                  {joinGlosses(lex.id, 'zh-CN')}
+              <td class="ipa-cell ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
+              <td class={['ipa-cell', 'ipa-text', isPronEvolved(lex) && 'pron-evolved']}>
+                {getFormalPron(lex.id) ? `/${getFormalPron(lex.id)}/` : '—'}
+              </td>
+              <td class="gloss-cell">
+                {#if primaryGloss(lex.id, 'zh-CN')}
+                  {primaryGloss(lex.id, 'zh-CN')}
                 {:else}
-                  <StatusBadge tone="muted" label={copy.missingTranslation} />
+                  <span class="missing-txt">{copy.missingTranslation}</span>
                 {/if}
               </td>
-              <td>
-                {#if joinGlosses(lex.id, 'en')}
-                  {joinGlosses(lex.id, 'en')}
+              <td class="gloss-cell">
+                {#if primaryGloss(lex.id, 'en')}
+                  {primaryGloss(lex.id, 'en')}
                 {:else}
-                  <StatusBadge tone="muted" label={copy.missingTranslation} />
+                  <span class="missing-txt">{copy.missingTranslation}</span>
                 {/if}
               </td>
               <td>
@@ -387,7 +511,7 @@
                     label={formatRegister(findSenses(lex.id)[0]?.register)}
                   />
                 {:else}
-                  <code>{lex.pos ?? '—'}</code>
+                  <span class="pos-muted">{lex.pos ?? '—'}</span>
                 {/if}
               </td>
             </tr>
@@ -395,97 +519,206 @@
         </tbody>
       </table>
     </div>
+
+    <div class="pagination-bar">
+      <span class="page-summary">
+        {pageSlice.startIndex + 1}–{pageSlice.endIndex} / {pageSlice.totalItems}
+      </span>
+      <div class="page-controls">
+        <select
+          class="page-size-select"
+          aria-label={copy.pageSizeLabel}
+          bind:value={pageSize}
+          onchange={() => (page = 1)}
+        >
+          <option value={25}>25 / {copy.pageUnit}</option>
+          <option value={50}>50 / {copy.pageUnit}</option>
+          <option value={100}>100 / {copy.pageUnit}</option>
+        </select>
+        <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
+          {copy.pagePrev}
+        </Button>
+        <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={pageSlice.page >= pageSlice.totalPages}
+          onclick={() => (page += 1)}
+        >
+          {copy.pageNext}
+        </Button>
+      </div>
+    </div>
   {/if}
 </section>
 
 <style>
-  .page-header {
+  .lex-toolbar {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-bottom: 12px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--hairline-subtle);
   }
 
-  .page-header h1 {
+  .lex-title-cluster {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .lex-title-cluster h1 {
     margin: 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 600;
     color: var(--ink-primary);
   }
 
-  .page-header p {
-    margin: 0;
-    font-size: 13px;
+  .lex-count {
+    font-size: 12.5px;
     color: var(--ink-muted);
+    background: var(--surface-mat);
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
   }
 
-  .lex-add-card,
-  .lex-table-card {
+  .lex-search-cluster {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex: 1;
+    justify-content: flex-end;
+    min-width: 240px;
+  }
+
+  .search-input-box {
+    position: relative;
+    flex: 1;
+    min-width: 180px;
+    max-width: 340px;
+  }
+
+  .search-input {
+    width: 100%;
+    height: var(--h-control-md);
+    padding: 0 28px 0 11px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
     background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 18px 20px;
+    color: var(--ink-primary);
+    font-family: var(--font-ui);
+    font-size: 13px;
+  }
+
+  .clear-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 5px;
+  }
+
+  .mode-select {
+    height: var(--h-control-md);
+    padding: 0 10px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    max-width: 190px;
+  }
+
+  .lex-add-drawer {
+    background: var(--surface-elevated);
+    border: 1px solid var(--brand-border);
+    border-radius: var(--radius-md);
+    padding: 14px 16px;
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  .card-top-row,
-  .search-toolbar {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .ipa-helpers {
+  .card-top-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 10px;
     flex-wrap: wrap;
   }
 
   .panel-title {
     margin: 0;
-    font-family: var(--font-serif);
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--ink-primary);
+  }
+
+  .ipa-helpers {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
   .lex-form-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    align-items: end;
+    gap: 10px;
   }
 
   .lex-meta-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    align-items: end;
+    gap: 10px;
   }
 
   .panel-actions {
     display: flex;
     justify-content: flex-end;
-    padding-top: 4px;
   }
 
-  .search-wrap {
-    flex: 1;
-    min-width: 240px;
-    max-width: 420px;
+  .refresh-lock-banner,
+  .search-error-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
+    color: var(--ink-primary);
+    font-size: 12.5px;
+  }
+
+  .search-error-bar {
+    background: var(--status-danger-bg);
+    border-color: color-mix(in srgb, var(--status-danger) 35%, transparent);
+  }
+
+  .lex-table-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
   .table-wrap {
-    overflow-x: auto;
+    background: var(--surface-elevated);
     border: 1px solid var(--hairline-subtle);
     border-radius: var(--radius-md);
+    overflow-x: auto;
   }
 
   .lex-table {
@@ -495,23 +728,26 @@
   }
 
   .lex-table th {
-    background: var(--surface-mat);
-    color: var(--ink-secondary);
+    text-align: left;
+    padding: 9px 12px;
     font-size: 12px;
     font-weight: 600;
-    text-align: left;
-    padding: 10px 14px;
+    color: var(--ink-secondary);
+    background: var(--surface-mat);
     border-bottom: 1px solid var(--hairline-subtle);
-  }
-
-  .lex-table td {
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--hairline-subtle);
+    white-space: nowrap;
   }
 
   .lex-table tbody tr {
+    height: 40px;
     cursor: pointer;
+    border-bottom: 1px solid var(--hairline-subtle);
     transition: background-color var(--dur-micro) ease;
+  }
+
+  .lex-table td {
+    padding: 7px 12px;
+    vertical-align: middle;
   }
 
   .lex-table tbody tr:hover {
@@ -533,6 +769,26 @@
     color: var(--brand-ink);
   }
 
+  .ipa-cell {
+    font-size: 17px;
+    white-space: nowrap;
+  }
+
+  .pron-evolved {
+    color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .gloss-cell {
+    color: var(--ink-primary);
+  }
+
+  .missing-txt,
+  .pos-muted {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
   .multi-badge {
     display: inline-flex;
     align-items: center;
@@ -547,23 +803,42 @@
     color: var(--brand-ink);
   }
 
-  .refresh-lock-banner {
+  .pagination-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 9px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--status-warn-bg);
-    border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
-    color: var(--ink-primary);
+    flex-wrap: wrap;
     font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .page-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .page-size-select {
+    height: var(--h-control-sm);
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .page-num {
+    min-width: 44px;
+    text-align: center;
+    color: var(--ink-secondary);
   }
 
   .empty-card {
     padding: 28px;
     text-align: center;
-    background: var(--surface-canvas);
+    background: var(--surface-elevated);
     border: 1px dashed var(--hairline-strong);
     border-radius: var(--radius-md);
     color: var(--ink-muted);

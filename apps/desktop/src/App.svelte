@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Button from './components/Button.svelte';
+  import GlossaryModal from './components/GlossaryModal.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
   import RuleBuilder from './components/RuleBuilder.svelte';
   import StatusBadge from './components/StatusBadge.svelte';
@@ -36,11 +37,28 @@
     type WatchedPassageEval,
   } from './lib/ipc';
 
-  type SectionId = 'story' | 'phonology' | 'lexicon' | 'rules' | 'editions';
+  type SectionId = 'phonology' | 'lexicon' | 'rules' | 'story' | 'editions';
+
+  function loadInitialSection(): SectionId {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem('telysta:lastSection');
+      if (
+        saved === 'phonology' ||
+        saved === 'lexicon' ||
+        saved === 'rules' ||
+        saved === 'story' ||
+        saved === 'editions'
+      ) {
+        return saved;
+      }
+    }
+    return 'lexicon';
+  }
 
   let locale = $state<UiLocale>('zh-CN');
-  let activeSection = $state<SectionId>('story');
-  let showInspector = $state(true);
+  let activeSection = $state<SectionId>(loadInitialSection());
+  let showInspector = $state(false);
+  let showGlossary = $state(false);
   let busy = $state(false);
 
   let info = $state<EngineInfo | null>(null);
@@ -141,10 +159,10 @@
   );
 
   const navItems = $derived<{ id: SectionId; label: string; icon: IconName; count?: number }[]>([
-    { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
     { id: 'phonology', label: copy.navPhonology, icon: 'sparkle' },
     { id: 'lexicon', label: copy.navLexicon, icon: 'dictionary', count: snapshot?.lexemes.length },
     { id: 'rules', label: copy.navRules, icon: 'wave' },
+    { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
     { id: 'editions', label: copy.navEditions, icon: 'bookmark', count: snapshot?.editions.length },
   ]);
 
@@ -154,13 +172,19 @@
 
   function selectSection(next: SectionId) {
     activeSection = next;
-    if (
-      (next === 'rules' || next === 'phonology') &&
-      typeof window !== 'undefined' &&
-      window.innerWidth < 1440
-    ) {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('telysta:lastSection', next);
+    }
+    // Contextual inspector only stays open when viewing selected items in Texts or Lexicon
+    if (next !== 'story' && next !== 'lexicon') {
       showInspector = false;
     }
+  }
+
+  function closeInspector() {
+    showInspector = false;
+    selectedOccurrenceId = null;
+    selectedLexemeId = null;
   }
 
   function selectOccurrence(occ: Occurrence) {
@@ -831,22 +855,27 @@
   <header class={['topbar', !snapshot && 'topbar-welcome']}>
     <div class="topbar-left">
       {#if snapshot}
-        <div class="brand-lockup">
-          <img src="/brand/Emblem.svg" alt="Telysta" width="22" height="22" />
-          <span class="brand-wordmark">Telysta</span>
-        </div>
+        <button
+          type="button"
+          class="emblem-home-btn"
+          onclick={handleCloseProject}
+          title={copy.topbarBackHomeTooltip}
+          aria-label={copy.topbarBackHomeTooltip}
+        >
+          <img src="/brand/Emblem.svg" alt="Telysta" width="24" height="24" />
+        </button>
         <span class="topbar-sep" aria-hidden="true">/</span>
         <span class="project-pill">{snapshot.name}</span>
-      {/if}
 
-      <StatusBadge tone="brand" label={copy.offlineBadge} />
-
-      {#if !isTauriRuntime()}
-        <StatusBadge tone="warn" label={copy.statusWebPreview} />
-      {:else if snapshot && diskConfirmed}
-        <StatusBadge tone="ok" label={copy.statusSavedDisk} />
-      {:else if snapshot}
-        <StatusBadge tone="warn" label={copy.statusUnsaved} />
+        {#if !isTauriRuntime()}
+          <StatusBadge tone="warn" label={copy.statusWebPreview} />
+        {:else if diskConfirmed}
+          <StatusBadge tone="ok" label={copy.statusSavedDisk} />
+        {:else}
+          <StatusBadge tone="warn" label={copy.statusUnsaved} />
+        {/if}
+      {:else}
+        <span class="offline-subtle">{copy.offlineBadge}</span>
       {/if}
     </div>
 
@@ -860,23 +889,21 @@
           <Icons name="redo" size={15} />
           <span>{copy.topbarRedo}</span>
         </Button>
-        <Button variant="secondary" size="sm" onclick={handleExportBackup}>
-          <Icons name="download" size={14} />
-          <span>{copy.topbarBackup}</span>
-        </Button>
-        <Button variant="tinted" size="sm" onclick={handlePublishEdition}>
-          <Icons name="bookmark" size={14} />
-          <span>{copy.topbarPublish}</span>
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onclick={() => (showInspector = !showInspector)}
-          title={copy.toggleInspector}
-        >
-          <Icons name="panel" size={15} />
-        </Button>
+        {#if selectedOccurrence || selectedLexeme}
+          <Button
+            variant="ghost"
+            size="sm"
+            onclick={() => (showInspector = !showInspector)}
+            title={copy.toggleInspector}
+          >
+            <Icons name="panel" size={15} />
+          </Button>
+        {/if}
       {/if}
+
+      <Button variant="ghost" size="sm" onclick={() => (showGlossary = true)}>
+        <span>? {copy.topbarGlossaryBtn}</span>
+      </Button>
 
       <Button
         variant="secondary"
@@ -950,27 +977,15 @@
         </div>
 
         <div class="outline-group">
-          {#if activeSection === 'story'}
+          {#if activeSection === 'story' && snapshot.blocks.length > 0}
             <div class="nav-heading">{copy.navOutlineBlocks}</div>
-            {#each snapshot.blocks as blk, idx}
+            {#each snapshot.blocks.slice(0, 12) as blk, idx}
               <div class="outline-item">
                 <span class="outline-idx">#{idx + 1}</span>
                 <span class="outline-text">{blk.rawText.slice(0, 26)}</span>
               </div>
             {/each}
-          {:else if activeSection === 'lexicon'}
-            <div class="nav-heading">{copy.navOutlineLexemes}</div>
-            {#each snapshot.lexemes as lex}
-              <button
-                type="button"
-                class={['outline-btn', selectedLexemeId === lex.id && 'selected']}
-                onclick={() => selectLexeme(lex)}
-              >
-                <strong>{lex.citationSpelling}</strong>
-                <span class="ipa-text">{lex.underlyingIpa ?? '—'}</span>
-              </button>
-            {/each}
-          {:else if activeSection === 'editions'}
+          {:else if activeSection === 'editions' && snapshot.editions.length > 0}
             <div class="nav-heading">{copy.navOutlineEditions}</div>
             {#each snapshot.editions as ed}
               <div class="outline-item">
@@ -987,9 +1002,6 @@
               {copy.engineVersion} {info.version} · v{info.storageFormat}
             </div>
           {/if}
-          <Button variant="danger" size="sm" fullWidth onclick={handleCloseProject}>
-            {copy.topbarClose}
-          </Button>
         </div>
       </aside>
 
@@ -1030,9 +1042,8 @@
             onRetryRefresh={handleRetryRefreshSnapshot}
           />
         {:else if activeSection === 'rules'}
-          <header class="page-header">
-            <h1 class="serif-title">{copy.rulesHeading}</h1>
-            <p>{copy.rulesSubheading}</p>
+          <header class="page-header compact-header">
+            <h1 class="serif-title">{copy.navRules}</h1>
           </header>
 
           <RuleBuilder
@@ -1069,11 +1080,14 @@
         {/if}
       </main>
 
-      <!-- Pane 3: Collapsible Right Context Inspector -->
-      {#if showInspector}
+      <!-- Pane 3: On-Demand Contextual Inspector (Only appears when an entity is selected!) -->
+      {#if showInspector && (selectedOccurrence || selectedLexeme)}
         <aside class="inspector">
           <div class="inspector-header">
             <h2>{copy.inspectorTitle}</h2>
+            <Button variant="ghost" size="sm" onclick={closeInspector} title={copy.blockCancelBtn}>
+              <Icons name="close" size={14} />
+            </Button>
           </div>
 
           {#if selectedOccurrence}
@@ -1207,47 +1221,13 @@
                 <code>{selectedLexeme.id.slice(0, 14)}</code>
               </div>
             </section>
-          {:else}
-            <section class="insp-card muted-card">
-              <p class="insp-empty">{copy.inspectorNoSelection}</p>
-            </section>
           {/if}
-
-          <section class="insp-card">
-            <div class="insp-label">{copy.inspectorCounts}</div>
-            <div class="stat-grid">
-              <div class="stat-box">
-                <strong>{snapshot.blocks.length}</strong>
-                <span>{copy.inspectorBlocks}</span>
-              </div>
-              <div class="stat-box">
-                <strong>{snapshot.lexemes.length}</strong>
-                <span>{copy.inspectorLexemes}</span>
-              </div>
-              <div class="stat-box">
-                <strong>{snapshot.occurrences.length}</strong>
-                <span>{copy.inspectorOccurrences}</span>
-              </div>
-              <div class="stat-box">
-                <strong>{snapshot.editions.length}</strong>
-                <span>{copy.inspectorEditions}</span>
-              </div>
-            </div>
-          </section>
-
-          <section class="insp-card">
-            <div class="insp-label">{copy.inspectorDraftStatus}</div>
-            <code class="draft-snippet">{activeDraftContent}</code>
-          </section>
-
-          <section class="insp-card">
-            <div class="insp-label">{copy.inspectorRevision}</div>
-            <code class="rev-code">{snapshot.currentRevision}</code>
-          </section>
         </aside>
       {/if}
     </div>
   {/if}
+
+  <GlossaryModal {locale} open={showGlossary} onClose={() => (showGlossary = false)} />
 </div>
 
 <style>
@@ -1285,20 +1265,6 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-  }
-
-  .brand-lockup {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .brand-wordmark {
-    font-family: var(--font-wordmark);
-    font-size: 24px;
-    line-height: 1;
-    color: var(--brand-ink);
-    padding-top: 2px;
   }
 
   .topbar-sep {
@@ -1443,8 +1409,7 @@
     color: var(--brand-ink);
   }
 
-  .outline-item,
-  .outline-btn {
+  .outline-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1456,18 +1421,6 @@
     border: 1px solid transparent;
     background: transparent;
     text-align: left;
-  }
-
-  .outline-btn {
-    cursor: pointer;
-    font-family: var(--font-ui);
-  }
-
-  .outline-btn:hover,
-  .outline-btn.selected {
-    background: var(--surface-elevated);
-    border-color: var(--brand-border);
-    color: var(--brand-ink);
   }
 
   .outline-idx {
@@ -1523,25 +1476,26 @@
 
   .page-header h1 {
     margin: 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 600;
     color: var(--ink-primary);
-  }
-
-  .page-header p {
-    margin: 0;
-    font-size: 13px;
-    color: var(--ink-muted);
   }
 
   .inspector {
     background: var(--surface-elevated);
     border-left: 1px solid var(--hairline-subtle);
-    padding: 18px 16px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
     gap: 14px;
     overflow: auto;
+  }
+
+  .inspector-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .inspector-header h2 {
@@ -1565,10 +1519,6 @@
   .highlight-card {
     border-color: var(--brand-border);
     background: var(--surface-raised);
-  }
-
-  .muted-card {
-    border-style: dashed;
   }
 
   .insp-label {
@@ -1669,37 +1619,32 @@
     color: var(--ink-secondary);
   }
 
-  .insp-empty {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    line-height: 1.6;
-  }
-
-  .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-
-  .stat-box {
-    padding: 10px;
+  .emblem-home-btn {
+    width: 34px;
+    height: 34px;
+    border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease;
   }
 
-  .stat-box strong {
-    font-size: 18px;
-    color: var(--brand-ink);
+  .emblem-home-btn:hover {
+    background: var(--brand-wash);
+    border-color: var(--brand-border);
   }
 
-  .stat-box span {
-    font-size: 11.5px;
+  .offline-subtle {
+    font-size: 12px;
     color: var(--ink-muted);
+  }
+
+  .compact-header {
+    padding-bottom: 8px;
   }
 
   .flush-rescue-bar {
@@ -1718,16 +1663,5 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-  }
-
-  .draft-snippet,
-  .rev-code {
-    font-size: 12px;
-    padding: 7px 9px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    color: var(--brand-ink);
-    word-break: break-all;
   }
 </style>

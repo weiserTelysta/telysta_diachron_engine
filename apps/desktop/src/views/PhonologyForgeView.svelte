@@ -14,10 +14,10 @@
     type ProjectSnapshot,
     type ReferenceCatalog,
     type RootGenerationReport,
+    type ScratchpadInputMode,
+    type ScratchpadPreviewReport,
     type SegmentationMode,
-    type StepResult,
   } from '../lib/ipc';
-  import { tokenizeIpaWord } from '../lib/ruleBuilder';
 
   interface Props {
     locale: UiLocale;
@@ -71,9 +71,26 @@
   let selectedCandidate = $state<GeneratedRootCandidate | null>(null);
   let selectedConceptId = $state<number>(1);
 
-  // Instant Scratchpad state (B03B)
+  // Selected style preset in compact dropdown (applied explicitly on click)
+  let selectedPresetId = $state<string>('');
+  $effect(() => {
+    if (!selectedPresetId && catalog.stylePresets.length > 0) {
+      selectedPresetId = catalog.stylePresets[0].id;
+    }
+  });
+  const selectedPreset = $derived(
+    catalog.stylePresets.find((p) => p.id === selectedPresetId) ?? null,
+  );
+
+  // Instant Scratchpad state (B03B — unified backend segmentation + explicit mode)
   let scratchInput = $state('');
-  let scratchPreview = $state<StepResult | null>(null);
+  let scratchMode = $state<ScratchpadInputMode>('spelling');
+  let scratchReport = $state<ScratchpadPreviewReport | null>(null);
+
+  const scratchModeOptions = $derived([
+    { value: 'spelling', label: copy.scratchModeSpelling },
+    { value: 'ipa', label: copy.scratchModeIpa },
+  ]);
 
   const ALL_TEMPLATE_CHOICES = ['CV', 'CVC', 'V', 'VC', 'CCV', 'CVV'];
 
@@ -187,53 +204,66 @@
     }
   }
 
-  // Live Scratchpad preview against project's active stage rule (B03B)
+  // Live Scratchpad preview via unified backend `preview_scratchpad_word` (Step 5 / B03B)
+  let scratchSeq = 0;
   $effect(() => {
     const raw = scratchInput.trim();
-    const activeRule = snapshot.stageRules[0];
-    if (!raw || !activeRule) {
-      scratchPreview = null;
+    const mode = scratchMode;
+    const _rev = snapshot.currentRevision;
+    void _rev;
+    const seq = ++scratchSeq;
+    if (!raw) {
+      scratchReport = null;
       return;
     }
     void (async () => {
       try {
-        const tokens = raw.includes(' ')
-          ? tokenizeIpaWord(raw)
-          : await ipc.guessIpaFromSpelling(raw);
-        const res = await ipc.previewSoundChangeRule(
-          activeRule.ruleSource,
-          activeRule.vowels,
-          [tokens],
-        );
-        scratchPreview = res[0] ?? null;
+        const rep = await ipc.previewScratchpadWord(raw, mode);
+        if (seq === scratchSeq) {
+          scratchReport = rep;
+        }
       } catch {
-        scratchPreview = null;
+        if (seq === scratchSeq) {
+          scratchReport = null;
+        }
       }
     })();
   });
 </script>
 
-<header class="page-header">
-  <h1 class="serif-title">{copy.phonHeading}</h1>
-  <p>{copy.phonSubheading}</p>
+<header class="page-header compact-header">
+  <h1 class="serif-title">{copy.navPhonology}</h1>
 </header>
 
 <div class="forge-layout">
   <!-- Left Column: Open Phonology Studio (B01) -->
   <section class="studio-card">
-    <h2 class="card-heading">{copy.phonPresetsTitle}</h2>
-    <div class="preset-stack">
-      {#each catalog.stylePresets as preset}
-        <button type="button" class="style-card" onclick={() => applyStylePreset(preset)}>
-          <div class="style-top">
-            <strong>{locale === 'zh-CN' ? preset.nameZh : preset.nameEn}</strong>
-            <span class="style-counts">
-              {preset.consonants.length}C · {preset.vowels.length}V
-            </span>
-          </div>
-          <p>{locale === 'zh-CN' ? preset.descZh : preset.descEn}</p>
-        </button>
-      {/each}
+    <div class="preset-dropdown-row">
+      <label class="preset-select-wrap">
+        <span class="block-label">{copy.phonPresetSelectLabel}</span>
+        <div class="preset-controls">
+          <select class="seg-select" bind:value={selectedPresetId}>
+            {#each catalog.stylePresets as preset}
+              <option value={preset.id}>
+                {locale === 'zh-CN' ? preset.nameZh : preset.nameEn} ({preset.consonants.length}C · {preset.vowels.length}V)
+              </option>
+            {/each}
+          </select>
+          <Button
+            variant="tinted"
+            size="md"
+            disabled={!selectedPreset}
+            onclick={() => selectedPreset && applyStylePreset(selectedPreset)}
+          >
+            {copy.phonPresetApplyBtn}
+          </Button>
+        </div>
+      </label>
+      {#if selectedPreset}
+        <p class="preset-brief">
+          {locale === 'zh-CN' ? selectedPreset.descZh : selectedPreset.descEn}
+        </p>
+      {/if}
     </div>
 
     <div class="divider"></div>
@@ -388,6 +418,7 @@
               class={['cand-pill', selectedCandidate?.spelling === cand.spelling && 'selected']}
               onclick={() => {
                 selectedCandidate = cand;
+                scratchMode = 'ipa';
                 scratchInput = cand.ipaSpaced;
               }}
             >
@@ -420,24 +451,50 @@
     <!-- Instant Sound-Change Scratchpad (B03B) -->
     <section class="studio-card">
       <div class="scratch-head">
-        <div>
-          <h2 class="card-heading">{copy.scratchpadTitle}</h2>
-          <p class="scratch-desc">{copy.scratchpadDesc}</p>
-        </div>
+        <h2 class="card-heading">{copy.scratchpadTitle}</h2>
+        <SegmentedControl
+          options={scratchModeOptions}
+          bind:value={scratchMode}
+          ariaLabel={copy.scratchpadTitle}
+        />
       </div>
 
       <div class="scratch-rule-bar">
         {#if snapshot.stageRules[0]}
           <span class="rule-label">{copy.scratchpadActiveRule}:</span>
           <code class="rule-code">{snapshot.stageRules[0].ruleSource}</code>
+          {#if !snapshot.stageRules[0].active}
+            <StatusBadge tone="muted" label={copy.scratchRulePaused} />
+          {/if}
         {:else}
           <span class="rule-label">{copy.scratchpadNoRule}</span>
         {/if}
         <div class="sample-pills">
           <span class="sample-lbl">{copy.scratchpadTrySample}:</span>
-          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'apa')}>apa</button>
-          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'upu')}>upu</button>
-          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'shapa')}>shapa</button>
+          <button
+            type="button"
+            class="mini-sample"
+            onclick={() => {
+              scratchMode = 'spelling';
+              scratchInput = 'apa';
+            }}>apa</button
+          >
+          <button
+            type="button"
+            class="mini-sample"
+            onclick={() => {
+              scratchMode = 'spelling';
+              scratchInput = 'upu';
+            }}>upu</button
+          >
+          <button
+            type="button"
+            class="mini-sample"
+            onclick={() => {
+              scratchMode = 'spelling';
+              scratchInput = 'shapa';
+            }}>shapa</button
+          >
         </div>
       </div>
 
@@ -458,7 +515,9 @@
           onclick={() =>
             onAdoptGeneratedRoot(
               scratchInput.trim().replace(/\s+/g, ''),
-              scratchPreview ? scratchPreview.input.join(' ') : scratchInput.trim(),
+              scratchReport && scratchReport.inputSegments.length > 0
+                ? scratchReport.inputSegments.join(' ')
+                : scratchInput.trim(),
               '',
               '',
               'noun',
@@ -468,13 +527,17 @@
         </Button>
       </div>
 
-      {#if scratchPreview}
+      {#if scratchReport && scratchReport.inputSegments.length > 0}
         <div class="scratch-result ipa-text">
-          <span class="scratch-in">/{scratchPreview.input.join('')}/</span>
-          <span class="scratch-arrow">→</span>
-          <strong class="scratch-out">/{scratchPreview.output.join('')}/</strong>
-          {#if snapshot.stageRules[0]}
-            <code class="scratch-rule">{snapshot.stageRules[0].ruleSource}</code>
+          <span class="scratch-in">/{scratchReport.inputSegments.join('')}/</span>
+          {#if scratchReport.step}
+            <span class="scratch-arrow">→</span>
+            <strong class="scratch-out">/{scratchReport.step.output.join('')}/</strong>
+            {#if scratchReport.activeRuleSource}
+              <code class="scratch-rule">{scratchReport.activeRuleSource}</code>
+            {/if}
+          {:else if scratchReport.ruleError}
+            <StatusBadge tone="danger" label={scratchReport.ruleError} />
           {/if}
         </div>
       {/if}
@@ -493,15 +556,13 @@
 
   .page-header h1 {
     margin: 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 600;
     color: var(--ink-primary);
   }
 
-  .page-header p {
-    margin: 0;
-    font-size: 13px;
-    color: var(--ink-muted);
+  .compact-header {
+    padding-bottom: 8px;
   }
 
   .forge-layout {
@@ -538,51 +599,34 @@
     color: var(--ink-primary);
   }
 
-  .preset-stack {
+  .preset-dropdown-row {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .style-card {
-    width: 100%;
-    padding: 11px 14px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--hairline-subtle);
-    background: var(--surface-canvas);
-    text-align: left;
-    font-family: var(--font-ui);
-    cursor: pointer;
+  .preset-select-wrap {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    transition: all var(--dur-micro) ease;
+    gap: 6px;
   }
 
-  .style-card:hover {
-    border-color: var(--brand-border);
-    background: var(--brand-wash);
-  }
-
-  .style-top {
+  .preset-controls {
     display: flex;
-    justify-content: space-between;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
-    color: var(--ink-primary);
   }
 
-  .style-counts {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--brand-ink);
+  .preset-controls .seg-select {
+    flex: 1;
+    min-width: 0;
   }
 
-  .style-card p {
+  .preset-brief {
     margin: 0;
     font-size: 12px;
     color: var(--ink-muted);
+    line-height: 1.5;
   }
 
   .divider {
@@ -711,11 +755,12 @@
     font-size: 13px;
   }
 
-  .scratch-desc {
-    margin: 3px 0 0;
-    font-size: 12px;
-    color: var(--ink-muted);
-    line-height: 1.5;
+  .scratch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
   }
 
   .scratch-rule-bar {
