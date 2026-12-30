@@ -1,9 +1,159 @@
 //! SQLite schema initialization, WAL configuration, v1->v2 migration, and format version checks (`C19`).
 
 use rusqlite::Connection;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 
 pub const SUPPORTED_SCHEMA_VERSION: u32 = 3;
+
+const SQLITE_HEADER_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+const WAL_MAGIC_LE: u32 = 0x377f_0682;
+const WAL_MAGIC_BE: u32 = 0x377f_0683;
+
+fn wal_checksum(data: &[u8], init: (u32, u32), big_endian: bool) -> (u32, u32) {
+    let (mut s0, mut s1) = init;
+    for chunk in data.chunks_exact(8) {
+        let (x0, x1) = if big_endian {
+            (
+                u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]),
+            )
+        } else {
+            (
+                u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]),
+                u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]),
+            )
+        };
+        s0 = s0.wrapping_add(x0).wrapping_add(s1);
+        s1 = s1.wrapping_add(x1).wrapping_add(s0);
+    }
+    (s0, s1)
+}
+
+fn companion_wal_path(db_path: &Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push("-wal");
+    PathBuf::from(os)
+}
+
+fn probe_wal_committed_user_version(wal_path: &Path, expected_page_size: usize) -> Option<u32> {
+    let mut file = File::open(wal_path).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    if bytes.len() < 32 {
+        return None;
+    }
+
+    let magic = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let big_endian = match magic {
+        WAL_MAGIC_LE => false,
+        WAL_MAGIC_BE => true,
+        _ => return None,
+    };
+
+    let wal_page_size = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    if wal_page_size != expected_page_size || wal_page_size < 512 {
+        return None;
+    }
+
+    let salt1 = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let salt2 = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    let hdr_c0 = u32::from_be_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
+    let hdr_c1 = u32::from_be_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]);
+
+    let mut running = wal_checksum(&bytes[0..24], (0, 0), big_endian);
+    if running != (hdr_c0, hdr_c1) {
+        return None;
+    }
+
+    let frame_size = 24 + wal_page_size;
+    let mut offset = 32usize;
+    let mut pending_page1_ver: Option<u32> = None;
+    let mut committed_page1_ver: Option<u32> = None;
+
+    while offset + frame_size <= bytes.len() {
+        let fh = &bytes[offset..offset + 24];
+        let page = &bytes[offset + 24..offset + frame_size];
+
+        let f_salt1 = u32::from_be_bytes([fh[8], fh[9], fh[10], fh[11]]);
+        let f_salt2 = u32::from_be_bytes([fh[12], fh[13], fh[14], fh[15]]);
+        if f_salt1 != salt1 || f_salt2 != salt2 {
+            break;
+        }
+
+        let f_c0 = u32::from_be_bytes([fh[16], fh[17], fh[18], fh[19]]);
+        let f_c1 = u32::from_be_bytes([fh[20], fh[21], fh[22], fh[23]]);
+        running = wal_checksum(&fh[0..8], running, big_endian);
+        running = wal_checksum(page, running, big_endian);
+        if running != (f_c0, f_c1) {
+            break;
+        }
+
+        let page_num = u32::from_be_bytes([fh[0], fh[1], fh[2], fh[3]]);
+        let db_size_after_commit = u32::from_be_bytes([fh[4], fh[5], fh[6], fh[7]]);
+        if page_num == 1 && page.len() >= 100 && &page[0..16] == SQLITE_HEADER_MAGIC {
+            pending_page1_ver = Some(u32::from_be_bytes([page[60], page[61], page[62], page[63]]));
+        }
+        if db_size_after_commit > 0 {
+            if let Some(v) = pending_page1_ver.take() {
+                committed_page1_ver = Some(v);
+            }
+        }
+
+        offset += frame_size;
+    }
+
+    committed_page1_ver
+}
+
+/// Pure OS read-only probe of SQLite `PRAGMA user_version` (`C19`).
+///
+/// Reads ONLY the 100-byte SQLite header (and, if a companion `-wal` already exists,
+/// scans committed WAL `page 1` frames read-only) without invoking SQLite or creating
+/// any `-wal`, `-shm`, or `.lock` sidecar files. Works identically on non-WAL (`DELETE`)
+/// files, checkpointed/uncheckpointed WAL files, and read-only files in read-only directories.
+pub fn probe_sqlite_user_version_readonly(path: &Path) -> Result<u32, Diagnostic> {
+    let mut file =
+        File::open(path).map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let meta = file
+        .metadata()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    if meta.len() == 0 {
+        return Ok(0);
+    }
+    if meta.len() < 100 {
+        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+    }
+
+    let mut header = [0u8; 100];
+    file.read_exact(&mut header)
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    if &header[0..16] != SQLITE_HEADER_MAGIC {
+        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+    }
+
+    let raw_page_size = u16::from_be_bytes([header[16], header[17]]);
+    let page_size: usize = if raw_page_size == 1 {
+        65_536
+    } else {
+        raw_page_size as usize
+    };
+    if !(512..=65_536).contains(&page_size) || !page_size.is_power_of_two() {
+        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+    }
+
+    let header_user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
+    let wal_path = companion_wal_path(path);
+    if wal_path.exists() {
+        if let Some(wal_ver) = probe_wal_committed_user_version(&wal_path, page_size) {
+            return Ok(wal_ver);
+        }
+    }
+
+    Ok(header_user_version)
+}
 
 pub fn configure_connection(conn: &Connection) -> Result<(), Diagnostic> {
     conn.pragma_update(None, "journal_mode", "WAL")

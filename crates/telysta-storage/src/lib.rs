@@ -264,23 +264,182 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn c19_unknown_newer_format_refuses_open() {
-        let dir = temp_dir("c19");
-        let path = dir.join("future.telysta");
-        let store = ProjectStore::create(&path, "Future", "en").unwrap();
-        store.close().unwrap();
+    fn file_sha256(path: &std::path::Path) -> String {
+        use sha2::{Digest, Sha256};
+        let bytes = std::fs::read(path).unwrap();
+        let mut h = Sha256::new();
+        h.update(bytes);
+        format!("{:x}", h.finalize())
+    }
 
+    fn dir_entries_sorted(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn c19_unknown_newer_format_refuses_open_zero_mutation_across_delete_wal_uncheckpointed_and_readonly(
+    ) {
+        // Case 1: Non-WAL (DELETE journal mode) v99 -> must stay byte-identical, DELETE mode, zero sidecars!
         {
-            let conn = rusqlite::Connection::open(&path).unwrap();
-            conn.pragma_update(None, "user_version", 99u32).unwrap();
+            let dir = temp_dir("c19_delete");
+            let path = dir.join("future_delete.telysta");
+            {
+                let conn = rusqlite::Connection::open(&path).unwrap();
+                conn.pragma_update(None, "journal_mode", "DELETE").unwrap();
+                conn.execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);")
+                    .unwrap();
+                conn.pragma_update(None, "user_version", 99u32).unwrap();
+            }
+            let before_hash = file_sha256(&path);
+            let before_header = std::fs::read(&path).unwrap();
+            assert_eq!(before_header[18], 1); // DELETE/legacy journal format byte
+            let before_entries = dir_entries_sorted(&dir);
+
+            let err = ProjectStore::open(&path)
+                .err()
+                .expect("must reject non-WAL v99");
+            assert_eq!(err.code, DiagnosticCode::UnknownNewerFormat);
+            assert_eq!(err.params.get("found").map(String::as_str), Some("99"));
+            assert_eq!(file_sha256(&path), before_hash);
+            assert_eq!(std::fs::read(&path).unwrap()[18], 1);
+            assert_eq!(dir_entries_sorted(&dir), before_entries);
+            std::fs::remove_dir_all(&dir).unwrap();
         }
 
-        let err = ProjectStore::open(&path).err().expect("must reject v99");
-        assert_eq!(err.code, DiagnosticCode::UnknownNewerFormat);
-        assert_eq!(err.params.get("found").map(String::as_str), Some("99"));
+        // Case 2: Checkpointed WAL mode v99 (NO -shm or -wal present) -> must NOT create -shm/-wal/.lock!
+        {
+            let dir = temp_dir("c19_wal_clean");
+            let path = dir.join("future_wal.telysta");
+            let store = ProjectStore::create(&path, "FutureWAL", "en").unwrap();
+            store.close().unwrap();
+            {
+                let conn = rusqlite::Connection::open(&path).unwrap();
+                conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+                conn.pragma_update(None, "user_version", 99u32).unwrap();
+                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                    .unwrap();
+            }
+            // Ensure no -shm/-wal/.lock sidecars exist before testing open
+            let _ = std::fs::remove_file(dir.join("future_wal.telysta-shm"));
+            let _ = std::fs::remove_file(dir.join("future_wal.telysta-wal"));
+            let _ = std::fs::remove_file(dir.join("future_wal.telysta.lock"));
 
-        std::fs::remove_dir_all(&dir).unwrap();
+            let before_hash = file_sha256(&path);
+            let before_entries = dir_entries_sorted(&dir);
+            assert_eq!(before_entries, vec!["future_wal.telysta"]);
+
+            let err = ProjectStore::open(&path)
+                .err()
+                .expect("must reject WAL v99");
+            assert_eq!(err.code, DiagnosticCode::UnknownNewerFormat);
+            assert_eq!(err.params.get("found").map(String::as_str), Some("99"));
+            assert_eq!(file_sha256(&path), before_hash);
+            assert_eq!(dir_entries_sorted(&dir), before_entries);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        // Case 3: Uncheckpointed WAL v99 (main DB header still says v3, ONLY -wal frame has v99!)
+        {
+            let dir = temp_dir("c19_wal_uncheckpointed");
+            let path = dir.join("future_unckpt.telysta");
+            let store = ProjectStore::create(&path, "FutureUnckpt", "en").unwrap();
+            store.close().unwrap();
+            {
+                // Disable auto-checkpoint so `PRAGMA user_version = 99` stays strictly in `-wal`!
+                let conn = rusqlite::Connection::open(&path).unwrap();
+                conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+                conn.pragma_update(None, "wal_autocheckpoint", 0i64)
+                    .unwrap();
+                // Keep a second reader open while updating so closing conn won't checkpoint WAL into main DB
+                let reader = rusqlite::Connection::open(&path).unwrap();
+                let tx_r = reader.unchecked_transaction().unwrap();
+                let _: i64 = tx_r
+                    .query_row("SELECT COUNT(*) FROM project_meta", [], |r| r.get(0))
+                    .unwrap();
+
+                conn.pragma_update(None, "user_version", 99u32).unwrap();
+                drop(conn);
+                // Copy main DB + -wal to an isolated folder while uncheckpointed!
+                let wal_src = dir.join("future_unckpt.telysta-wal");
+                assert!(wal_src.exists());
+                let isolated = temp_dir("c19_wal_uncheckpointed_iso");
+                let iso_db = isolated.join("iso.telysta");
+                let iso_wal = isolated.join("iso.telysta-wal");
+                std::fs::copy(&path, &iso_db).unwrap();
+                std::fs::copy(&wal_src, &iso_wal).unwrap();
+
+                drop(tx_r);
+                drop(reader);
+
+                // Verify main DB header still reads v3, while companion -wal holds v99!
+                let main_hdr = std::fs::read(&iso_db).unwrap();
+                assert_eq!(
+                    u32::from_be_bytes([main_hdr[60], main_hdr[61], main_hdr[62], main_hdr[63]]),
+                    SUPPORTED_SCHEMA_VERSION
+                );
+
+                let before_db_hash = file_sha256(&iso_db);
+                let before_wal_hash = file_sha256(&iso_wal);
+                let before_entries = dir_entries_sorted(&isolated);
+
+                let err = ProjectStore::open(&iso_db)
+                    .err()
+                    .expect("must detect uncheckpointed WAL v99");
+                assert_eq!(err.code, DiagnosticCode::UnknownNewerFormat);
+                assert_eq!(err.params.get("found").map(String::as_str), Some("99"));
+                assert_eq!(file_sha256(&iso_db), before_db_hash);
+                assert_eq!(file_sha256(&iso_wal), before_wal_hash);
+                assert_eq!(dir_entries_sorted(&isolated), before_entries);
+
+                std::fs::remove_dir_all(&isolated).unwrap();
+            }
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
+        // Case 4: Read-only WAL v99 file inside a read-only directory (POSIX 0o444 / 0o555)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = temp_dir("c19_wal_readonly");
+            let path = dir.join("future_ro.telysta");
+            let store = ProjectStore::create(&path, "FutureRO", "en").unwrap();
+            store.close().unwrap();
+            {
+                let conn = rusqlite::Connection::open(&path).unwrap();
+                conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+                conn.pragma_update(None, "user_version", 99u32).unwrap();
+                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                    .unwrap();
+            }
+            let _ = std::fs::remove_file(dir.join("future_ro.telysta-shm"));
+            let _ = std::fs::remove_file(dir.join("future_ro.telysta-wal"));
+            let _ = std::fs::remove_file(dir.join("future_ro.telysta.lock"));
+
+            let before_hash = file_sha256(&path);
+            let before_entries = dir_entries_sorted(&dir);
+
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+            let err = ProjectStore::open(&path)
+                .err()
+                .expect("read-only WAL v99 must return UnknownNewerFormat, NOT StorageIoError");
+
+            // Restore writable perms before assertions/cleanup so teardown always succeeds
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+            assert_eq!(err.code, DiagnosticCode::UnknownNewerFormat);
+            assert_eq!(err.params.get("found").map(String::as_str), Some("99"));
+            assert_eq!(file_sha256(&path), before_hash);
+            assert_eq!(dir_entries_sorted(&dir), before_entries);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

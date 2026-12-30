@@ -2,7 +2,10 @@
 //! working-draft separation, bounded dual-scope formal undo, and standalone backups.
 
 use crate::lock::SingleWriterLock;
-use crate::schema::{check_or_init_schema, configure_connection};
+use crate::schema::{
+    check_or_init_schema, configure_connection, probe_sqlite_user_version_readonly,
+    SUPPORTED_SCHEMA_VERSION,
+};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -247,7 +250,30 @@ impl ProjectStore {
             return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
                 .with_param("detail", "project file not found"));
         }
+
+        // 1. Pure OS read-only probe BEFORE acquiring locks or calling SQLite (`C19`).
+        //    Prevents WAL journal promotion or `-shm`/`.lock` sidecar creation on future v99 files,
+        //    even inside read-only directories.
+        let pre_version = probe_sqlite_user_version_readonly(&path)?;
+        if pre_version > SUPPORTED_SCHEMA_VERSION {
+            return Err(Diagnostic::error(DiagnosticCode::UnknownNewerFormat)
+                .with_param("found", pre_version.to_string())
+                .with_param("supported", SUPPORTED_SCHEMA_VERSION.to_string()));
+        }
+        if pre_version == 0 {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "uninitialized project file"));
+        }
+
+        // 2. Acquire single-writer lock, then re-probe before entering SQLite WAL write mode.
         let lock = SingleWriterLock::acquire(&path)?;
+        let locked_version = probe_sqlite_user_version_readonly(&path)?;
+        if locked_version > SUPPORTED_SCHEMA_VERSION {
+            return Err(Diagnostic::error(DiagnosticCode::UnknownNewerFormat)
+                .with_param("found", locked_version.to_string())
+                .with_param("supported", SUPPORTED_SCHEMA_VERSION.to_string()));
+        }
+
         let conn = Connection::open(&path)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         configure_connection(&conn)?;
