@@ -5,6 +5,79 @@ import type { Diagnostic, EngineInfo, UiLocale } from './i18n';
 export type ReferentKind = 'person' | 'place' | 'polity' | 'era' | 'artifact' | 'other';
 export type BlockKind = 'paragraph' | 'gazetteer_row';
 export type FormAttribute = 'spelling' | 'pronunciation';
+export type SegmentationMode = 'greedy_longest_first' | 'explicit_space_separated';
+export type LexiconSearchMode = 'exact_literal' | 'gloss_contains' | 'phoneme_sequence';
+export type RootGenerationStatus = 'completed' | 'space_exhausted' | 'budget_exhausted';
+
+export interface CoreConcept {
+  id: number;
+  en: string;
+  zh: string;
+  pos: string;
+}
+
+export interface IpaReferenceEntry {
+  symbol: string;
+  category: string;
+  groupZh: string;
+  groupEn: string;
+  hintZh: string;
+  hintEn: string;
+  defaultSpelling: string;
+}
+
+export interface PhonologyStylePreset {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  descZh: string;
+  descEn: string;
+  consonants: string[];
+  vowels: string[];
+  syllableTemplates: string[];
+  forbiddenSequences: string[];
+  orthographyMap: Record<string, string>;
+}
+
+export interface ReferenceCatalog {
+  swadesh100: CoreConcept[];
+  ipaCatalog: IpaReferenceEntry[];
+  stylePresets: PhonologyStylePreset[];
+}
+
+export interface PhonologyProfile {
+  consonants: string[];
+  vowels: string[];
+  syllableTemplates: string[];
+  forbiddenSequences: string[];
+  forbidIdenticalAdjacent: boolean;
+  orthographyMap: Record<string, string>;
+  segmentationMode: SegmentationMode;
+}
+
+export interface RootGenerationRequest {
+  seed: number;
+  count: number;
+  minSyllables: number;
+  maxSyllables: number;
+  maxAttempts: number;
+}
+
+export interface GeneratedRootCandidate {
+  spelling: string;
+  ipaSegments: string[];
+  ipaSpaced: string;
+}
+
+export interface RootGenerationReport {
+  seed: number;
+  requested: number;
+  status: RootGenerationStatus;
+  attemptsUsed: number;
+  maxAttempts: number;
+  estimatedMaxSpace: number | null;
+  candidates: GeneratedRootCandidate[];
+}
 
 export interface Lexeme {
   id: string;
@@ -20,6 +93,7 @@ export interface Sense {
   lexemeId: string;
   glosses: Record<string, string>;
   register: string | null;
+  semanticNote: string | null;
   retired: boolean;
 }
 
@@ -154,6 +228,7 @@ export interface ProjectSnapshot {
   stageRules: PersistedRuleConfig[];
   canonRules: PersistedCanonRule[];
   watchedPassages: WatchedPassage[];
+  phonology: PhonologyProfile;
   tempCandidate: PersistedTempCandidate | null;
   drafts: WorkingDraft[];
   editions: PublishedEdition[];
@@ -172,7 +247,8 @@ export type Mutation =
   | { op: 'upsert_canon_rule'; data: PersistedCanonRule }
   | { op: 'delete_canon_rule'; data: { id: string } }
   | { op: 'upsert_watched_passage'; data: WatchedPassage }
-  | { op: 'delete_watched_passage'; data: { id: string } };
+  | { op: 'delete_watched_passage'; data: { id: string } }
+  | { op: 'upsert_phonology'; data: PhonologyProfile };
 
 export interface CommitRequest {
   operationId: string;
@@ -303,6 +379,7 @@ export async function pickOpenProjectPath(title: string): Promise<string | null>
 
 export const ipc = {
   engineInfo: () => invoke<EngineInfo>('engine_info'),
+  getReferenceCatalog: () => invoke<ReferenceCatalog>('get_reference_catalog'),
   createProject: (path: string, name: string, defaultLang: string) =>
     invoke<ProjectSnapshot>('create_project', { path, name, defaultLang }),
   seedApaDemo: (uiLocale: UiLocale) => invoke<ProjectSnapshot>('seed_apa_demo', { uiLocale }),
@@ -330,6 +407,26 @@ export const ipc = {
   adoptTempCandidate: (operationId: string) =>
     invoke<ProjectSnapshot>('adopt_temp_candidate', { operationId }),
   evaluateWatchedPassages: () => invoke<WatchedPassageEval[]>('evaluate_watched_passages'),
+  updatePhonology: (profile: PhonologyProfile) =>
+    invoke<ProjectSnapshot>('update_phonology', { profile }),
+  generateRootCandidates: (req: RootGenerationRequest) =>
+    invoke<RootGenerationReport>('generate_root_candidates', { req }),
+  autoSeedCoreLexicon: (
+    seed: number,
+    count: number,
+    minSyllables: number,
+    maxSyllables: number,
+  ) =>
+    invoke<ProjectSnapshot>('auto_seed_core_lexicon', {
+      seed,
+      count,
+      minSyllables,
+      maxSyllables,
+    }),
+  searchLexicon: (mode: LexiconSearchMode, query: string) =>
+    invoke<string[]>('search_lexicon', { mode, query }),
+  guessIpaFromSpelling: (spelling: string) =>
+    invoke<string[]>('guess_ipa_from_spelling', { spelling }),
   previewSoundChangeRule: (ruleSource: string, vowels: string[], sampleInputs: string[][]) =>
     invoke<StepResult[]>('preview_sound_change_rule', { ruleSource, vowels, sampleInputs }),
   evaluateApaSandbox: (

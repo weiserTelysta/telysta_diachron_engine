@@ -7,6 +7,7 @@
   import WelcomeLauncher from './components/WelcomeLauncher.svelte';
   import EditionsView from './views/EditionsView.svelte';
   import LexiconView from './views/LexiconView.svelte';
+  import PhonologyForgeView from './views/PhonologyForgeView.svelte';
   import WriterView from './views/WriterView.svelte';
   import { formatDiagnostic, interpolate, t, type EngineInfo, type UiLocale } from './lib/i18n';
   import { findFirstCharSpan } from './lib/inlineSpans';
@@ -22,11 +23,13 @@
     type Lexeme,
     type Mutation,
     type Occurrence,
+    type PhonologyProfile,
     type ProjectSnapshot,
+    type ReferenceCatalog,
     type WatchedPassageEval,
   } from './lib/ipc';
 
-  type SectionId = 'story' | 'lexicon' | 'rules' | 'editions';
+  type SectionId = 'story' | 'phonology' | 'lexicon' | 'rules' | 'editions';
 
   let locale = $state<UiLocale>('zh-CN');
   let activeSection = $state<SectionId>('story');
@@ -34,16 +37,20 @@
   let busy = $state(false);
 
   let info = $state<EngineInfo | null>(null);
+  let catalog = $state<ReferenceCatalog>({ swadesh100: [], ipaCatalog: [], stylePresets: [] });
   let snapshot = $state<ProjectSnapshot | null>(null);
   let watchedEvals = $state<WatchedPassageEval[]>([]);
   let diskConfirmed = $state(false);
   let notice = $state<{ tone: 'ok' | 'danger' | 'warn'; text: string } | null>(null);
 
-  // Contextual inspector selection & editable binding fields
+  // Contextual inspector selection & editable binding / extra sense fields
   let selectedOccurrenceId = $state<string | null>(null);
   let selectedLexemeId = $state<string | null>(null);
   let bindLexemeId = $state('');
   let bindReferentId = $state('');
+  let extraSenseZh = $state('');
+  let extraSenseEn = $state('');
+  let extraSenseNote = $state('');
 
   const copy = $derived(t(locale));
 
@@ -60,6 +67,7 @@
 
   const navItems = $derived<{ id: SectionId; label: string; icon: IconName; count?: number }[]>([
     { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
+    { id: 'phonology', label: copy.navPhonology, icon: 'sparkle' },
     { id: 'lexicon', label: copy.navLexicon, icon: 'dictionary', count: snapshot?.lexemes.length },
     { id: 'rules', label: copy.navRules, icon: 'wave' },
     { id: 'editions', label: copy.navEditions, icon: 'bookmark', count: snapshot?.editions.length },
@@ -71,7 +79,11 @@
 
   function selectSection(next: SectionId) {
     activeSection = next;
-    if (next === 'rules' && typeof window !== 'undefined' && window.innerWidth < 1440) {
+    if (
+      (next === 'rules' || next === 'phonology') &&
+      typeof window !== 'undefined' &&
+      window.innerWidth < 1440
+    ) {
       showInspector = false;
     }
   }
@@ -90,8 +102,8 @@
     showInspector = true;
   }
 
-  function findPrimarySense(lexemeId: string) {
-    return snapshot?.senses.find((s) => s.lexemeId === lexemeId);
+  function findSensesForLexeme(lexemeId: string) {
+    return snapshot?.senses.filter((s) => s.lexemeId === lexemeId && !s.retired) ?? [];
   }
 
   function findReferentLabel(refId: string | null): string | null {
@@ -355,7 +367,121 @@
     }
   }
 
-  async function handleCommitLexeme(spelling: string, ipa: string, zh: string, en: string) {
+  async function handleCommitLexeme(payload: {
+    spelling: string;
+    ipa: string;
+    zh: string;
+    en: string;
+    register: string;
+    semanticNote: string;
+    privateNote: string;
+  }) {
+    if (!snapshot) return;
+    try {
+      notice = null;
+      const lexId = generateId('lex');
+      const glosses: Record<string, string> = {};
+      if (payload.zh.trim()) glosses['zh-CN'] = payload.zh.trim();
+      if (payload.en.trim()) glosses.en = payload.en.trim();
+
+      await ipc.commitOperation({
+        operationId: generateId('op'),
+        expectedRevision: snapshot.currentRevision,
+        summary: `add lexeme ${payload.spelling.trim()}`,
+        mutations: [
+          {
+            op: 'upsert_lexeme',
+            data: {
+              id: lexId,
+              citationSpelling: payload.spelling.trim(),
+              underlyingIpa: payload.ipa.trim() ? payload.ipa.trim() : null,
+              pos: 'noun',
+              retired: false,
+              privateNote: payload.privateNote.trim() ? payload.privateNote.trim() : null,
+            },
+          },
+          {
+            op: 'upsert_sense',
+            data: {
+              id: generateId('sns'),
+              lexemeId: lexId,
+              glosses,
+              register: payload.register.trim() ? payload.register.trim() : null,
+              semanticNote: payload.semanticNote.trim() ? payload.semanticNote.trim() : null,
+              retired: false,
+            },
+          },
+        ],
+      });
+      await refreshSnapshot();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleAddExtraSense() {
+    if (!snapshot || !selectedLexeme) return;
+    const glosses: Record<string, string> = {};
+    if (extraSenseZh.trim()) glosses['zh-CN'] = extraSenseZh.trim();
+    if (extraSenseEn.trim()) glosses.en = extraSenseEn.trim();
+    if (Object.keys(glosses).length === 0) return;
+
+    try {
+      notice = null;
+      await ipc.commitOperation({
+        operationId: generateId('op'),
+        expectedRevision: snapshot.currentRevision,
+        summary: `add extra sense to ${selectedLexeme.citationSpelling}`,
+        mutations: [
+          {
+            op: 'upsert_sense',
+            data: {
+              id: generateId('sns'),
+              lexemeId: selectedLexeme.id,
+              glosses,
+              register: null,
+              semanticNote: extraSenseNote.trim() ? extraSenseNote.trim() : null,
+              retired: false,
+            },
+          },
+        ],
+      });
+      extraSenseZh = '';
+      extraSenseEn = '';
+      extraSenseNote = '';
+      await refreshSnapshot();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleSavePhonology(profile: PhonologyProfile) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.updatePhonology(profile));
+      notice = { tone: 'ok', text: copy.phonSavedNotice };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleAutoSeedCore(seed: number, count: number, minSyl: number, maxSyl: number) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.autoSeedCoreLexicon(seed, count, minSyl, maxSyl));
+      notice = { tone: 'ok', text: copy.forgeAutoSeededNotice };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleAdoptGeneratedRoot(
+    spelling: string,
+    ipa: string,
+    zh: string,
+    en: string,
+    pos: string,
+  ) {
     if (!snapshot) return;
     try {
       notice = null;
@@ -363,19 +489,18 @@
       const glosses: Record<string, string> = {};
       if (zh.trim()) glosses['zh-CN'] = zh.trim();
       if (en.trim()) glosses.en = en.trim();
-
       await ipc.commitOperation({
         operationId: generateId('op'),
         expectedRevision: snapshot.currentRevision,
-        summary: `add lexeme ${spelling.trim()}`,
+        summary: `adopt root ${spelling}`,
         mutations: [
           {
             op: 'upsert_lexeme',
             data: {
               id: lexId,
-              citationSpelling: spelling.trim(),
+              citationSpelling: spelling,
               underlyingIpa: ipa.trim() ? ipa.trim() : null,
-              pos: 'noun',
+              pos,
               retired: false,
               privateNote: null,
             },
@@ -387,6 +512,7 @@
               lexemeId: lexId,
               glosses,
               register: null,
+              semanticNote: null,
               retired: false,
             },
           },
@@ -500,9 +626,11 @@
 
   onMount(async () => {
     try {
-      info = await ipc.engineInfo();
+      const [eng, refCat] = await Promise.all([ipc.engineInfo(), ipc.getReferenceCatalog()]);
+      info = eng;
+      catalog = refCat;
     } catch {
-      info = { version: '0.2.0-dev', storageFormat: 2, bundledManifestCount: 3 };
+      info = { version: '0.2.0-dev', storageFormat: 3, bundledManifestCount: 3 };
     }
   });
 </script>
@@ -670,10 +798,20 @@
             onMoveBlock={handleMoveBlock}
             onUpdateBlockText={handleUpdateBlockText}
           />
+        {:else if activeSection === 'phonology'}
+          <PhonologyForgeView
+            {locale}
+            {snapshot}
+            {catalog}
+            onSavePhonology={handleSavePhonology}
+            onAutoSeedCore={handleAutoSeedCore}
+            onAdoptGeneratedRoot={handleAdoptGeneratedRoot}
+          />
         {:else if activeSection === 'lexicon'}
           <LexiconView
             {locale}
             {snapshot}
+            ipaCatalog={catalog.ipaCatalog}
             {selectedLexemeId}
             onSelectLexeme={selectLexeme}
             onCommitLexeme={handleCommitLexeme}
@@ -768,13 +906,60 @@
                   {selectedLexeme.underlyingIpa ? `/${selectedLexeme.underlyingIpa}/` : '—'}
                 </span>
               </div>
-              <div class="insp-kv">
-                <span>zh-CN</span>
-                <span>{findPrimarySense(selectedLexeme.id)?.glosses['zh-CN'] ?? copy.missingTranslation}</span>
-              </div>
-              <div class="insp-kv">
-                <span>en</span>
-                <span>{findPrimarySense(selectedLexeme.id)?.glosses.en ?? copy.missingTranslation}</span>
+              {#each findSensesForLexeme(selectedLexeme.id) as sense, idx}
+                <div class="sense-box">
+                  <div class="sense-head">
+                    <strong>#{idx + 1}</strong>
+                    {#if sense.register}
+                      <StatusBadge tone="muted" label={sense.register} />
+                    {/if}
+                  </div>
+                  <div class="insp-kv">
+                    <span>zh-CN</span>
+                    <span>{sense.glosses['zh-CN'] ?? copy.missingTranslation}</span>
+                  </div>
+                  <div class="insp-kv">
+                    <span>en</span>
+                    <span>{sense.glosses.en ?? copy.missingTranslation}</span>
+                  </div>
+                  {#if sense.semanticNote}
+                    <p class="sense-note">{sense.semanticNote}</p>
+                  {/if}
+                </div>
+              {/each}
+              {#if selectedLexeme.privateNote}
+                <div class="priv-box">{selectedLexeme.privateNote}</div>
+              {/if}
+
+              <div class="extra-sense-form">
+                <div class="insp-label">{copy.extraSenseTitle}</div>
+                <input
+                  type="text"
+                  class="insp-input"
+                  bind:value={extraSenseZh}
+                  placeholder={copy.glossZhPlaceholder}
+                />
+                <input
+                  type="text"
+                  class="insp-input"
+                  bind:value={extraSenseEn}
+                  placeholder={copy.glossEnPlaceholder}
+                />
+                <input
+                  type="text"
+                  class="insp-input"
+                  bind:value={extraSenseNote}
+                  placeholder={copy.semanticNotePlaceholder}
+                />
+                <Button
+                  variant="tinted"
+                  size="sm"
+                  fullWidth
+                  disabled={!extraSenseZh.trim() && !extraSenseEn.trim()}
+                  onclick={handleAddExtraSense}
+                >
+                  {copy.addExtraSenseBtn}
+                </Button>
               </div>
               <div class="insp-kv">
                 <span>ID</span>
@@ -1174,7 +1359,8 @@
     color: var(--ink-secondary);
   }
 
-  .insp-select {
+  .insp-select,
+  .insp-input {
     height: var(--h-control-sm);
     padding: 0 8px;
     border-radius: var(--radius-sm);
@@ -1183,6 +1369,48 @@
     color: var(--ink-primary);
     font-family: var(--font-ui);
     font-size: 12px;
+  }
+
+  .sense-box {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sense-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: var(--brand-ink);
+  }
+
+  .sense-note {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  .priv-box {
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px dashed var(--status-warn);
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+  }
+
+  .extra-sense-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline-subtle);
   }
 
   .insp-kv {
