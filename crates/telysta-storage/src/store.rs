@@ -1,0 +1,1053 @@
+//! Authoritative SQLite WAL project store supporting idempotent commits,
+//! working-draft separation, bounded dual-scope formal undo, and standalone backups.
+
+use crate::lock::SingleWriterLock;
+use crate::schema::{check_or_init_schema, configure_connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
+use telysta_core::entity::{
+    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, ProjectSummary, PublishedEdition,
+    Referent, ReferentKind, Sense, WorkingDraft,
+};
+use telysta_core::id::{
+    BlockId, DocumentId, EditionId, LexemeId, OccurrenceId, OperationId, ProjectId, ReferentId,
+    RevisionId, SenseId,
+};
+
+pub const MAX_SESSION_UNDO: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mutation {
+    UpsertLexeme(Lexeme),
+    UpsertSense(Sense),
+    UpsertReferent(Referent),
+    UpsertDocument(Document),
+    UpsertBlock(DocumentBlock),
+    UpsertOccurrence(Occurrence),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitRequest {
+    pub operation_id: OperationId,
+    pub expected_revision: RevisionId,
+    pub summary: String,
+    pub mutations: Vec<Mutation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitReceipt {
+    pub operation_id: OperationId,
+    pub revision_id: RevisionId,
+    pub replayed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshot {
+    pub project_id: ProjectId,
+    pub name: String,
+    pub default_lang: String,
+    pub current_revision: RevisionId,
+    pub lexemes: Vec<Lexeme>,
+    pub senses: Vec<Sense>,
+    pub referents: Vec<Referent>,
+    pub documents: Vec<Document>,
+    pub blocks: Vec<DocumentBlock>,
+    pub occurrences: Vec<Occurrence>,
+    pub drafts: Vec<WorkingDraft>,
+    pub editions: Vec<PublishedEdition>,
+}
+
+#[derive(Debug, Clone)]
+struct UndoEntry {
+    before_revision: RevisionId,
+    after_revision: RevisionId,
+    before_state: AuthoritativeState,
+    after_state: AuthoritativeState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AuthoritativeState {
+    lexemes: Vec<Lexeme>,
+    senses: Vec<Sense>,
+    referents: Vec<Referent>,
+    documents: Vec<Document>,
+    blocks: Vec<DocumentBlock>,
+    occurrences: Vec<Occurrence>,
+}
+
+pub struct ProjectStore {
+    path: PathBuf,
+    conn: Connection,
+    _lock: SingleWriterLock,
+    undo_stack: Vec<UndoEntry>,
+    redo_stack: Vec<UndoEntry>,
+}
+
+impl ProjectStore {
+    pub fn create(
+        path: impl AsRef<Path>,
+        name: impl Into<String>,
+        default_lang: impl Into<String>,
+    ) -> Result<Self, Diagnostic> {
+        let path = path.as_ref().to_path_buf();
+        if path.exists() {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "project file already exists"));
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            }
+        }
+        let lock = SingleWriterLock::acquire(&path)?;
+        let mut conn = Connection::open(&path)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        configure_connection(&conn)?;
+        check_or_init_schema(&conn, true)?;
+
+        let project_id = ProjectId::generate();
+        let initial_rev = RevisionId::generate();
+        let init_op = OperationId::generate();
+        let name = name.into();
+        let default_lang = default_lang.into();
+
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO project_meta (singleton, project_id, name, default_lang, current_revision, draft_seq)
+             VALUES (1, ?1, ?2, ?3, ?4, 0)",
+            params![project_id.as_str(), name, default_lang, initial_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO revisions (revision_id, parent_revision_id, operation_id, summary)
+             VALUES (?1, NULL, ?2, 'initial')",
+            params![initial_rev.as_str(), init_op.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        Ok(Self {
+            path,
+            conn,
+            _lock: lock,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        })
+    }
+
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, Diagnostic> {
+        let path = path.as_ref().to_path_buf();
+        if !path.exists() {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "project file not found"));
+        }
+        let lock = SingleWriterLock::acquire(&path)?;
+        let conn = Connection::open(&path)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        configure_connection(&conn)?;
+        check_or_init_schema(&conn, false)?;
+
+        Ok(Self {
+            path,
+            conn,
+            _lock: lock,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn current_revision(&self) -> Result<RevisionId, Diagnostic> {
+        let raw: String = self
+            .conn
+            .query_row(
+                "SELECT current_revision FROM project_meta WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        RevisionId::new(raw)
+            .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))
+    }
+
+    /// Saves a working draft without advancing formal revision or mutating undo stack (`C10`, `C17`).
+    pub fn save_draft(
+        &mut self,
+        draft_key: &str,
+        content: &str,
+    ) -> Result<WorkingDraft, Diagnostic> {
+        if draft_key.trim().is_empty() {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "empty draft key"));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "UPDATE project_meta SET draft_seq = draft_seq + 1 WHERE singleton = 1",
+            [],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let seq: u64 = tx
+            .query_row(
+                "SELECT draft_seq FROM project_meta WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO working_drafts (draft_key, content, updated_at_seq)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(draft_key) DO UPDATE SET content = excluded.content, updated_at_seq = excluded.updated_at_seq",
+            params![draft_key, content, seq],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        Ok(WorkingDraft {
+            key: draft_key.to_owned(),
+            content: content.to_owned(),
+            updated_at_seq: seq,
+        })
+    }
+
+    /// Atomically commits mutations with idempotency and expected-revision CAS (`C16`, `C18`).
+    pub fn commit_operation(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
+        let digest = compute_digest(&req.mutations)?;
+
+        // 1. Check idempotency receipt BEFORE CAS so lost-receipt retries return original receipt.
+        let existing: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
+                params![req.operation_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        if let Some((stored_digest, stored_rev)) = existing {
+            if stored_digest != digest {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::IdempotentKeyPayloadMismatch,
+                ));
+            }
+            let revision_id = RevisionId::new(stored_rev).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?;
+            return Ok(CommitReceipt {
+                operation_id: req.operation_id,
+                revision_id,
+                replayed: true,
+            });
+        }
+
+        // 2. CAS check against current revision.
+        let current_rev = self.current_revision()?;
+        if current_rev != req.expected_revision {
+            return Err(Diagnostic::error(DiagnosticCode::StaleRevisionConflict)
+                .with_param("expected", req.expected_revision.as_str())
+                .with_param("actual", current_rev.as_str()));
+        }
+
+        let before_state = read_authoritative_state(&self.conn)?;
+        let new_rev = RevisionId::generate();
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        for mutation in &req.mutations {
+            apply_mutation(&tx, mutation)?;
+        }
+
+        tx.execute(
+            "INSERT INTO revisions (revision_id, parent_revision_id, operation_id, summary)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                new_rev.as_str(),
+                current_rev.as_str(),
+                req.operation_id.as_str(),
+                req.summary
+            ],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "UPDATE project_meta SET current_revision = ?1 WHERE singleton = 1",
+            params![new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO operation_receipts (operation_id, input_digest, resulting_revision)
+             VALUES (?1, ?2, ?3)",
+            params![req.operation_id.as_str(), digest, new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        let after_state = read_authoritative_state(&self.conn)?;
+        self.undo_stack.push(UndoEntry {
+            before_revision: current_rev,
+            after_revision: new_rev.clone(),
+            before_state,
+            after_state,
+        });
+        if self.undo_stack.len() > MAX_SESSION_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+
+        Ok(CommitReceipt {
+            operation_id: req.operation_id,
+            revision_id: new_rev,
+            replayed: false,
+        })
+    }
+
+    /// Pins the current revision as an immutable published edition (`C10`, `C18`, `C24`).
+    pub fn publish_edition(
+        &mut self,
+        edition_id: EditionId,
+        label: impl Into<String>,
+    ) -> Result<PublishedEdition, Diagnostic> {
+        let snapshot = self.snapshot()?;
+        let snapshot_json = serde_json::to_string(&snapshot)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let label = label.into();
+        let pinned_revision = snapshot.current_revision.clone();
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO published_editions (id, label, pinned_revision, snapshot_json)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                edition_id.as_str(),
+                label,
+                pinned_revision.as_str(),
+                snapshot_json
+            ],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        Ok(PublishedEdition {
+            id: edition_id,
+            label,
+            pinned_revision,
+            snapshot_json,
+        })
+    }
+
+    /// Undoes the latest formal session operation unless referenced by a published edition (`C18`, `C34`).
+    pub fn undo_formal(&mut self) -> Result<RevisionId, Diagnostic> {
+        let entry = self
+            .undo_stack
+            .last()
+            .cloned()
+            .ok_or_else(|| Diagnostic::error(DiagnosticCode::NothingToUndo))?;
+
+        let referenced: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(1) FROM published_editions WHERE pinned_revision = ?1",
+                params![entry.after_revision.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        if referenced > 0 {
+            return Err(Diagnostic::error(
+                DiagnosticCode::CannotErasePublishedRevision,
+            ));
+        }
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        replace_authoritative_state(&tx, &entry.before_state)?;
+        tx.execute(
+            "UPDATE project_meta SET current_revision = ?1 WHERE singleton = 1",
+            params![entry.before_revision.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        let popped = self.undo_stack.pop().expect("checked non-empty");
+        let rev = popped.before_revision.clone();
+        self.redo_stack.push(popped);
+        Ok(rev)
+    }
+
+    pub fn redo_formal(&mut self) -> Result<RevisionId, Diagnostic> {
+        let entry = self
+            .redo_stack
+            .pop()
+            .ok_or_else(|| Diagnostic::error(DiagnosticCode::NothingToRedo))?;
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        replace_authoritative_state(&tx, &entry.after_state)?;
+        tx.execute(
+            "UPDATE project_meta SET current_revision = ?1 WHERE singleton = 1",
+            params![entry.after_revision.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        let rev = entry.after_revision.clone();
+        self.undo_stack.push(entry);
+        Ok(rev)
+    }
+
+    /// Exports a verified, self-contained single-file `.telysta` snapshot via
+    /// `VACUUM INTO <temp>` -> integrity & summary check -> atomic replace (`C13`, `C19`).
+    pub fn export_standalone_backup(
+        &self,
+        dest: impl AsRef<Path>,
+    ) -> Result<ProjectSummary, Diagnostic> {
+        let dest = dest.as_ref();
+        if let Some(parent) = dest.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            }
+        }
+        let mut temp_os = dest.as_os_str().to_os_string();
+        temp_os.push(".tmp");
+        let temp_path = PathBuf::from(temp_os);
+        if temp_path.exists() {
+            let _ = std::fs::remove_file(&temp_path);
+        }
+
+        let live_summary = self.summary()?;
+        let temp_str = temp_path.to_str().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "non-utf8 path")
+        })?;
+        let escaped = temp_str.replace('\'', "''");
+        self.conn
+            .execute_batch(&format!("VACUUM INTO '{escaped}';"))
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        // Independently open and verify integrity + business summary, then close handle before rename.
+        {
+            let check_conn = Connection::open(&temp_path)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let integrity: String = check_conn
+                .pragma_query_value(None, "integrity_check", |row| row.get(0))
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            if integrity != "ok" {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+            }
+            let backup_summary = read_summary(&check_conn)?;
+            if backup_summary != live_summary {
+                let _ = std::fs::remove_file(&temp_path);
+                return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+            }
+        }
+
+        if dest.exists() {
+            std::fs::remove_file(dest)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        std::fs::rename(&temp_path, dest)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        Ok(live_summary)
+    }
+
+    pub fn summary(&self) -> Result<ProjectSummary, Diagnostic> {
+        read_summary(&self.conn)
+    }
+
+    pub fn snapshot(&self) -> Result<ProjectSnapshot, Diagnostic> {
+        let (project_id, name, default_lang, current_revision) = read_meta(&self.conn)?;
+        let auth = read_authoritative_state(&self.conn)?;
+        let drafts = read_drafts(&self.conn)?;
+        let editions = read_editions(&self.conn)?;
+        Ok(ProjectSnapshot {
+            project_id,
+            name,
+            default_lang,
+            current_revision,
+            lexemes: auth.lexemes,
+            senses: auth.senses,
+            referents: auth.referents,
+            documents: auth.documents,
+            blocks: auth.blocks,
+            occurrences: auth.occurrences,
+            drafts,
+            editions,
+        })
+    }
+
+    pub fn close(self) -> Result<(), Diagnostic> {
+        // Attempt clean TRUNCATE checkpoint on explicit close when no other readers exist.
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(())
+    }
+
+    fn passive_checkpoint(&self) {
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+    }
+}
+
+fn compute_digest(mutations: &[Mutation]) -> Result<String, Diagnostic> {
+    let bytes = serde_json::to_vec(mutations)
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn read_meta(conn: &Connection) -> Result<(ProjectId, String, String, RevisionId), Diagnostic> {
+    let (pid, name, lang, rev): (String, String, String, String) = conn
+        .query_row(
+            "SELECT project_id, name, default_lang, current_revision FROM project_meta WHERE singleton = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    Ok((
+        ProjectId::new(pid)
+            .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?,
+        name,
+        lang,
+        RevisionId::new(rev)
+            .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?,
+    ))
+}
+
+fn read_summary(conn: &Connection) -> Result<ProjectSummary, Diagnostic> {
+    let (project_id, name, default_lang, current_revision) = read_meta(conn)?;
+    let count = |table: &str| -> Result<usize, Diagnostic> {
+        let c: i64 = conn
+            .query_row(&format!("SELECT COUNT(1) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        Ok(c as usize)
+    };
+    Ok(ProjectSummary {
+        project_id,
+        name,
+        default_lang,
+        current_revision,
+        lexeme_count: count("lexemes")?,
+        sense_count: count("senses")?,
+        referent_count: count("referents")?,
+        document_count: count("documents")?,
+        block_count: count("document_blocks")?,
+        occurrence_count: count("occurrences")?,
+        edition_count: count("published_editions")?,
+    })
+}
+
+fn read_localized(
+    conn: &Connection,
+    entity_kind: &str,
+    entity_id: &str,
+    field_name: &str,
+) -> Result<BTreeMap<String, String>, Diagnostic> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT lang_tag, content FROM localized_texts
+             WHERE entity_kind = ?1 AND entity_id = ?2 AND field_name = ?3
+             ORDER BY lang_tag ASC",
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let rows = stmt
+        .query_map(params![entity_kind, entity_id, field_name], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (lang, text) = row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        out.insert(lang, text);
+    }
+    Ok(out)
+}
+
+fn write_localized(
+    conn: &Connection,
+    entity_kind: &str,
+    entity_id: &str,
+    field_name: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<(), Diagnostic> {
+    conn.execute(
+        "DELETE FROM localized_texts WHERE entity_kind = ?1 AND entity_id = ?2 AND field_name = ?3",
+        params![entity_kind, entity_id, field_name],
+    )
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    for (lang, content) in values {
+        conn.execute(
+            "INSERT INTO localized_texts (entity_kind, entity_id, field_name, lang_tag, content)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![entity_kind, entity_id, field_name, lang, content],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    }
+    Ok(())
+}
+
+fn apply_mutation(conn: &Connection, mutation: &Mutation) -> Result<(), Diagnostic> {
+    match mutation {
+        Mutation::UpsertLexeme(lex) => {
+            conn.execute(
+                "INSERT INTO lexemes (id, citation_spelling, underlying_ipa, pos, retired, private_note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET
+                   citation_spelling = excluded.citation_spelling,
+                   underlying_ipa = excluded.underlying_ipa,
+                   pos = excluded.pos,
+                   retired = excluded.retired,
+                   private_note = excluded.private_note",
+                params![
+                    lex.id.as_str(),
+                    lex.citation_spelling,
+                    lex.underlying_ipa,
+                    lex.pos,
+                    i64::from(lex.retired),
+                    lex.private_note
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::UpsertSense(sense) => {
+            conn.execute(
+                "INSERT INTO senses (id, lexeme_id, register, retired)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET
+                   lexeme_id = excluded.lexeme_id,
+                   register = excluded.register,
+                   retired = excluded.retired",
+                params![
+                    sense.id.as_str(),
+                    sense.lexeme_id.as_str(),
+                    sense.register,
+                    i64::from(sense.retired)
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            write_localized(conn, "sense", sense.id.as_str(), "gloss", &sense.glosses)?;
+        }
+        Mutation::UpsertReferent(referent) => {
+            let kind = serde_json::to_string(&referent.kind)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            conn.execute(
+                "INSERT INTO referents (id, kind, private_note)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, private_note = excluded.private_note",
+                params![referent.id.as_str(), kind, referent.private_note],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            write_localized(
+                conn,
+                "referent",
+                referent.id.as_str(),
+                "label",
+                &referent.labels,
+            )?;
+        }
+        Mutation::UpsertDocument(doc) => {
+            conn.execute(
+                "INSERT INTO documents (id, default_lang) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET default_lang = excluded.default_lang",
+                params![doc.id.as_str(), doc.default_lang],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            write_localized(conn, "document", doc.id.as_str(), "title", &doc.titles)?;
+        }
+        Mutation::UpsertBlock(block) => {
+            let kind = serde_json::to_string(&block.kind)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            conn.execute(
+                "INSERT INTO document_blocks (id, document_id, position, kind, raw_text, lang_tag)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET
+                   document_id = excluded.document_id,
+                   position = excluded.position,
+                   kind = excluded.kind,
+                   raw_text = excluded.raw_text,
+                   lang_tag = excluded.lang_tag",
+                params![
+                    block.id.as_str(),
+                    block.document_id.as_str(),
+                    block.position,
+                    kind,
+                    block.raw_text,
+                    block.lang_tag
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::UpsertOccurrence(occ) => {
+            conn.execute(
+                "INSERT INTO occurrences (id, block_id, surface, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(id) DO UPDATE SET
+                   block_id = excluded.block_id,
+                   surface = excluded.surface,
+                   spelling_confirmed = excluded.spelling_confirmed,
+                   lexeme_id = excluded.lexeme_id,
+                   sense_id = excluded.sense_id,
+                   referent_id = excluded.referent_id,
+                   needs_review = excluded.needs_review",
+                params![
+                    occ.id.as_str(),
+                    occ.block_id.as_str(),
+                    occ.surface,
+                    i64::from(occ.spelling_confirmed),
+                    occ.lexeme_id.as_ref().map(LexemeId::as_str),
+                    occ.sense_id.as_ref().map(SenseId::as_str),
+                    occ.referent_id.as_ref().map(ReferentId::as_str),
+                    i64::from(occ.needs_review)
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+    }
+    Ok(())
+}
+
+fn replace_authoritative_state(
+    conn: &Connection,
+    state: &AuthoritativeState,
+) -> Result<(), Diagnostic> {
+    conn.execute_batch(
+        "DELETE FROM occurrences;
+         DELETE FROM document_blocks;
+         DELETE FROM documents;
+         DELETE FROM senses;
+         DELETE FROM lexemes;
+         DELETE FROM referents;
+         DELETE FROM localized_texts;",
+    )
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+    for item in &state.lexemes {
+        apply_mutation(conn, &Mutation::UpsertLexeme(item.clone()))?;
+    }
+    for item in &state.senses {
+        apply_mutation(conn, &Mutation::UpsertSense(item.clone()))?;
+    }
+    for item in &state.referents {
+        apply_mutation(conn, &Mutation::UpsertReferent(item.clone()))?;
+    }
+    for item in &state.documents {
+        apply_mutation(conn, &Mutation::UpsertDocument(item.clone()))?;
+    }
+    for item in &state.blocks {
+        apply_mutation(conn, &Mutation::UpsertBlock(item.clone()))?;
+    }
+    for item in &state.occurrences {
+        apply_mutation(conn, &Mutation::UpsertOccurrence(item.clone()))?;
+    }
+    Ok(())
+}
+
+fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Diagnostic> {
+    let mut lexemes = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, citation_spelling, underlying_ipa, pos, retired, private_note FROM lexemes ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, i64>(4)? != 0,
+                    r.get::<_, Option<String>>(5)?,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, citation_spelling, underlying_ipa, pos, retired, private_note) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            lexemes.push(Lexeme {
+                id: LexemeId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                citation_spelling,
+                underlying_ipa,
+                pos,
+                retired,
+                private_note,
+            });
+        }
+    }
+
+    let mut senses = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, lexeme_id, register, retired FROM senses ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, i64>(3)? != 0,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, lexeme_id, register, retired) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let glosses = read_localized(conn, "sense", &id, "gloss")?;
+            senses.push(Sense {
+                id: SenseId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                lexeme_id: LexemeId::new(lexeme_id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                glosses,
+                register,
+                retired,
+            });
+        }
+    }
+
+    let mut referents = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, kind, private_note FROM referents ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, kind_raw, private_note) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let labels = read_localized(conn, "referent", &id, "label")?;
+            let kind: ReferentKind = serde_json::from_str(&kind_raw)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            referents.push(Referent {
+                id: ReferentId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                kind,
+                labels,
+                private_note,
+            });
+        }
+    }
+
+    let mut documents = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, default_lang FROM documents ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, default_lang) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let titles = read_localized(conn, "document", &id, "title")?;
+            documents.push(Document {
+                id: DocumentId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                titles,
+                default_lang,
+            });
+        }
+    }
+
+    let mut blocks = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, document_id, position, kind, raw_text, lang_tag FROM document_blocks ORDER BY document_id ASC, position ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, doc_id, position, kind_raw, raw_text, lang_tag) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let kind: BlockKind = serde_json::from_str(&kind_raw)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            blocks.push(DocumentBlock {
+                id: BlockId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                document_id: DocumentId::new(doc_id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                position,
+                kind,
+                raw_text,
+                lang_tag,
+            });
+        }
+    }
+
+    let mut occurrences = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, block_id, surface, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review FROM occurrences ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)? != 0,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                    r.get::<_, i64>(7)? != 0,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (
+                id,
+                block_id,
+                surface,
+                spelling_confirmed,
+                lexeme_id,
+                sense_id,
+                referent_id,
+                needs_review,
+            ) = row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            occurrences.push(Occurrence {
+                id: OccurrenceId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                block_id: BlockId::new(block_id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                surface,
+                spelling_confirmed,
+                lexeme_id: lexeme_id.map(LexemeId::new).transpose().map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                sense_id: sense_id.map(SenseId::new).transpose().map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                referent_id: referent_id.map(ReferentId::new).transpose().map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                needs_review,
+            });
+        }
+    }
+
+    Ok(AuthoritativeState {
+        lexemes,
+        senses,
+        referents,
+        documents,
+        blocks,
+        occurrences,
+    })
+}
+
+fn read_drafts(conn: &Connection) -> Result<Vec<WorkingDraft>, Diagnostic> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT draft_key, content, updated_at_seq FROM working_drafts ORDER BY draft_key ASC",
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(WorkingDraft {
+                key: r.get(0)?,
+                content: r.get(1)?,
+                updated_at_seq: r.get(2)?,
+            })
+        })
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?);
+    }
+    Ok(out)
+}
+
+fn read_editions(conn: &Connection) -> Result<Vec<PublishedEdition>, Diagnostic> {
+    let mut stmt = conn
+        .prepare("SELECT id, label, pinned_revision, snapshot_json FROM published_editions ORDER BY id ASC")
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, label, pinned_revision, snapshot_json) =
+            row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        out.push(PublishedEdition {
+            id: EditionId::new(id).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?,
+            label,
+            pinned_revision: RevisionId::new(pinned_revision).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?,
+            snapshot_json,
+        });
+    }
+    Ok(out)
+}

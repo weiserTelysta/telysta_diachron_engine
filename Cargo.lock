@@ -3275,6 +3275,7 @@ dependencies = [
  "sha2",
  "telysta-core",
  "thiserror 2.0.18",
+ "uuid",
 ]
 
 [[package]]
