@@ -216,6 +216,7 @@ export interface ProjectSummary {
 
 export interface ProjectSnapshot {
   projectId: string;
+  sessionToken?: number;
   name: string;
   defaultLang: string;
   currentRevision: string;
@@ -385,8 +386,13 @@ export const ipc = {
   seedApaDemo: (uiLocale: UiLocale) => invoke<ProjectSnapshot>('seed_apa_demo', { uiLocale }),
   openProject: (path: string) => invoke<ProjectSnapshot>('open_project', { path }),
   getSnapshot: () => invoke<ProjectSnapshot>('get_snapshot'),
-  saveDraft: (key: string, content: string) =>
-    invoke<WorkingDraft>('save_draft', { key, content }),
+  saveDraft: (
+    projectId: string,
+    sessionToken: number,
+    clientSeq: number,
+    key: string,
+    content: string,
+  ) => invoke<WorkingDraft>('save_draft', { projectId, sessionToken, clientSeq, key, content }),
   commitOperation: (req: CommitRequest) => invoke<CommitReceipt>('commit_operation', { req }),
   undoFormal: () => invoke<string>('undo_formal'),
   redoFormal: () => invoke<string>('redo_formal'),

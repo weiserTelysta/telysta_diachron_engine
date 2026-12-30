@@ -11,6 +11,9 @@
     rows?: number;
     disabled?: boolean;
     oninput?: () => void;
+    onkeydown?: (event: KeyboardEvent) => void;
+    oncompositionstart?: () => void;
+    oncompositionend?: () => void;
   }
 
   let {
@@ -25,6 +28,9 @@
     rows = 3,
     disabled = false,
     oninput,
+    onkeydown,
+    oncompositionstart,
+    oncompositionend,
   }: Props = $props();
 </script>
 
@@ -39,6 +45,9 @@
       {rows}
       {disabled}
       {oninput}
+      {onkeydown}
+      {oncompositionstart}
+      {oncompositionend}
     ></textarea>
   {:else}
     <input
@@ -49,6 +58,9 @@
       {placeholder}
       {disabled}
       {oninput}
+      {onkeydown}
+      {oncompositionstart}
+      {oncompositionend}
     />
   {/if}
   {#if hint}

@@ -9,7 +9,10 @@
   import LexiconView from './views/LexiconView.svelte';
   import PhonologyForgeView from './views/PhonologyForgeView.svelte';
   import WriterView from './views/WriterView.svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { formatDiagnostic, interpolate, t, type EngineInfo, type UiLocale } from './lib/i18n';
+  import type { DraftFlushResult, DraftSaveRequest } from './lib/draftController';
+  import type { LexemeCommitOutcome, LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
   import {
     generateId,
@@ -42,6 +45,71 @@
   let watchedEvals = $state<WatchedPassageEval[]>([]);
   let diskConfirmed = $state(false);
   let notice = $state<{ tone: 'ok' | 'danger' | 'warn'; text: string } | null>(null);
+
+  // Explicit draft flush guard before switching projects or closing window (Step 2 / C17)
+  let activeDraftFlusher: {
+    flush: () => Promise<DraftFlushResult>;
+    isDirtyOrFailed: () => boolean;
+    discardDirty: () => void;
+  } | null = null;
+  let blockedTransition = $state<{
+    pendingContent: string;
+    proceed: () => Promise<void>;
+  } | null>(null);
+
+  function registerDraftFlusher(
+    handle: {
+      flush: () => Promise<DraftFlushResult>;
+      isDirtyOrFailed: () => boolean;
+      discardDirty: () => void;
+    } | null,
+  ) {
+    activeDraftFlusher = handle;
+  }
+
+  async function runAfterDraftFlush(proceed: () => Promise<void>): Promise<boolean> {
+    if (!activeDraftFlusher || !activeDraftFlusher.isDirtyOrFailed()) {
+      blockedTransition = null;
+      await proceed();
+      return true;
+    }
+    const res = await activeDraftFlusher.flush();
+    if (res.ok) {
+      blockedTransition = null;
+      await proceed();
+      return true;
+    }
+    showError(res.error);
+    blockedTransition = {
+      pendingContent: res.pendingContent,
+      proceed,
+    };
+    return false;
+  }
+
+  async function handleRetryBlockedTransition() {
+    if (!blockedTransition) return;
+    const next = blockedTransition.proceed;
+    await runAfterDraftFlush(next);
+  }
+
+  async function handleCopyBlockedDraft() {
+    if (!blockedTransition) return;
+    try {
+      await navigator.clipboard.writeText(blockedTransition.pendingContent);
+      notice = { tone: 'ok', text: copy.draftFlushCopied };
+    } catch {
+      notice = { tone: 'warn', text: blockedTransition.pendingContent };
+    }
+  }
+
+  async function handleDiscardBlockedTransition() {
+    if (!blockedTransition) return;
+    const next = blockedTransition.proceed;
+    activeDraftFlusher?.discardDirty();
+    blockedTransition = null;
+    await next();
+  }
 
   // Contextual inspector selection & editable binding / extra sense fields
   let selectedOccurrenceId = $state<string | null>(null);
@@ -151,90 +219,102 @@
   }
 
   async function handleCreateWithDialog(name: string) {
-    try {
-      busy = true;
-      notice = null;
-      const chosen = await pickSaveProjectPath(name, copy.welcomeNewTitle);
-      if (!chosen) return;
-      selectedOccurrenceId = null;
-      selectedLexemeId = null;
-      await applySnapshot(await ipc.createProject(chosen, name, locale));
-    } catch (err) {
-      showError(err);
-    } finally {
-      busy = false;
-    }
+    await runAfterDraftFlush(async () => {
+      try {
+        busy = true;
+        notice = null;
+        const chosen = await pickSaveProjectPath(name, copy.welcomeNewTitle);
+        if (!chosen) return;
+        selectedOccurrenceId = null;
+        selectedLexemeId = null;
+        await applySnapshot(await ipc.createProject(chosen, name, locale));
+      } catch (err) {
+        showError(err);
+      } finally {
+        busy = false;
+      }
+    });
   }
 
   async function handleOpenWithDialog() {
-    try {
-      busy = true;
-      notice = null;
-      const chosen = await pickOpenProjectPath(copy.welcomeOpenTitle);
-      if (!chosen) return;
-      selectedOccurrenceId = null;
-      selectedLexemeId = null;
-      await applySnapshot(await ipc.openProject(chosen));
-    } catch (err) {
-      showError(err);
-    } finally {
-      busy = false;
-    }
+    await runAfterDraftFlush(async () => {
+      try {
+        busy = true;
+        notice = null;
+        const chosen = await pickOpenProjectPath(copy.welcomeOpenTitle);
+        if (!chosen) return;
+        selectedOccurrenceId = null;
+        selectedLexemeId = null;
+        await applySnapshot(await ipc.openProject(chosen));
+      } catch (err) {
+        showError(err);
+      } finally {
+        busy = false;
+      }
+    });
   }
 
   async function handleCreateAtPath(path: string, name: string) {
-    try {
-      busy = true;
-      notice = null;
-      await applySnapshot(await ipc.createProject(path, name, locale));
-    } catch (err) {
-      showError(err);
-    } finally {
-      busy = false;
-    }
+    await runAfterDraftFlush(async () => {
+      try {
+        busy = true;
+        notice = null;
+        await applySnapshot(await ipc.createProject(path, name, locale));
+      } catch (err) {
+        showError(err);
+      } finally {
+        busy = false;
+      }
+    });
   }
 
   async function handleOpenAtPath(path: string) {
-    try {
-      busy = true;
-      notice = null;
-      await applySnapshot(await ipc.openProject(path));
-    } catch (err) {
-      showError(err);
-    } finally {
-      busy = false;
-    }
+    await runAfterDraftFlush(async () => {
+      try {
+        busy = true;
+        notice = null;
+        await applySnapshot(await ipc.openProject(path));
+      } catch (err) {
+        showError(err);
+      } finally {
+        busy = false;
+      }
+    });
   }
 
   async function handleLoadDemo() {
-    try {
-      busy = true;
-      notice = null;
-      const snap = await ipc.seedApaDemo(locale);
-      await applySnapshot(snap);
-      if (snap.occurrences[0]) {
-        selectOccurrence(snap.occurrences[0]);
+    await runAfterDraftFlush(async () => {
+      try {
+        busy = true;
+        notice = null;
+        const snap = await ipc.seedApaDemo(locale);
+        await applySnapshot(snap);
+        if (snap.occurrences[0]) {
+          selectOccurrence(snap.occurrences[0]);
+        }
+        notice = { tone: 'ok', text: copy.noticeDemoReady };
+      } catch (err) {
+        showError(err);
+      } finally {
+        busy = false;
       }
-      notice = { tone: 'ok', text: copy.noticeDemoReady };
-    } catch (err) {
-      showError(err);
-    } finally {
-      busy = false;
-    }
+    });
   }
 
   async function handleCloseProject() {
-    try {
-      notice = null;
-      await ipc.closeProject();
-      snapshot = null;
-      watchedEvals = [];
-      selectedOccurrenceId = null;
-      selectedLexemeId = null;
-      diskConfirmed = false;
-    } catch (err) {
-      showError(err);
-    }
+    await runAfterDraftFlush(async () => {
+      try {
+        notice = null;
+        await ipc.closeProject();
+        snapshot = null;
+        watchedEvals = [];
+        selectedOccurrenceId = null;
+        selectedLexemeId = null;
+        diskConfirmed = false;
+      } catch (err) {
+        showError(err);
+      }
+    });
   }
 
   async function handleCommitBlock(kind: BlockKind, rawText: string, surfaceRaw: string) {
@@ -373,16 +453,13 @@
     }
   }
 
-  async function handleCommitLexeme(payload: {
-    spelling: string;
-    ipa: string;
-    zh: string;
-    en: string;
-    register: string;
-    semanticNote: string;
-    privateNote: string;
-  }) {
-    if (!snapshot) return;
+  async function handleCommitLexeme(
+    payload: LexemeDraftInput & { operationId: string },
+  ): Promise<LexemeCommitOutcome> {
+    if (!snapshot) {
+      return { status: 'commit_failed', error: 'no_open_project' };
+    }
+    let committedRevision: string;
     try {
       notice = null;
       const lexId = generateId('lex');
@@ -390,8 +467,8 @@
       if (payload.zh.trim()) glosses['zh-CN'] = payload.zh.trim();
       if (payload.en.trim()) glosses.en = payload.en.trim();
 
-      await ipc.commitOperation({
-        operationId: generateId('op'),
+      const receipt = await ipc.commitOperation({
+        operationId: payload.operationId,
         expectedRevision: snapshot.currentRevision,
         summary: `add lexeme ${payload.spelling.trim()}`,
         mutations: [
@@ -419,9 +496,29 @@
           },
         ],
       });
-      await refreshSnapshot();
+      committedRevision = receipt.revisionId;
     } catch (err) {
       showError(err);
+      return { status: 'commit_failed', error: err };
+    }
+
+    try {
+      await refreshSnapshot();
+      return { status: 'committed', revisionId: committedRevision };
+    } catch (err) {
+      showError(err);
+      return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+    }
+  }
+
+  async function handleRetryRefreshSnapshot(): Promise<boolean> {
+    try {
+      notice = null;
+      await refreshSnapshot();
+      return true;
+    } catch (err) {
+      showError(err);
+      return false;
     }
   }
 
@@ -530,15 +627,21 @@
     }
   }
 
-  async function handleSaveRuleDraft(rawDsl: string, silent = false) {
-    if (!snapshot) return;
+  async function handleSaveRuleDraft(req: DraftSaveRequest, silent = false) {
+    if (!snapshot) {
+      throw new Error('no_open_project');
+    }
     try {
       if (!silent) notice = null;
-      await ipc.saveDraft('rule_draft', rawDsl);
-      await refreshSnapshot();
+      await ipc.saveDraft(req.projectId, req.sessionToken, req.clientSeq, req.key, req.content);
+      // Only refresh snapshot if the same project session is still active
+      if (snapshot && snapshot.projectId === req.projectId && (snapshot.sessionToken ?? 0) === req.sessionToken) {
+        await refreshSnapshot();
+      }
       if (!silent) notice = { tone: 'ok', text: copy.noticeDraftSaved };
     } catch (err) {
       showError(err);
+      throw err;
     }
   }
 
@@ -630,14 +733,38 @@
     }
   }
 
-  onMount(async () => {
-    try {
-      const [eng, refCat] = await Promise.all([ipc.engineInfo(), ipc.getReferenceCatalog()]);
-      info = eng;
-      catalog = refCat;
-    } catch {
-      info = { version: '0.2.0-dev', storageFormat: 3, bundledManifestCount: 3 };
-    }
+  onMount(() => {
+    let unlistenClose: (() => void) | null = null;
+    void (async () => {
+      try {
+        const [eng, refCat] = await Promise.all([ipc.engineInfo(), ipc.getReferenceCatalog()]);
+        info = eng;
+        catalog = refCat;
+      } catch {
+        info = { version: '0.2.0-dev', storageFormat: 3, bundledManifestCount: 3 };
+      }
+
+      if (isTauriRuntime()) {
+        try {
+          const win = getCurrentWindow();
+          unlistenClose = await win.onCloseRequested(async (event) => {
+            if (!activeDraftFlusher || !activeDraftFlusher.isDirtyOrFailed()) {
+              return;
+            }
+            event.preventDefault();
+            await runAfterDraftFlush(async () => {
+              await win.destroy();
+            });
+          });
+        } catch {
+          // Non-desktop runtime fallback
+        }
+      }
+    })();
+
+    return () => {
+      unlistenClose?.();
+    };
   });
 </script>
 
@@ -703,6 +830,25 @@
       </Button>
     </div>
   </header>
+
+  {#if blockedTransition}
+    <div class="flush-rescue-bar" role="alert">
+      <div class="flush-rescue-text">
+        <StatusBadge tone="danger" label={copy.draftFlushFailedTitle} />
+      </div>
+      <div class="flush-rescue-actions">
+        <Button variant="primary" size="sm" onclick={handleRetryBlockedTransition}>
+          {copy.draftFlushRetryBtn}
+        </Button>
+        <Button variant="secondary" size="sm" onclick={handleCopyBlockedDraft}>
+          {copy.draftFlushCopyBtn}
+        </Button>
+        <Button variant="danger" size="sm" onclick={handleDiscardBlockedTransition}>
+          {copy.draftFlushDiscardBtn}
+        </Button>
+      </div>
+    </div>
+  {/if}
 
   {#if notice}
     <div class="toast-float" role="alert">
@@ -821,6 +967,7 @@
             {selectedLexemeId}
             onSelectLexeme={selectLexeme}
             onCommitLexeme={handleCommitLexeme}
+            onRetryRefresh={handleRetryRefreshSnapshot}
           />
         {:else if activeSection === 'rules'}
           <header class="page-header">
@@ -830,10 +977,13 @@
 
           <RuleBuilder
             {locale}
+            projectId={snapshot.projectId}
+            sessionToken={snapshot.sessionToken ?? 0}
             lexemes={snapshot.lexemes}
             initialDraft={activeDraftContent}
             tempCandidate={snapshot.tempCandidate}
             onSaveDraft={handleSaveRuleDraft}
+            onRegisterDraftFlusher={registerDraftFlusher}
             onStartTempB={handleStartTempB}
             onDiscardTempB={handleDiscardTempB}
             onAdoptTempB={handleAdoptTempB}
@@ -1479,6 +1629,24 @@
   .stat-box span {
     font-size: 11.5px;
     color: var(--ink-muted);
+  }
+
+  .flush-rescue-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    background: var(--status-danger-bg);
+    border-bottom: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
+  }
+
+  .flush-rescue-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .draft-snippet,

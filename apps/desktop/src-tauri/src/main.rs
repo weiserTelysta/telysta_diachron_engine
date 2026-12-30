@@ -7,7 +7,7 @@ use telysta_app::{
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
-use telysta_core::id::{BlockId, EditionId, LexemeId, OperationId, RevisionId};
+use telysta_core::id::{BlockId, EditionId, LexemeId, OperationId, ProjectId, RevisionId};
 use telysta_core::phonology::{
     LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
 };
@@ -69,10 +69,22 @@ fn get_snapshot(state: tauri::State<'_, AppState>) -> Result<ProjectSnapshot, Di
 #[tauri::command]
 fn save_draft(
     state: tauri::State<'_, AppState>,
+    project_id: String,
+    session_token: u64,
+    client_seq: u64,
     key: String,
     content: String,
 ) -> Result<WorkingDraft, Diagnostic> {
-    lock_session(&state)?.save_draft(&key, &content)
+    let expected_project = ProjectId::new(project_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.save_draft_checked(
+        &expected_project,
+        session_token,
+        client_seq,
+        &key,
+        &content,
+    )
 }
 
 #[tauri::command]

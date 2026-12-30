@@ -59,10 +59,18 @@ pub struct CommitReceipt {
     pub replayed: bool,
 }
 
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
     pub project_id: ProjectId,
+    /// Monotonic runtime session token stamped by `AppSession` to prevent cross-project
+    /// stale draft writes (`C17`, `C34`). Always omitted from immutable `E1` snapshots.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub session_token: u64,
     pub name: String,
     pub default_lang: String,
     pub current_revision: RevisionId,
@@ -525,6 +533,7 @@ impl ProjectStore {
         let editions = read_editions(&self.conn)?;
         Ok(ProjectSnapshot {
             project_id,
+            session_token: 0,
             name,
             default_lang,
             current_revision,

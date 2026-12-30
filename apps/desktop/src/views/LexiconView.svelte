@@ -6,13 +6,20 @@
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
+  import { createImeGuard } from '../lib/ime';
   import {
+    generateId,
     ipc,
     type IpaReferenceEntry,
     type Lexeme,
     type LexiconSearchMode,
     type ProjectSnapshot,
   } from '../lib/ipc';
+  import {
+    createLexemeSubmitGuard,
+    type LexemeCommitOutcome,
+    type LexemeDraftInput,
+  } from '../lib/lexemeSubmit';
 
   interface Props {
     locale: UiLocale;
@@ -20,19 +27,21 @@
     ipaCatalog: IpaReferenceEntry[];
     selectedLexemeId: string | null;
     onSelectLexeme: (lex: Lexeme) => void;
-    onCommitLexeme: (payload: {
-      spelling: string;
-      ipa: string;
-      zh: string;
-      en: string;
-      register: string;
-      semanticNote: string;
-      privateNote: string;
-    }) => void;
+    onCommitLexeme: (
+      payload: LexemeDraftInput & { operationId: string },
+    ) => Promise<LexemeCommitOutcome>;
+    onRetryRefresh: () => Promise<boolean>;
   }
 
-  let { locale, snapshot, ipaCatalog, selectedLexemeId, onSelectLexeme, onCommitLexeme }: Props =
-    $props();
+  let {
+    locale,
+    snapshot,
+    ipaCatalog,
+    selectedLexemeId,
+    onSelectLexeme,
+    onCommitLexeme,
+    onRetryRefresh,
+  }: Props = $props();
 
   const copy = $derived(t(locale));
 
@@ -50,6 +59,22 @@
   let semanticNote = $state('');
   let privateNote = $state('');
   let showIpaPicker = $state(false);
+  let submitting = $state(false);
+  let lockedRevisionId = $state<string | null>(null);
+
+  const imeGuard = createImeGuard();
+  const submitGuard = createLexemeSubmitGuard(() => generateId('op'));
+
+  let lastProjectKey = '';
+  $effect(() => {
+    const key = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
+    if (key !== lastProjectKey) {
+      lastProjectKey = key;
+      submitGuard.reset();
+      lockedRevisionId = null;
+      submitting = false;
+    }
+  });
 
   const searchOptions = $derived([
     { value: 'gloss_contains', label: copy.searchModeGloss },
@@ -118,17 +143,7 @@
     }
   }
 
-  function submitLexeme() {
-    if (!lexSpelling.trim()) return;
-    onCommitLexeme({
-      spelling: lexSpelling,
-      ipa: lexIpa,
-      zh: glossZh,
-      en: glossEn,
-      register,
-      semanticNote,
-      privateNote,
-    });
+  function clearFormInputs() {
     lexSpelling = '';
     lexIpa = '';
     glossZh = '';
@@ -136,6 +151,50 @@
     register = '';
     semanticNote = '';
     privateNote = '';
+  }
+
+  async function submitLexeme() {
+    if (!lexSpelling.trim() || submitting || lockedRevisionId) return;
+    submitting = true;
+    try {
+      const outcome = await submitGuard.submit((operationId) =>
+        onCommitLexeme({
+          operationId,
+          spelling: lexSpelling,
+          ipa: lexIpa,
+          zh: glossZh,
+          en: glossEn,
+          register,
+          semanticNote,
+          privateNote,
+        }),
+      );
+      if (outcome.status === 'committed') {
+        lockedRevisionId = null;
+        clearFormInputs();
+      } else if (outcome.status === 'committed_refresh_failed') {
+        lockedRevisionId = outcome.revisionId;
+      }
+      // On `commit_failed`, intentionally KEEP all form inputs & focus for retry!
+    } finally {
+      submitting = false;
+    }
+  }
+
+  async function handleRetryRefreshClick() {
+    const ok = await onRetryRefresh();
+    if (ok) {
+      submitGuard.markRefreshRecovered();
+      lockedRevisionId = null;
+      clearFormInputs();
+    }
+  }
+
+  function handleFormKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter') return;
+    if (imeGuard.shouldIgnoreEnter(event)) return;
+    event.preventDefault();
+    void submitLexeme();
   }
 </script>
 
@@ -170,6 +229,10 @@
       label={copy.spellingLabel}
       bind:value={lexSpelling}
       placeholder={copy.spellingPlaceholder}
+      disabled={Boolean(lockedRevisionId)}
+      onkeydown={handleFormKeydown}
+      oncompositionstart={imeGuard.onCompositionStart}
+      oncompositionend={imeGuard.onCompositionEnd}
     />
     <TextInput
       id="lex-ipa"
@@ -177,18 +240,30 @@
       bind:value={lexIpa}
       placeholder={copy.ipaPlaceholder}
       ipa
+      disabled={Boolean(lockedRevisionId)}
+      onkeydown={handleFormKeydown}
+      oncompositionstart={imeGuard.onCompositionStart}
+      oncompositionend={imeGuard.onCompositionEnd}
     />
     <TextInput
       id="lex-zh"
       label={copy.glossZhLabel}
       bind:value={glossZh}
       placeholder={copy.glossZhPlaceholder}
+      disabled={Boolean(lockedRevisionId)}
+      onkeydown={handleFormKeydown}
+      oncompositionstart={imeGuard.onCompositionStart}
+      oncompositionend={imeGuard.onCompositionEnd}
     />
     <TextInput
       id="lex-en"
       label={copy.glossEnLabel}
       bind:value={glossEn}
       placeholder={copy.glossEnPlaceholder}
+      disabled={Boolean(lockedRevisionId)}
+      onkeydown={handleFormKeydown}
+      oncompositionstart={imeGuard.onCompositionStart}
+      oncompositionend={imeGuard.onCompositionEnd}
     />
   </div>
 
@@ -222,8 +297,21 @@
     />
   </div>
 
+  {#if lockedRevisionId}
+    <div class="refresh-lock-banner" role="alert">
+      <span>{interpolate(copy.lexRefreshFailedBanner, { rev: lockedRevisionId.slice(0, 12) })}</span>
+      <Button variant="primary" size="sm" onclick={handleRetryRefreshClick}>
+        {copy.lexRetryRefreshBtn}
+      </Button>
+    </div>
+  {/if}
+
   <div class="panel-actions">
-    <Button variant="primary" disabled={!lexSpelling.trim()} onclick={submitLexeme}>
+    <Button
+      variant="primary"
+      disabled={!lexSpelling.trim() || submitting || Boolean(lockedRevisionId)}
+      onclick={submitLexeme}
+    >
       <Icons name="plus" size={14} />
       <span>{copy.commitLexemeBtn}</span>
     </Button>
@@ -457,6 +545,19 @@
     background: var(--brand-wash);
     border: 1px solid var(--brand-border);
     color: var(--brand-ink);
+  }
+
+  .refresh-lock-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
+    color: var(--ink-primary);
+    font-size: 12.5px;
   }
 
   .empty-card {

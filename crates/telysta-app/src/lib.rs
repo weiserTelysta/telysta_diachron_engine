@@ -17,7 +17,7 @@ use telysta_core::entity::{
 use telysta_core::history::{FormationAnchor, HistoricalStage};
 use telysta_core::id::{
     BlockId, ConstraintId, DocumentId, EditionId, EventId, LectId, LexemeId, OccurrenceId,
-    OperationId, ReferentId, RevisionId, RuleId, SenseId, StageId, WatchId,
+    OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, StageId, WatchId,
 };
 use telysta_core::phonology::{
     generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
@@ -390,9 +390,22 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
 #[derive(Default)]
 pub struct AppSession {
     active: Option<ProjectStore>,
+    active_project_id: Option<ProjectId>,
+    session_token: u64,
+    last_draft_client_seq: BTreeMap<String, u64>,
 }
 
 impl AppSession {
+    fn activate_store(&mut self, store: ProjectStore) -> Result<ProjectSnapshot, Diagnostic> {
+        let mut snap = store.snapshot()?;
+        self.session_token = self.session_token.saturating_add(1).max(1);
+        self.active_project_id = Some(snap.project_id.clone());
+        self.last_draft_client_seq.clear();
+        snap.session_token = self.session_token;
+        self.active = Some(store);
+        Ok(snap)
+    }
+
     pub fn create_project(
         &mut self,
         path: impl AsRef<Path>,
@@ -401,9 +414,7 @@ impl AppSession {
     ) -> Result<ProjectSnapshot, Diagnostic> {
         self.close_project()?;
         let store = ProjectStore::create(path, name, default_lang)?;
-        let snap = store.snapshot()?;
-        self.active = Some(store);
-        Ok(snap)
+        self.activate_store(store)
     }
 
     /// Create a fresh `.telysta` project pre-seeded with the localized `Apa` bilingual demo
@@ -668,25 +679,65 @@ impl AppSession {
         })?;
         store.save_draft("rule_draft", "p -> b / V _ V")?;
 
-        let snap = store.snapshot()?;
-        self.active = Some(store);
-        Ok(snap)
+        self.activate_store(store)
     }
 
     pub fn open_project(&mut self, path: impl AsRef<Path>) -> Result<ProjectSnapshot, Diagnostic> {
         self.close_project()?;
         let store = ProjectStore::open(path)?;
-        let snap = store.snapshot()?;
-        self.active = Some(store);
-        Ok(snap)
+        self.activate_store(store)
     }
 
     pub fn snapshot(&self) -> Result<ProjectSnapshot, Diagnostic> {
-        self.store()?.snapshot()
+        let mut snap = self.store()?.snapshot()?;
+        snap.session_token = self.session_token;
+        Ok(snap)
+    }
+
+    /// Saves a working draft strictly scoped to `(expected_project_id, expected_session_token, client_seq)`.
+    /// Rejects delayed saves from a previously closed/switched project or superseded client sequence (`C17`, `C34`).
+    pub fn save_draft_checked(
+        &mut self,
+        expected_project_id: &ProjectId,
+        expected_session_token: u64,
+        client_seq: u64,
+        key: &str,
+        content: &str,
+    ) -> Result<WorkingDraft, Diagnostic> {
+        let current_proj = self.active_project_id.as_ref().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "no_active_project_session")
+        })?;
+        if current_proj != expected_project_id
+            || expected_session_token == 0
+            || self.session_token != expected_session_token
+        {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "stale_session_draft")
+                .with_param("expectedProject", expected_project_id.as_str())
+                .with_param("activeProject", current_proj.as_str()));
+        }
+        if client_seq > 0 {
+            let last_seq = self.last_draft_client_seq.get(key).copied().unwrap_or(0);
+            if client_seq <= last_seq {
+                return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                    .with_param("detail", "stale_draft_seq"));
+            }
+        }
+        let saved = self.store_mut()?.save_draft(key, content)?;
+        if client_seq > 0 {
+            self.last_draft_client_seq
+                .insert(key.to_owned(), client_seq);
+        }
+        Ok(saved)
     }
 
     pub fn save_draft(&mut self, key: &str, content: &str) -> Result<WorkingDraft, Diagnostic> {
-        self.store_mut()?.save_draft(key, content)
+        let project_id = self.active_project_id.clone().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "no open project")
+        })?;
+        let token = self.session_token;
+        self.save_draft_checked(&project_id, token, 0, key, content)
     }
 
     pub fn commit(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
@@ -906,6 +957,10 @@ impl AppSession {
     }
 
     pub fn close_project(&mut self) -> Result<(), Diagnostic> {
+        self.active_project_id = None;
+        self.last_draft_client_seq.clear();
+        // Bump token on close so any late async save from the closed session is permanently rejected.
+        self.session_token = self.session_token.saturating_add(1);
         if let Some(store) = self.active.take() {
             store.close()?;
         }
@@ -1018,5 +1073,90 @@ mod tests {
         assert_eq!(report.counterexamples[0].output, vec!["u", "b", "u"]);
         assert_eq!(report.counterexamples[1].output, vec!["p", "a"]);
         assert_eq!(report.counterexamples[2].output, vec!["a", "p"]);
+    }
+
+    #[test]
+    fn step2_cross_project_and_stale_seq_drafts_are_rejected() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_step2_draft_{}",
+            telysta_core::id::OperationId::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path_a = dir.join("proj_a.telysta");
+        let path_b = dir.join("proj_b.telysta");
+
+        let mut session = AppSession::default();
+        let snap_a = session.create_project(&path_a, "Alpha", "zh-CN").unwrap();
+        assert!(snap_a.session_token >= 1);
+
+        // Save seq 2 to Project A
+        session
+            .save_draft_checked(
+                &snap_a.project_id,
+                snap_a.session_token,
+                2,
+                "rule_draft",
+                "p -> d / V _ V",
+            )
+            .unwrap();
+
+        // Out-of-order delayed seq 1 to Project A MUST be rejected
+        let stale_seq_err = session
+            .save_draft_checked(
+                &snap_a.project_id,
+                snap_a.session_token,
+                1,
+                "rule_draft",
+                "p -> b / V _ V",
+            )
+            .unwrap_err();
+        assert_eq!(stale_seq_err.code, DiagnosticCode::StalePreviewRejected);
+
+        // Switch quickly to Project B
+        let snap_b = session.create_project(&path_b, "Beta", "zh-CN").unwrap();
+        assert_ne!(snap_b.project_id, snap_a.project_id);
+        assert!(snap_b.session_token > snap_a.session_token);
+
+        // Delayed save carrying Project A's (project_id, session_token) MUST NOT pollute Project B!
+        let cross_err = session
+            .save_draft_checked(
+                &snap_a.project_id,
+                snap_a.session_token,
+                3,
+                "rule_draft",
+                "p -> d / V _ V",
+            )
+            .unwrap_err();
+        assert_eq!(cross_err.code, DiagnosticCode::StalePreviewRejected);
+        assert!(session.snapshot().unwrap().drafts.is_empty());
+
+        // Even guessing Project B's ID with Project A's old session token MUST be rejected!
+        let bad_tok_err = session
+            .save_draft_checked(
+                &snap_b.project_id,
+                snap_a.session_token,
+                1,
+                "rule_draft",
+                "p -> d / V _ V",
+            )
+            .unwrap_err();
+        assert_eq!(bad_tok_err.code, DiagnosticCode::StalePreviewRejected);
+
+        // Valid save to Project B succeeds
+        session
+            .save_draft_checked(
+                &snap_b.project_id,
+                snap_b.session_token,
+                1,
+                "rule_draft",
+                "k -> g / V _ V",
+            )
+            .unwrap();
+        let final_b = session.snapshot().unwrap();
+        assert_eq!(final_b.drafts.len(), 1);
+        assert_eq!(final_b.drafts[0].content, "k -> g / V _ V");
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

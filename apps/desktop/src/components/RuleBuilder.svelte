@@ -5,6 +5,14 @@
   import SegmentedControl from './SegmentedControl.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import TextInput from './TextInput.svelte';
+  import {
+    createDraftController,
+    decodeRuleDraft,
+    encodeRuleDraft,
+    type DraftControllerStatus,
+    type DraftFlushResult,
+    type DraftSaveRequest,
+  } from '../lib/draftController';
   import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
   import {
     ipc,
@@ -26,12 +34,21 @@
     type VisualRuleConfig,
   } from '../lib/ruleBuilder';
 
+  interface DraftFlusherHandle {
+    flush: () => Promise<DraftFlushResult>;
+    isDirtyOrFailed: () => boolean;
+    discardDirty: () => void;
+  }
+
   interface Props {
     locale: UiLocale;
+    projectId: string;
+    sessionToken: number;
     lexemes: Lexeme[];
     initialDraft: string;
     tempCandidate: PersistedTempCandidate | null;
-    onSaveDraft: (rawDsl: string, silent?: boolean) => void;
+    onSaveDraft: (req: DraftSaveRequest, silent?: boolean) => Promise<void>;
+    onRegisterDraftFlusher?: (handle: DraftFlusherHandle | null) => void;
     onStartTempB: (label: string, ruleSource: string, vowels: string[], paused: boolean) => void;
     onDiscardTempB: () => void;
     onAdoptTempB: () => void;
@@ -39,10 +56,13 @@
 
   let {
     locale,
+    projectId,
+    sessionToken,
     lexemes,
     initialDraft,
     tempCandidate,
     onSaveDraft,
+    onRegisterDraftFlusher,
     onStartTempB,
     onDiscardTempB,
     onAdoptTempB,
@@ -65,16 +85,51 @@
   let report = $state<ApaSandboxReport | null>(null);
   let lexiconSteps = $state<StepResult[]>([]);
   let ruleError = $state<string | null>(null);
-  let autosavePending = $state(false);
-  let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let draftStatus = $state<DraftControllerStatus>({
+    state: 'synced',
+    lastError: null,
+    pendingContent: null,
+  });
 
-  function scheduleDraftAutosave(nextDsl: string) {
-    autosavePending = true;
-    if (autosaveTimer) clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => {
-      autosavePending = false;
-      onSaveDraft(nextDsl, true);
-    }, 2000);
+  const draftController = createDraftController({
+    draftKey: 'rule_draft',
+    debounceMs: 2000,
+    maxWaitMs: 15000,
+    saveFn: (req) => onSaveDraft(req, true),
+    onStatusChange: (status) => {
+      draftStatus = status;
+    },
+  });
+
+  function serializeCurrentDraft(): string {
+    return encodeRuleDraft({
+      ruleSource: rawDsl,
+      vowels: config.vowels,
+      paused: pauseInTempB,
+      order: 0,
+    });
+  }
+
+  function scheduleDraftAutosave() {
+    draftController.markDirty(serializeCurrentDraft());
+  }
+
+  async function saveDraftNow() {
+    draftController.markDirty(serializeCurrentDraft());
+    const res = await draftController.flush();
+    if (res.ok && !res.skipped) {
+      // Trigger non-silent feedback via explicit save path
+      await onSaveDraft(
+        {
+          projectId,
+          sessionToken,
+          clientSeq: 0,
+          key: 'rule_draft',
+          content: serializeCurrentDraft(),
+        },
+        false,
+      );
+    }
   }
 
   const actionOptions = $derived([
@@ -99,18 +154,36 @@
     { value: 'literal', label: copy.contexts.literal },
   ]);
 
-  // Sync draft when a new project loads
-  let lastSyncedDraft = '';
+  // Bind session strictly to (projectId, sessionToken) and dispose cleanly on unmount
+  let boundSessionKey = '';
   $effect(() => {
-    if (initialDraft && initialDraft !== lastSyncedDraft) {
-      lastSyncedDraft = initialDraft;
-      rawDsl = initialDraft;
+    const key = `${projectId}:${sessionToken}`;
+    const incoming = initialDraft;
+    if (key !== boundSessionKey) {
+      boundSessionKey = key;
+      const decoded = decodeRuleDraft(incoming, RULE_PRESETS[0].config.vowels);
+      rawDsl = decoded.ruleSource;
+      config.vowels = [...decoded.vowels];
+      pauseInTempB = decoded.paused;
+      draftController.bindSession(projectId, sessionToken, serializeCurrentDraft());
     }
+  });
+
+  $effect(() => {
+    onRegisterDraftFlusher?.({
+      flush: () => draftController.flush(),
+      isDirtyOrFailed: () => draftController.isDirtyOrFailed(),
+      discardDirty: () => draftController.discardDirty(),
+    });
+    return () => {
+      onRegisterDraftFlusher?.(null);
+      draftController.dispose();
+    };
   });
 
   function syncDslFromControls() {
     rawDsl = buildDslFromVisual(config);
-    scheduleDraftAutosave(rawDsl);
+    scheduleDraftAutosave();
   }
 
   function applyPreset(preset: RulePreset) {
@@ -145,6 +218,7 @@
     } else {
       config.vowels = [...config.vowels, v];
     }
+    scheduleDraftAutosave();
   }
 
   function insertSegmentChip(seg: string) {
@@ -383,16 +457,35 @@
       <div class="dsl-preview-bar">
         <div class="dsl-left">
           <code class="dsl-code">{rawDsl}</code>
-          <span class="autosave-hint">
-            {autosavePending ? copy.autosavePending : copy.autosaveIdle}
+          <span
+            class={[
+              'autosave-hint',
+              draftStatus.state === 'error' && 'autosave-error',
+              draftStatus.state === 'saving' && 'autosave-saving',
+            ]}
+          >
+            {#if draftStatus.state === 'saving'}
+              {copy.autosaveSaving}
+            {:else if draftStatus.state === 'dirty'}
+              {copy.autosaveDirty}
+            {:else if draftStatus.state === 'error'}
+              {copy.autosaveError}
+            {:else}
+              {copy.autosaveIdle}
+            {/if}
           </span>
         </div>
         <div class="dsl-actions">
+          {#if draftStatus.state === 'error'}
+            <Button variant="danger" size="sm" onclick={() => void draftController.flush()}>
+              {copy.autosaveRetryBtn}
+            </Button>
+          {/if}
           <Button variant="ghost" size="sm" onclick={() => (showAdvancedDsl = !showAdvancedDsl)}>
             <Icons name="code" size={14} />
             <span>{showAdvancedDsl ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}</span>
           </Button>
-          <Button variant="primary" size="sm" onclick={() => onSaveDraft(rawDsl, false)}>
+          <Button variant="primary" size="sm" onclick={() => void saveDraftNow()}>
             {copy.wizardSaveDraftBtn}
           </Button>
         </div>
@@ -433,7 +526,7 @@
             label={copy.wizardRawDslLabel}
             bind:value={rawDsl}
             mono
-            oninput={() => scheduleDraftAutosave(rawDsl)}
+            oninput={() => scheduleDraftAutosave()}
           />
           <div class="advanced-actions">
             <Button variant="tinted" size="sm" onclick={syncDslFromControls}>
@@ -459,7 +552,10 @@
         <ChipToggle
           label={copy.sandboxTempBToggle}
           checked={pauseInTempB}
-          onclick={() => (pauseInTempB = !pauseInTempB)}
+          onclick={() => {
+            pauseInTempB = !pauseInTempB;
+            scheduleDraftAutosave();
+          }}
         />
         <ChipToggle
           label={copy.sandboxExtraPronToggle}
@@ -1044,6 +1140,15 @@
     width: 100%;
     font-size: 11.5px;
     color: var(--ink-muted);
+  }
+
+  .autosave-error {
+    color: var(--status-danger);
+    font-weight: 600;
+  }
+
+  .autosave-saving {
+    color: var(--brand-ink);
   }
 
   @container canvas (max-width: 920px) {
