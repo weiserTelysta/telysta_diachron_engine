@@ -305,14 +305,14 @@
         placeholder="pp, tt, kk"
         mono
       />
-      <div class="field-block">
-        <div class="block-label">{copy.phonSegModeLabel}</div>
-        <SegmentedControl
-          options={segOptions}
-          bind:value={segMode}
-          ariaLabel={copy.phonSegModeLabel}
-        />
-      </div>
+      <label class="field-block">
+        <span class="block-label">{copy.phonSegModeLabel}</span>
+        <select class="assign-select" bind:value={segMode}>
+          {#each segOptions as opt}
+            <option value={opt.value}>{opt.label}</option>
+          {/each}
+        </select>
+      </label>
     </div>
 
     <div class="footer-row">
@@ -419,7 +419,28 @@
 
     <!-- Instant Sound-Change Scratchpad (B03B) -->
     <section class="studio-card">
-      <h2 class="card-heading">{copy.scratchpadTitle}</h2>
+      <div class="scratch-head">
+        <div>
+          <h2 class="card-heading">{copy.scratchpadTitle}</h2>
+          <p class="scratch-desc">{copy.scratchpadDesc}</p>
+        </div>
+      </div>
+
+      <div class="scratch-rule-bar">
+        {#if snapshot.stageRules[0]}
+          <span class="rule-label">{copy.scratchpadActiveRule}:</span>
+          <code class="rule-code">{snapshot.stageRules[0].ruleSource}</code>
+        {:else}
+          <span class="rule-label">{copy.scratchpadNoRule}</span>
+        {/if}
+        <div class="sample-pills">
+          <span class="sample-lbl">{copy.scratchpadTrySample}:</span>
+          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'apa')}>apa</button>
+          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'upu')}>upu</button>
+          <button type="button" class="mini-sample" onclick={() => (scratchInput = 'shapa')}>shapa</button>
+        </div>
+      </div>
+
       <div class="scratch-row">
         <div class="scratch-input">
           <TextInput
@@ -688,6 +709,58 @@
     color: var(--ink-primary);
     font-family: var(--font-ui);
     font-size: 13px;
+  }
+
+  .scratch-desc {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  .scratch-rule-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    border: 1px solid var(--hairline-subtle);
+    font-size: 12px;
+  }
+
+  .rule-label,
+  .sample-lbl {
+    color: var(--ink-muted);
+  }
+
+  .rule-code {
+    font-weight: 600;
+    color: var(--brand-ink);
+  }
+
+  .sample-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .mini-sample {
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-elevated);
+    color: var(--brand-ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+  }
+
+  .mini-sample:hover {
+    background: var(--brand-wash);
+    border-color: var(--brand-ink);
   }
 
   .scratch-result {

@@ -89,6 +89,19 @@
     return snapshot.senses.filter((s) => s.lexemeId === lexemeId && !s.retired);
   }
 
+  function joinGlosses(lexemeId: string, lang: 'zh-CN' | 'en'): string {
+    return findSenses(lexemeId)
+      .map((s) => s.glosses[lang]?.trim())
+      .filter((v): v is string => Boolean(v))
+      .join(lang === 'zh-CN' ? '；' : '; ');
+  }
+
+  function formatRegister(raw: string | null | undefined): string {
+    if (!raw) return '';
+    const map = copy.registerTags as Record<string, string>;
+    return map[raw] ?? raw;
+  }
+
   function insertIpaSymbol(sym: string) {
     lexIpa = lexIpa.trim() ? `${lexIpa.trim()} ${sym}` : sym;
   }
@@ -255,24 +268,26 @@
               onclick={() => onSelectLexeme(lex)}
             >
               <td>
-                <strong class="spelling-cell">{lex.citationSpelling}</strong>
-                {#if findSenses(lex.id).length > 1}
-                  <span class="multi-badge">
-                    {interpolate(copy.sensesCountTag, { n: findSenses(lex.id).length })}
-                  </span>
-                {/if}
+                <div class="spelling-wrap">
+                  <strong class="spelling-cell">{lex.citationSpelling}</strong>
+                  {#if findSenses(lex.id).length > 1}
+                    <span class="multi-badge">
+                      {interpolate(copy.sensesCountTag, { n: findSenses(lex.id).length })}
+                    </span>
+                  {/if}
+                </div>
               </td>
               <td class="ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
               <td>
-                {#if findSenses(lex.id)[0]?.glosses['zh-CN']}
-                  {findSenses(lex.id)[0]?.glosses['zh-CN']}
+                {#if joinGlosses(lex.id, 'zh-CN')}
+                  {joinGlosses(lex.id, 'zh-CN')}
                 {:else}
                   <StatusBadge tone="muted" label={copy.missingTranslation} />
                 {/if}
               </td>
               <td>
-                {#if findSenses(lex.id)[0]?.glosses.en}
-                  {findSenses(lex.id)[0]?.glosses.en}
+                {#if joinGlosses(lex.id, 'en')}
+                  {joinGlosses(lex.id, 'en')}
                 {:else}
                   <StatusBadge tone="muted" label={copy.missingTranslation} />
                 {/if}
@@ -281,7 +296,7 @@
                 {#if findSenses(lex.id)[0]?.register}
                   <StatusBadge
                     tone={findSenses(lex.id)[0]?.register === 'auto_generated' ? 'compare' : 'muted'}
-                    label={findSenses(lex.id)[0]?.register ?? ''}
+                    label={formatRegister(findSenses(lex.id)[0]?.register)}
                   />
                 {:else}
                   <code>{lex.pos ?? '—'}</code>
@@ -419,16 +434,28 @@
     background: var(--brand-wash);
   }
 
+  .spelling-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+
   .spelling-cell {
     color: var(--brand-ink);
   }
 
   .multi-badge {
-    margin-left: 6px;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    flex-shrink: 0;
     font-size: 11px;
-    padding: 1px 6px;
+    font-weight: 500;
+    padding: 1px 7px;
     border-radius: var(--radius-pill);
     background: var(--brand-wash);
+    border: 1px solid var(--brand-border);
     color: var(--brand-ink);
   }
 

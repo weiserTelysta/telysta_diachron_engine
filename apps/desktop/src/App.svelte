@@ -106,6 +106,12 @@
     return snapshot?.senses.filter((s) => s.lexemeId === lexemeId && !s.retired) ?? [];
   }
 
+  function formatRegister(raw: string | null | undefined): string {
+    if (!raw) return '';
+    const map = copy.registerTags as Record<string, string>;
+    return map[raw] ?? raw;
+  }
+
   function findReferentLabel(refId: string | null): string | null {
     if (!refId || !snapshot) return null;
     const ref = snapshot.referents.find((r) => r.id === refId);
@@ -911,15 +917,18 @@
                   <div class="sense-head">
                     <strong>#{idx + 1}</strong>
                     {#if sense.register}
-                      <StatusBadge tone="muted" label={sense.register} />
+                      <StatusBadge
+                        tone={sense.register === 'auto_generated' ? 'compare' : 'muted'}
+                        label={formatRegister(sense.register)}
+                      />
                     {/if}
                   </div>
                   <div class="insp-kv">
-                    <span>zh-CN</span>
+                    <span>{copy.langLabelZh}</span>
                     <span>{sense.glosses['zh-CN'] ?? copy.missingTranslation}</span>
                   </div>
                   <div class="insp-kv">
-                    <span>en</span>
+                    <span>{copy.langLabelEn}</span>
                     <span>{sense.glosses.en ?? copy.missingTranslation}</span>
                   </div>
                   {#if sense.semanticNote}
@@ -933,24 +942,35 @@
 
               <div class="extra-sense-form">
                 <div class="insp-label">{copy.extraSenseTitle}</div>
-                <input
-                  type="text"
-                  class="insp-input"
-                  bind:value={extraSenseZh}
-                  placeholder={copy.glossZhPlaceholder}
-                />
-                <input
-                  type="text"
-                  class="insp-input"
-                  bind:value={extraSenseEn}
-                  placeholder={copy.glossEnPlaceholder}
-                />
-                <input
-                  type="text"
-                  class="insp-input"
-                  bind:value={extraSenseNote}
-                  placeholder={copy.semanticNotePlaceholder}
-                />
+                <div class="sense-input-pair">
+                  <label class="insp-field">
+                    <span>{copy.langLabelZh}</span>
+                    <input
+                      type="text"
+                      class="insp-input"
+                      bind:value={extraSenseZh}
+                      placeholder={copy.glossZhPlaceholder}
+                    />
+                  </label>
+                  <label class="insp-field">
+                    <span>{copy.langLabelEn}</span>
+                    <input
+                      type="text"
+                      class="insp-input"
+                      bind:value={extraSenseEn}
+                      placeholder={copy.glossEnPlaceholder}
+                    />
+                  </label>
+                </div>
+                <label class="insp-field">
+                  <span>{copy.semanticNoteLabel}</span>
+                  <input
+                    type="text"
+                    class="insp-input"
+                    bind:value={extraSenseNote}
+                    placeholder={copy.semanticNotePlaceholder}
+                  />
+                </label>
                 <Button
                   variant="tinted"
                   size="sm"
@@ -1408,9 +1428,15 @@
   .extra-sense-form {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding-top: 8px;
+    gap: 8px;
+    padding-top: 10px;
     border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .sense-input-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .insp-kv {
