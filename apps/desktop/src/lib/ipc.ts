@@ -147,6 +147,14 @@ export interface PersistedTempCandidate {
   ruleSource: string;
   vowels: string[];
   paused: boolean;
+  digest: string;
+}
+
+export interface AdoptCandidateRequest {
+  operationId: string;
+  expectedRevision: string;
+  candidateId: string;
+  candidateDigest: string;
 }
 
 export interface PersistedCanonRule {
@@ -179,6 +187,8 @@ export interface WatchedPassageEval {
   currentSpelling: string;
   formalAPronunciation: string | null;
   tempBPronunciation: string | null;
+  formalAEvalError?: string | null;
+  tempBEvalError?: string | null;
   currentReferentId: string | null;
   spellingChanged: boolean;
   pronunciationChangedVsBaseline: boolean;
@@ -410,8 +420,8 @@ export const ipc = {
   startTempCandidate: (label: string, ruleSource: string, vowels: string[], paused: boolean) =>
     invoke<ProjectSnapshot>('start_temp_candidate', { label, ruleSource, vowels, paused }),
   discardTempCandidate: () => invoke<ProjectSnapshot>('discard_temp_candidate'),
-  adoptTempCandidate: (operationId: string) =>
-    invoke<ProjectSnapshot>('adopt_temp_candidate', { operationId }),
+  adoptTempCandidate: (req: AdoptCandidateRequest) =>
+    invoke<CommitReceipt>('adopt_temp_candidate', { req }),
   evaluateWatchedPassages: () => invoke<WatchedPassageEval[]>('evaluate_watched_passages'),
   updatePhonology: (profile: PhonologyProfile) =>
     invoke<ProjectSnapshot>('update_phonology', { profile }),

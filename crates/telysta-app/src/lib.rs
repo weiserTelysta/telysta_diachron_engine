@@ -26,7 +26,9 @@ use telysta_core::phonology::{
 use telysta_core::sound_change::{SoundChangeRule, StepResult};
 use telysta_core::variant::VariantRuleSet;
 use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
-pub use telysta_storage::{CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore};
+pub use telysta_storage::{
+    AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -265,6 +267,10 @@ pub struct WatchedPassageEval {
     pub current_spelling: String,
     pub formal_a_pronunciation: Option<String>,
     pub temp_b_pronunciation: Option<String>,
+    #[serde(default)]
+    pub formal_a_eval_error: Option<String>,
+    #[serde(default)]
+    pub temp_b_eval_error: Option<String>,
     pub current_referent_id: Option<ReferentId>,
     pub spelling_changed: bool,
     pub pronunciation_changed_vs_baseline: bool,
@@ -300,35 +306,43 @@ fn eval_ipa_with_rule(
     rule_source: Option<&str>,
     vowels: &[String],
     active: bool,
-) -> Option<String> {
-    let raw = underlying?.trim();
-    if raw.is_empty() {
-        return None;
-    }
+) -> Result<Option<String>, String> {
+    let Some(raw) = underlying.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
     let tokens: Vec<String> = if raw.contains(' ') {
         raw.split_whitespace().map(str::to_string).collect()
     } else {
         raw.chars().map(|c| c.to_string()).collect()
     };
     if !active {
-        return Some(tokens.join(" "));
+        return Ok(Some(tokens.join(" ")));
     }
     let Some(src) = rule_source else {
-        return Some(tokens.join(" "));
+        return Ok(Some(tokens.join(" ")));
     };
-    let vowel_set: BTreeSet<String> = vowels.iter().cloned().collect();
+    let vowel_set: BTreeSet<String> = vowels
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
     match SoundChangeRule::parse_minimal(
         RuleId::new("rul_watch").unwrap(),
         EventId::new("evt_watch").unwrap(),
         src,
         &vowel_set,
     ) {
-        Ok(rule) => Some(rule.apply(&tokens).output.join(" ")),
-        Err(_) => Some(tokens.join(" ")),
+        Ok(rule) => Ok(Some(rule.apply(&tokens).output.join(" "))),
+        Err(diag) => Err(diag
+            .params
+            .get("detail")
+            .cloned()
+            .unwrap_or_else(|| "rule_parse_error".into())),
     }
 }
 
 /// Evaluate all `WatchedPassage` entries strictly against their checked attributes (`A06`, `C23`).
+/// Parse errors on active Formal A or Temp B rules are surfaced explicitly (NEVER silently masked as original IPA).
 pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<WatchedPassageEval> {
     let formal_rule = snap.stage_rules.first();
     let temp_b = snap.temp_candidate.as_ref();
@@ -343,24 +357,41 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
                 .and_then(|lid| snap.lexemes.iter().find(|l| &l.id == lid));
             let underlying = lex.and_then(|l| l.underlying_ipa.as_deref());
 
-            let formal_a_pron = eval_ipa_with_rule(
+            let (formal_a_pron, formal_a_eval_error) = match eval_ipa_with_rule(
                 underlying,
                 formal_rule.map(|r| r.rule_source.as_str()),
                 formal_rule.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
                 formal_rule.map(|r| r.active).unwrap_or(false),
-            );
-            let temp_b_pron = temp_b.and_then(|b| {
-                eval_ipa_with_rule(underlying, Some(&b.rule_source), &b.vowels, !b.paused)
-            });
+            ) {
+                Ok(val) => (val, None),
+                Err(reason) => (None, Some(reason)),
+            };
+            let (temp_b_pron, temp_b_eval_error) = match temp_b {
+                None => (None, None),
+                Some(b) => {
+                    match eval_ipa_with_rule(underlying, Some(&b.rule_source), &b.vowels, !b.paused)
+                    {
+                        Ok(val) => (val, None),
+                        Err(reason) => (None, Some(reason)),
+                    }
+                }
+            };
 
             let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
-            let pronunciation_changed_vs_baseline =
-                w.watch_pronunciation && formal_a_pron != w.baseline_pronunciation;
-            let pronunciation_differs_a_vs_b =
-                w.watch_pronunciation && temp_b_pron.is_some() && temp_b_pron != formal_a_pron;
+            let pron_eval_failed = w.watch_pronunciation
+                && (formal_a_eval_error.is_some() || temp_b_eval_error.is_some());
+            let pronunciation_changed_vs_baseline = w.watch_pronunciation
+                && formal_a_eval_error.is_none()
+                && formal_a_pron != w.baseline_pronunciation;
+            let pronunciation_differs_a_vs_b = w.watch_pronunciation
+                && formal_a_eval_error.is_none()
+                && temp_b_eval_error.is_none()
+                && temp_b_pron.is_some()
+                && temp_b_pron != formal_a_pron;
             let referent_changed = w.watch_referent && occ.referent_id != w.baseline_referent_id;
             let any_watched_alert = occ.needs_review
                 || spelling_changed
+                || pron_eval_failed
                 || pronunciation_changed_vs_baseline
                 || pronunciation_differs_a_vs_b
                 || referent_changed;
@@ -376,6 +407,8 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
                 current_spelling: occ.surface.clone(),
                 formal_a_pronunciation: formal_a_pron,
                 temp_b_pronunciation: temp_b_pron,
+                formal_a_eval_error,
+                temp_b_eval_error,
                 current_referent_id: occ.referent_id.clone(),
                 spelling_changed,
                 pronunciation_changed_vs_baseline,
@@ -815,10 +848,9 @@ impl AppSession {
 
     pub fn adopt_temp_candidate(
         &mut self,
-        operation_id: OperationId,
-    ) -> Result<ProjectSnapshot, Diagnostic> {
-        self.store_mut()?.adopt_temp_candidate(operation_id)?;
-        self.snapshot()
+        req: AdoptCandidateRequest,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        self.store_mut()?.adopt_temp_candidate(req)
     }
 
     pub fn evaluate_watched_passages(&self) -> Result<Vec<WatchedPassageEval>, Diagnostic> {
@@ -1054,6 +1086,35 @@ mod tests {
         assert!(pron_watch.any_watched_alert);
         assert!(!sp_watch.any_watched_alert);
         assert!(!ref_watch.any_watched_alert);
+
+        // Staging a BROKEN Temp B rule MUST surface an explicit temp_b_eval_error instead of
+        // silently falling back to original IPA, while keeping Formal A intact (`C10`, `C23`)!
+        let snap_bad = session
+            .start_temp_candidate(
+                "Broken B".into(),
+                "p,t,k -> b,d / V _ V".into(),
+                vec!["a".into(), "u".into()],
+                false,
+            )
+            .unwrap();
+        let with_broken = session.evaluate_watched_passages().unwrap();
+        let broken_pron = with_broken.iter().find(|w| w.watch_pronunciation).unwrap();
+        assert_eq!(broken_pron.formal_a_pronunciation.as_deref(), Some("a b a"));
+        assert!(broken_pron.temp_b_pronunciation.is_none());
+        assert!(broken_pron.temp_b_eval_error.is_some());
+        assert!(broken_pron.any_watched_alert);
+
+        // Attempting to adopt the broken candidate via AppSession MUST fail without advancing revision
+        let bad_cand = snap_bad.temp_candidate.unwrap();
+        let adopt_err = session
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: bad_cand.base_revision,
+                candidate_id: bad_cand.id,
+                candidate_digest: bad_cand.digest,
+            })
+            .unwrap_err();
+        assert_eq!(adopt_err.code, DiagnosticCode::InvalidInput);
 
         session.close_project().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

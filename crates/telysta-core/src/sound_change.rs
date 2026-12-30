@@ -144,21 +144,25 @@ impl SoundChangeRule {
     ) -> Result<Self, Diagnostic> {
         let trimmed = source.trim();
         let (core, env_part) = trimmed.split_once('/').ok_or_else(|| {
-            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("reason", "missing_slash")
+            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "missing_slash")
         })?;
         let (lhs, rhs) = core.split_once("->").ok_or_else(|| {
-            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("reason", "missing_arrow")
+            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "missing_arrow")
         })?;
         let (left_raw, right_raw) = env_part.split_once('_').ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InvalidInput)
-                .with_param("reason", "missing_underscore")
+                .with_param("detail", "missing_underscore")
         })?;
 
         let parse_seq = |s: &str| -> Result<Vec<String>, Diagnostic> {
+            if s.contains(',') {
+                return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "unsupported_comma_class_in_minimal_rule"));
+            }
             let tokens: Vec<String> = s.split_whitespace().map(str::to_string).collect();
             if tokens.is_empty() {
                 return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
-                    .with_param("reason", "empty_rule_side"));
+                    .with_param("detail", "empty_rule_side"));
             }
             if tokens.len() == 1 && (tokens[0] == "0" || tokens[0] == "∅") {
                 return Ok(Vec::new());
@@ -168,11 +172,19 @@ impl SoundChangeRule {
 
         let parse_ctx = |raw: &str| -> Result<ContextMatcher, Diagnostic> {
             let t = raw.trim();
+            if t.contains(',') {
+                return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "unsupported_comma_context_in_minimal_rule"));
+            }
             if t.is_empty() || t == "*" {
                 Ok(ContextMatcher::Any)
             } else if t == "#" {
                 Ok(ContextMatcher::WordBoundary)
             } else if t == "V" {
+                if vowels.is_empty() {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "empty_vowel_class"));
+                }
                 Ok(ContextMatcher::SegmentClass {
                     class_name: "V".into(),
                     members: vowels.clone(),
@@ -183,12 +195,16 @@ impl SoundChangeRule {
                 })
             } else {
                 Err(Diagnostic::error(DiagnosticCode::InvalidInput)
-                    .with_param("reason", "invalid_context"))
+                    .with_param("detail", "invalid_context"))
             }
         };
 
         let target = parse_seq(lhs)?;
         let replacement = parse_seq(rhs)?;
+        if target.is_empty() && replacement.is_empty() {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "empty_target_and_replacement"));
+        }
         let left = parse_ctx(left_raw)?;
         let right = parse_ctx(right_raw)?;
 

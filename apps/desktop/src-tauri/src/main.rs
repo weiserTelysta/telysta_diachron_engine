@@ -2,12 +2,12 @@
 
 use std::sync::Mutex;
 use telysta_app::{
-    ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo, ProjectSnapshot,
-    ReferenceCatalog, WatchedPassageEval,
+    AdoptCandidateRequest, ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo,
+    ProjectSnapshot, ReferenceCatalog, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
-use telysta_core::id::{BlockId, EditionId, LexemeId, OperationId, ProjectId, RevisionId};
+use telysta_core::id::{BlockId, EditionId, LexemeId, ProjectId, RevisionId};
 use telysta_core::phonology::{
     LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
 };
@@ -198,12 +198,9 @@ fn discard_temp_candidate(
 #[tauri::command]
 fn adopt_temp_candidate(
     state: tauri::State<'_, AppState>,
-    operation_id: String,
-) -> Result<ProjectSnapshot, Diagnostic> {
-    let op = OperationId::new(operation_id).map_err(|detail| {
-        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
-    })?;
-    lock_session(&state)?.adopt_temp_candidate(op)
+    req: AdoptCandidateRequest,
+) -> Result<CommitReceipt, Diagnostic> {
+    lock_session(&state)?.adopt_temp_candidate(req)
 }
 
 #[tauri::command]

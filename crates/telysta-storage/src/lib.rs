@@ -5,7 +5,9 @@ pub mod schema;
 pub mod store;
 
 pub use schema::SUPPORTED_SCHEMA_VERSION;
-pub use store::{CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore};
+pub use store::{
+    AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore,
+};
 
 #[cfg(test)]
 mod tests {
@@ -532,7 +534,7 @@ mod tests {
         assert_eq!(store.current_revision().unwrap(), rev0);
 
         // Start Temp B pinned to rev0, then advance Formal A -> adopting stale B MUST fail!
-        store
+        let stale_b = store
             .start_temp_candidate("Pause R", "p -> b / V _ V", vec!["a".into()], true)
             .unwrap();
         store
@@ -544,26 +546,112 @@ mod tests {
             })
             .unwrap();
         let stale_err = store
-            .adopt_temp_candidate(OperationId::generate())
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: stale_b.base_revision.clone(),
+                candidate_id: stale_b.id.clone(),
+                candidate_digest: stale_b.digest.clone(),
+            })
             .expect_err("stale temp candidate must be rejected");
         assert_eq!(stale_err.code, DiagnosticCode::StalePreviewRejected);
 
-        // Re-create Temp B at latest revision and adopt cleanly into Formal A
-        store
+        // Illegal rule in direct UpsertStageRule MUST be rejected before creating any formal revision
+        let rev_before_illegal = store.current_revision().unwrap();
+        let bad_upsert = store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev_before_illegal.clone(),
+                summary: "illegal rule".into(),
+                mutations: vec![Mutation::UpsertStageRule(
+                    telysta_core::entity::PersistedRuleConfig {
+                        id: telysta_core::id::RuleId::new("rul_bad").unwrap(),
+                        label: "Broken".into(),
+                        rule_source: "p,t,k -> b,d / V _ V".into(),
+                        vowels: vec!["a".into()],
+                        active: true,
+                    },
+                )],
+            })
+            .expect_err("illegal formal rule must be rejected");
+        assert_eq!(bad_upsert.code, DiagnosticCode::InvalidInput);
+        assert_eq!(store.current_revision().unwrap(), rev_before_illegal);
+
+        // Illegal rule staged in Temp B MUST be rejected on adoption without advancing formal revision
+        let bad_b = store
             .start_temp_candidate(
-                "Adopt Voicing",
+                "Broken B",
+                "p,t,k -> b,d / V _ V",
+                vec!["a".into(), "u".into()],
+                false,
+            )
+            .unwrap();
+        let bad_adopt = store
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: bad_b.base_revision.clone(),
+                candidate_id: bad_b.id.clone(),
+                candidate_digest: bad_b.digest.clone(),
+            })
+            .expect_err("broken candidate must never enter formal revision");
+        assert_eq!(bad_adopt.code, DiagnosticCode::InvalidInput);
+        assert_eq!(store.current_revision().unwrap(), rev_before_illegal);
+        assert!(store.snapshot().unwrap().stage_rules.is_empty());
+
+        // Same-base candidate swap: stage B1, replace with B2, replay adopt for B1 -> MUST be rejected!
+        let b1 = store
+            .start_temp_candidate("B1", "p -> b / V _ V", vec!["a".into()], false)
+            .unwrap();
+        let b2 = store
+            .start_temp_candidate(
+                "Adopt Voicing B2",
                 "p -> b / V _ V",
                 vec!["a".into(), "u".into()],
                 false,
             )
             .unwrap();
-        let receipt = store.adopt_temp_candidate(OperationId::generate()).unwrap();
+        assert_ne!(b1.id, b2.id);
+        let swap_err = store
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: b1.base_revision.clone(),
+                candidate_id: b1.id.clone(),
+                candidate_digest: b1.digest.clone(),
+            })
+            .expect_err("adopting replaced B1 must be rejected");
+        assert_eq!(swap_err.code, DiagnosticCode::StalePreviewRejected);
+
+        // Adopt B2 cleanly with explicit op_id -> then retry SAME op_id & request -> returns ORIGINAL receipt!
+        let adopt_op = OperationId::generate();
+        let adopt_req = AdoptCandidateRequest {
+            operation_id: adopt_op.clone(),
+            expected_revision: b2.base_revision.clone(),
+            candidate_id: b2.id.clone(),
+            candidate_digest: b2.digest.clone(),
+        };
+        let receipt = store.adopt_temp_candidate(adopt_req.clone()).unwrap();
         assert!(!receipt.replayed);
         let snap = store.snapshot().unwrap();
         assert!(snap.temp_candidate.is_none());
         assert_eq!(snap.stage_rules.len(), 1);
         assert_eq!(snap.stage_rules[0].rule_source, "p -> b / V _ V");
         assert!(snap.stage_rules[0].active);
+
+        // Idempotent lost-receipt retry MUST return original receipt (NOT no_temp_candidate!)
+        let replayed = store.adopt_temp_candidate(adopt_req).unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(replayed.revision_id, receipt.revision_id);
+        assert_eq!(replayed.operation_id, adopt_op);
+
+        // Reusing same operation_id with different candidate digest MUST fail IdempotentKeyPayloadMismatch
+        let mismatch = store
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: adopt_op,
+                expected_revision: b1.base_revision,
+                candidate_id: b1.id,
+                candidate_digest: b1.digest,
+            })
+            .expect_err("mismatched payload for reused op_id must be rejected");
+        assert_eq!(mismatch.code, DiagnosticCode::IdempotentKeyPayloadMismatch);
 
         // Formal undo reverts the adopted stage rule cleanly
         store.undo_formal().unwrap();

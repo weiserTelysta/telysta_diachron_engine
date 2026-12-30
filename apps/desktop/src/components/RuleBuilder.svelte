@@ -47,11 +47,13 @@
     lexemes: Lexeme[];
     initialDraft: string;
     tempCandidate: PersistedTempCandidate | null;
+    adoptedRefreshLockRev?: string | null;
     onSaveDraft: (req: DraftSaveRequest, silent?: boolean) => Promise<void>;
     onRegisterDraftFlusher?: (handle: DraftFlusherHandle | null) => void;
     onStartTempB: (label: string, ruleSource: string, vowels: string[], paused: boolean) => void;
     onDiscardTempB: () => void;
     onAdoptTempB: () => void;
+    onRetryAdoptRefresh?: () => void;
   }
 
   let {
@@ -61,11 +63,13 @@
     lexemes,
     initialDraft,
     tempCandidate,
+    adoptedRefreshLockRev = null,
     onSaveDraft,
     onRegisterDraftFlusher,
     onStartTempB,
     onDiscardTempB,
     onAdoptTempB,
+    onRetryAdoptRefresh,
   }: Props = $props();
 
   const copy = $derived(t(locale));
@@ -492,32 +496,46 @@
       </div>
 
       <!-- Persisted Formal A vs Temp Candidate B Workflow (A06 / C04 / C12) -->
-      <div class="candidate-bar">
-        {#if tempCandidate}
+      {#if adoptedRefreshLockRev}
+        <div class="candidate-bar">
           <StatusBadge
-            tone="compare"
-            label={interpolate(copy.candidateActiveBanner, {
-              rev: tempCandidate.baseRevision.slice(0, 10),
+            tone="warn"
+            label={interpolate(copy.adoptRefreshFailedBanner, {
+              rev: adoptedRefreshLockRev.slice(0, 12),
             })}
           />
-          <div class="candidate-actions">
-            <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
-              {copy.candidateDiscardBtn}
-            </Button>
-            <Button variant="primary" size="sm" onclick={onAdoptTempB}>
-              {copy.candidateAdoptBtn}
-            </Button>
-          </div>
-        {:else}
-          <Button
-            variant="tinted"
-            size="sm"
-            onclick={() => onStartTempB(rawDsl, rawDsl, [...config.vowels], pauseInTempB)}
-          >
-            {copy.candidateStartBtn}
+          <Button variant="primary" size="sm" onclick={() => onRetryAdoptRefresh?.()}>
+            {copy.adoptRetryRefreshBtn}
           </Button>
-        {/if}
-      </div>
+        </div>
+      {:else}
+        <div class="candidate-bar">
+          {#if tempCandidate}
+            <StatusBadge
+              tone="compare"
+              label={interpolate(copy.candidateActiveBanner, {
+                rev: tempCandidate.baseRevision.slice(0, 10),
+              })}
+            />
+            <div class="candidate-actions">
+              <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
+                {copy.candidateDiscardBtn}
+              </Button>
+              <Button variant="primary" size="sm" onclick={onAdoptTempB}>
+                {copy.candidateAdoptBtn}
+              </Button>
+            </div>
+          {:else}
+            <Button
+              variant="tinted"
+              size="sm"
+              onclick={() => onStartTempB(rawDsl, rawDsl, [...config.vowels], pauseInTempB)}
+            >
+              {copy.candidateStartBtn}
+            </Button>
+          {/if}
+        </div>
+      {/if}
 
       {#if showAdvancedDsl}
         <div class="advanced-box">

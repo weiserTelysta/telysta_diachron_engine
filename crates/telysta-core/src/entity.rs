@@ -125,6 +125,10 @@ pub struct PersistedTempCandidate {
     pub rule_source: String,
     pub vowels: Vec<String>,
     pub paused: bool,
+    /// Deterministic SHA-256 content digest computed over `(id, base_revision, label, rule_source, vowels, paused)`
+    /// so adoption strictly verifies the exact reviewed candidate (`C12`, `C16`).
+    #[serde(default)]
+    pub digest: String,
 }
 
 /// Persisted worldbuilding Canon constraint bound to a specific occurrence & attribute (`A05` / `C01`).

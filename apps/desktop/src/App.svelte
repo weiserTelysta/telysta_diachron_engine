@@ -11,6 +11,10 @@
   import WriterView from './views/WriterView.svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { formatDiagnostic, interpolate, t, type EngineInfo, type UiLocale } from './lib/i18n';
+  import {
+    createCandidateAdoptGuard,
+    type CandidateAdoptOutcome,
+  } from './lib/candidateAdopt';
   import type { DraftFlushResult, DraftSaveRequest } from './lib/draftController';
   import type { LexemeCommitOutcome, LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
@@ -43,6 +47,9 @@
   let catalog = $state<ReferenceCatalog>({ swadesh100: [], ipaCatalog: [], stylePresets: [] });
   let snapshot = $state<ProjectSnapshot | null>(null);
   let watchedEvals = $state<WatchedPassageEval[]>([]);
+  let watchedEvalError = $state<string | null>(null);
+  let adoptedRefreshLockRev = $state<string | null>(null);
+  const candidateAdoptGuard = createCandidateAdoptGuard(() => generateId('op'));
   let diskConfirmed = $state(false);
   let notice = $state<{ tone: 'ok' | 'danger' | 'warn'; text: string } | null>(null);
 
@@ -199,12 +206,15 @@
   async function syncWatched() {
     if (!snapshot) {
       watchedEvals = [];
+      watchedEvalError = null;
       return;
     }
     try {
       watchedEvals = await ipc.evaluateWatchedPassages();
-    } catch {
-      watchedEvals = [];
+      watchedEvalError = null;
+    } catch (err) {
+      // NEVER silently pretend zero alerts when evaluation fails (`C23`)!
+      watchedEvalError = isDiagnostic(err) ? formatDiagnostic(locale, err) : String(err);
     }
   }
 
@@ -308,6 +318,9 @@
         await ipc.closeProject();
         snapshot = null;
         watchedEvals = [];
+        watchedEvalError = null;
+        adoptedRefreshLockRev = null;
+        candidateAdoptGuard.reset();
         selectedOccurrenceId = null;
         selectedLexemeId = null;
         diskConfirmed = false;
@@ -670,13 +683,58 @@
     }
   }
 
-  async function handleAdoptTempB() {
-    try {
-      notice = null;
-      await applySnapshot(await ipc.adoptTempCandidate(generateId('op')));
+  async function handleAdoptTempB(): Promise<CandidateAdoptOutcome | null> {
+    if (!snapshot?.tempCandidate) return null;
+    const cand = snapshot.tempCandidate;
+    notice = null;
+    const result = await candidateAdoptGuard.adopt(
+      {
+        expectedRevision: cand.baseRevision,
+        candidateId: cand.id,
+        candidateDigest: cand.digest,
+      },
+      async (req) => {
+        let receipt;
+        try {
+          receipt = await ipc.adoptTempCandidate(req);
+        } catch (err) {
+          showError(err);
+          return { status: 'adopt_failed', error: err };
+        }
+        try {
+          await refreshSnapshot();
+          adoptedRefreshLockRev = null;
+          notice = { tone: 'ok', text: copy.noticeCandidateAdopted };
+          return {
+            status: 'adopted',
+            revisionId: receipt.revisionId,
+            replayed: receipt.replayed,
+          };
+        } catch (err) {
+          adoptedRefreshLockRev = receipt.revisionId;
+          showError(err);
+          return {
+            status: 'adopted_refresh_failed',
+            revisionId: receipt.revisionId,
+            replayed: receipt.replayed,
+            error: err,
+          };
+        }
+      },
+    );
+    if (result.status === 'blocked_locked') {
+      adoptedRefreshLockRev = result.revisionId;
+      return null;
+    }
+    return result;
+  }
+
+  async function handleRetryAdoptRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      candidateAdoptGuard.markRefreshRecovered();
+      adoptedRefreshLockRev = null;
       notice = { tone: 'ok', text: copy.noticeCandidateAdopted };
-    } catch (err) {
-      showError(err);
     }
   }
 
@@ -942,6 +1000,8 @@
             {locale}
             {snapshot}
             {watchedEvals}
+            {watchedEvalError}
+            onRetryWatched={syncWatched}
             {selectedOccurrenceId}
             onSelectOccurrence={selectOccurrence}
             onCommitNewBlock={handleCommitBlock}
@@ -982,11 +1042,13 @@
             lexemes={snapshot.lexemes}
             initialDraft={activeDraftContent}
             tempCandidate={snapshot.tempCandidate}
+            {adoptedRefreshLockRev}
             onSaveDraft={handleSaveRuleDraft}
             onRegisterDraftFlusher={registerDraftFlusher}
             onStartTempB={handleStartTempB}
             onDiscardTempB={handleDiscardTempB}
-            onAdoptTempB={handleAdoptTempB}
+            onAdoptTempB={() => void handleAdoptTempB()}
+            onRetryAdoptRefresh={() => void handleRetryAdoptRefresh()}
           />
         {:else}
           <EditionsView

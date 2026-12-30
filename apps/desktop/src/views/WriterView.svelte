@@ -18,6 +18,8 @@
     locale: UiLocale;
     snapshot: ProjectSnapshot;
     watchedEvals: WatchedPassageEval[];
+    watchedEvalError?: string | null;
+    onRetryWatched?: () => void;
     selectedOccurrenceId: string | null;
     onSelectOccurrence: (occ: Occurrence) => void;
     onCommitNewBlock: (kind: BlockKind, rawText: string, surface: string) => void;
@@ -31,6 +33,8 @@
     locale,
     snapshot,
     watchedEvals,
+    watchedEvalError = null,
+    onRetryWatched,
     selectedOccurrenceId,
     onSelectOccurrence,
     onCommitNewBlock,
@@ -78,6 +82,10 @@
   function jumpToWatched(occurrenceId: string) {
     const found = snapshot.occurrences.find((o) => o.id === occurrenceId);
     if (found) onSelectOccurrence(found);
+  }
+
+  function hasWatchEvalError(w: WatchedPassageEval): boolean {
+    return Boolean(w.formalAEvalError || w.tempBEvalError);
   }
 </script>
 
@@ -209,9 +217,18 @@
         </div>
       </div>
 
-      {#if watchedEvals.length === 0}
+      {#if watchedEvalError}
+        <div class="watched-error-bar" role="alert">
+          <StatusBadge tone="danger" label={copy.watchedRequestFailed} />
+          <Button variant="secondary" size="sm" onclick={() => onRetryWatched?.()}>
+            {copy.watchedRetryBtn}
+          </Button>
+        </div>
+      {/if}
+
+      {#if watchedEvals.length === 0 && !watchedEvalError}
         <p class="empty-inline">{copy.watchedEmpty}</p>
-      {:else}
+      {:else if watchedEvals.length > 0}
         <div class="watched-list">
           {#each watchedEvals as w}
             <button
@@ -228,7 +245,9 @@
                   {#if w.watchPronunciation}
                     <span class="attr-chip ipa-text">
                       {copy.sandboxCanonPron}: /{w.formalAPronunciation ?? '?'}/
-                      {#if w.tempBPronunciation}
+                      {#if w.tempBEvalError}
+                        → B: !
+                      {:else if w.tempBPronunciation}
                         → B: /{w.tempBPronunciation}/
                       {/if}
                     </span>
@@ -239,7 +258,7 @@
                 </div>
               </div>
               <StatusBadge
-                tone={w.needsReview
+                tone={w.needsReview || hasWatchEvalError(w)
                   ? 'danger'
                   : w.pronunciationDiffersAVsB
                     ? 'compare'
@@ -248,11 +267,13 @@
                       : 'ok'}
                 label={w.needsReview
                   ? copy.needsReviewTag
-                  : w.pronunciationDiffersAVsB
-                    ? copy.watchedDiffB
-                    : w.anyWatchedAlert
-                      ? copy.watchedChanged
-                      : copy.watchedOk}
+                  : hasWatchEvalError(w)
+                    ? copy.watchedEvalError
+                    : w.pronunciationDiffersAVsB
+                      ? copy.watchedDiffB
+                      : w.anyWatchedAlert
+                        ? copy.watchedChanged
+                        : copy.watchedOk}
               />
             </button>
           {/each}
@@ -576,6 +597,18 @@
   .attr-chip {
     font-size: 11.5px;
     color: var(--ink-secondary);
+  }
+
+  .watched-error-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-danger-bg);
+    border: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
   }
 
   .empty-card {

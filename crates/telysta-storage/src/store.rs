@@ -6,7 +6,7 @@ use crate::schema::{check_or_init_schema, configure_connection};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use telysta_core::choices::FormAttribute;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
@@ -16,10 +16,11 @@ use telysta_core::entity::{
     ReferentKind, Sense, WatchedPassage, WorkingDraft,
 };
 use telysta_core::id::{
-    BlockId, CandidateId, ConstraintId, DocumentId, EditionId, LexemeId, OccurrenceId, OperationId,
-    ProjectId, ReferentId, RevisionId, RuleId, SenseId, WatchId,
+    BlockId, CandidateId, ConstraintId, DocumentId, EditionId, EventId, LexemeId, OccurrenceId,
+    OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, WatchId,
 };
 use telysta_core::phonology::PhonologyProfile;
+use telysta_core::sound_change::SoundChangeRule;
 
 pub const MAX_SESSION_UNDO: usize = 50;
 
@@ -57,6 +58,66 @@ pub struct CommitReceipt {
     pub operation_id: OperationId,
     pub revision_id: RevisionId,
     pub replayed: bool,
+}
+
+/// Strictly bound candidate adoption request (`C04`, `C12`, `C16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdoptCandidateRequest {
+    pub operation_id: OperationId,
+    pub expected_revision: RevisionId,
+    pub candidate_id: CandidateId,
+    pub candidate_digest: String,
+}
+
+/// Validates that a formal stage sound-change rule parses cleanly with non-empty vowel class
+/// whenever `V` is referenced. Broken rules may live in drafts/temp candidates but MUST NEVER
+/// enter formal authoritative revisions (`C04`, `C10`, `C12`).
+pub fn validate_formal_stage_rule(rule_source: &str, vowels: &[String]) -> Result<(), Diagnostic> {
+    let vowel_set: BTreeSet<String> = vowels
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let rule_id = RuleId::new("rul_validate")
+        .map_err(|d| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", d))?;
+    let event_id = EventId::new("evt_validate")
+        .map_err(|d| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", d))?;
+    let _ = SoundChangeRule::parse_minimal(rule_id, event_id, rule_source, &vowel_set)?;
+    Ok(())
+}
+
+/// Deterministic content digest of a temporary candidate (`C12`, `C16`).
+pub fn compute_candidate_digest(
+    id: &CandidateId,
+    base_revision: &RevisionId,
+    label: &str,
+    rule_source: &str,
+    vowels: &[String],
+    paused: bool,
+) -> Result<String, Diagnostic> {
+    #[derive(Serialize)]
+    struct CanonicalCandidate<'a> {
+        id: &'a str,
+        base_revision: &'a str,
+        label: &'a str,
+        rule_source: &'a str,
+        vowels: &'a [String],
+        paused: bool,
+    }
+    let payload = CanonicalCandidate {
+        id: id.as_str(),
+        base_revision: base_revision.as_str(),
+        label,
+        rule_source,
+        vowels,
+        paused,
+    };
+    let bytes = serde_json::to_vec(&payload)
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 fn is_zero_u64(v: &u64) -> bool {
@@ -262,8 +323,15 @@ impl ProjectStore {
         })
     }
 
-    /// Atomically commits mutations with idempotency and expected-revision CAS (`C16`, `C18`).
+    /// Atomically commits mutations with idempotency, formal rule validation, and expected-revision CAS (`C04`, `C10`, `C16`, `C18`).
     pub fn commit_operation(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
+        // 0. Validate formal stage rules BEFORE touching receipts or database state (`C04`, `C10`).
+        for mutation in &req.mutations {
+            if let Mutation::UpsertStageRule(rule) = mutation {
+                validate_formal_stage_rule(&rule.rule_source, &rule.vowels)?;
+            }
+        }
+
         let digest = compute_digest(&req.mutations)?;
 
         // 1. Check idempotency receipt BEFORE CAS so lost-receipt retries return original receipt.
@@ -562,13 +630,19 @@ impl ProjectStore {
         paused: bool,
     ) -> Result<PersistedTempCandidate, Diagnostic> {
         let base_revision = self.current_revision()?;
+        let id = CandidateId::generate();
+        let label = label.into();
+        let rule_source = rule_source.into();
+        let digest =
+            compute_candidate_digest(&id, &base_revision, &label, &rule_source, &vowels, paused)?;
         let candidate = PersistedTempCandidate {
-            id: CandidateId::generate(),
-            label: label.into(),
+            id,
+            label,
             base_revision,
-            rule_source: rule_source.into(),
+            rule_source,
             vowels,
             paused,
+            digest,
         };
         let vowels_json = serde_json::to_string(&candidate.vowels)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
@@ -612,37 +686,151 @@ impl ProjectStore {
         Ok(rows > 0)
     }
 
-    /// Adopt Temporary Candidate B into Formal A ONLY if `base_revision == current_revision` (`C04`, `C12`).
+    /// Atomically and idempotently adopt Temporary Candidate B into Formal A (`C04`, `C10`, `C12`, `C16`).
+    ///
+    /// Executes in a SINGLE SQLite `BEGIN IMMEDIATE` transaction:
+    /// 1) Checks `operation_receipts` FIRST so lost-receipt retries return the original `CommitReceipt`
+    ///    even after `temp_candidates` has been consumed.
+    /// 2) Verifies `(expected_revision, candidate_id, candidate_digest)` match the active candidate.
+    /// 3) Validates formal rule syntax/completeness so broken drafts can NEVER enter Formal A.
+    /// 4) Writes `stage_rules`, `revisions`, `project_meta`, `operation_receipts`, and deletes the
+    ///    exact adopted `candidate_id` atomically.
     pub fn adopt_temp_candidate(
         &mut self,
-        operation_id: OperationId,
+        req: AdoptCandidateRequest,
     ) -> Result<CommitReceipt, Diagnostic> {
-        let candidate = read_temp_candidate(&self.conn)?.ok_or_else(|| {
+        let receipt_digest = compute_adopt_receipt_digest(&req)?;
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        // 1. Check idempotency receipt BEFORE reading temp_candidates!
+        let existing: Option<(String, String)> = tx
+            .query_row(
+                "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
+                params![req.operation_id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        if let Some((stored_digest, stored_rev)) = existing {
+            if stored_digest != receipt_digest {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::IdempotentKeyPayloadMismatch,
+                ));
+            }
+            let revision_id = RevisionId::new(stored_rev).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?;
+            return Ok(CommitReceipt {
+                operation_id: req.operation_id,
+                revision_id,
+                replayed: true,
+            });
+        }
+
+        // 2. Read current candidate & verify exact identity + content digest (prevents adopting swapped B2!)
+        let candidate = read_temp_candidate(&tx)?.ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InvalidInput)
                 .with_param("detail", "no_temp_candidate")
         })?;
-        let current = self.current_revision()?;
-        if candidate.base_revision != current {
+        if candidate.id != req.candidate_id || candidate.digest != req.candidate_digest {
             return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
-                .with_param("candidateBase", candidate.base_revision.as_str())
-                .with_param("currentFormal", current.as_str()));
+                .with_param("detail", "candidate_changed")
+                .with_param("expectedCandidate", req.candidate_id.as_str())
+                .with_param("actualCandidate", candidate.id.as_str()));
         }
 
+        // 3. Verify formal base revision matches both expected_revision and candidate.base_revision
+        let current_rev_raw: String = tx
+            .query_row(
+                "SELECT current_revision FROM project_meta WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let current_rev = RevisionId::new(current_rev_raw)
+            .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?;
+        if current_rev != req.expected_revision || candidate.base_revision != current_rev {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("candidateBase", candidate.base_revision.as_str())
+                .with_param("currentFormal", current_rev.as_str()));
+        }
+
+        // 4. Reject illegal/broken rules BEFORE mutating any authoritative table (`C04`, `C10`)
+        validate_formal_stage_rule(&candidate.rule_source, &candidate.vowels)?;
+
+        // 5. Snapshot before-state, apply stage rule, advance revision, record receipt & consume candidate atomically
+        let before_state = read_authoritative_state(&tx)?;
+        let new_rev = RevisionId::generate();
         let rule_id = RuleId::new("rul_primary").unwrap();
-        let receipt = self.commit_operation(CommitRequest {
-            operation_id,
-            expected_revision: current,
-            summary: format!("adopt candidate {}", candidate.label),
-            mutations: vec![Mutation::UpsertStageRule(PersistedRuleConfig {
-                id: rule_id,
-                label: candidate.label,
-                rule_source: candidate.rule_source,
-                vowels: candidate.vowels,
-                active: !candidate.paused,
-            })],
-        })?;
-        self.discard_temp_candidate()?;
-        Ok(receipt)
+        let mutation = Mutation::UpsertStageRule(PersistedRuleConfig {
+            id: rule_id,
+            label: candidate.label.clone(),
+            rule_source: candidate.rule_source.clone(),
+            vowels: candidate.vowels.clone(),
+            active: !candidate.paused,
+        });
+        apply_mutation(&tx, &mutation)?;
+
+        let summary = format!("adopt candidate {}", candidate.label);
+        tx.execute(
+            "INSERT INTO revisions (revision_id, parent_revision_id, operation_id, summary)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                new_rev.as_str(),
+                current_rev.as_str(),
+                req.operation_id.as_str(),
+                summary
+            ],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "UPDATE project_meta SET current_revision = ?1 WHERE singleton = 1",
+            params![new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO operation_receipts (operation_id, input_digest, resulting_revision)
+             VALUES (?1, ?2, ?3)",
+            params![req.operation_id.as_str(), receipt_digest, new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let consumed = tx
+            .execute(
+                "DELETE FROM temp_candidates WHERE singleton = 1 AND id = ?1",
+                params![candidate.id.as_str()],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        if consumed != 1 {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "candidate_changed"));
+        }
+
+        let after_state = read_authoritative_state(&tx)?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        self.undo_stack.push(UndoEntry {
+            before_revision: current_rev,
+            after_revision: new_rev.clone(),
+            before_state,
+            after_state,
+        });
+        if self.undo_stack.len() > MAX_SESSION_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+
+        Ok(CommitReceipt {
+            operation_id: req.operation_id,
+            revision_id: new_rev,
+            replayed: false,
+        })
     }
 
     /// Split a block at Unicode scalar offset `split_char` (`A04` / `C08`).
@@ -1648,6 +1836,26 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
     })
 }
 
+fn compute_adopt_receipt_digest(req: &AdoptCandidateRequest) -> Result<String, Diagnostic> {
+    #[derive(Serialize)]
+    struct AdoptDigestPayload<'a> {
+        kind: &'a str,
+        expected_revision: &'a str,
+        candidate_id: &'a str,
+        candidate_digest: &'a str,
+    }
+    let bytes = serde_json::to_vec(&AdoptDigestPayload {
+        kind: "adopt_temp_candidate_v1",
+        expected_revision: req.expected_revision.as_str(),
+        candidate_id: req.candidate_id.as_str(),
+        candidate_digest: &req.candidate_digest,
+    })
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
 fn read_temp_candidate(conn: &Connection) -> Result<Option<PersistedTempCandidate>, Diagnostic> {
     let row = conn
         .query_row(
@@ -1672,17 +1880,28 @@ fn read_temp_candidate(conn: &Connection) -> Result<Option<PersistedTempCandidat
         Some((id, label, base_revision, rule_source, vowels_json, paused)) => {
             let vowels: Vec<String> = serde_json::from_str(&vowels_json)
                 .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let id = CandidateId::new(id).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?;
+            let base_revision = RevisionId::new(base_revision).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+            })?;
+            let digest = compute_candidate_digest(
+                &id,
+                &base_revision,
+                &label,
+                &rule_source,
+                &vowels,
+                paused,
+            )?;
             Ok(Some(PersistedTempCandidate {
-                id: CandidateId::new(id).map_err(|e| {
-                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
-                })?,
+                id,
                 label,
-                base_revision: RevisionId::new(base_revision).map_err(|e| {
-                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
-                })?,
+                base_revision,
                 rule_source,
                 vowels,
                 paused,
+                digest,
             }))
         }
     }
