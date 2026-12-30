@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDiagnostic, interpolate, t, type Diagnostic, type DiagnosticCode } from './index';
-import { generateId, isDiagnostic } from '../ipc';
+import { generateId, isDiagnostic, type Occurrence } from '../ipc';
+import { findFirstCharSpan, sliceBlockInlineSpans } from '../inlineSpans';
 import { buildDslFromVisual, RULE_PRESETS, tokenizeIpaWord } from '../ruleBuilder';
 
 const ALL_CODES: DiagnosticCode[] = [
@@ -75,5 +76,28 @@ describe('bilingual i18n parity, diagnostics, and visual rule builder', () => {
     expect(tokenizeIpaWord('upu')).toEqual(['u', 'p', 'u']);
     expect(interpolate('{lex} lexemes', { lex: 3 })).toBe('3 lexemes');
     expect(generateId('lex').startsWith('lex_')).toBe(true);
+  });
+
+  it('slices duplicate inline occurrences accurately by Unicode scalar offsets (A04 / C08)', () => {
+    const raw = '从 Apa 出发，Apa 遇见了守门人。';
+    expect(findFirstCharSpan(raw, 'Apa')).toEqual([2, 5]);
+    const secondOnly: Occurrence[] = [
+      {
+        id: 'occ_2',
+        blockId: 'blk_1',
+        surface: 'Apa',
+        charStart: 9,
+        charEnd: 12,
+        spellingConfirmed: true,
+        lexemeId: null,
+        senseId: null,
+        referentId: null,
+        needsReview: false,
+      },
+    ];
+    const segs = sliceBlockInlineSpans(raw, secondOnly);
+    expect(segs.map((s) => s.text).join('')).toBe(raw);
+    expect(segs.filter((s) => s.kind === 'occurrence')).toHaveLength(1);
+    expect(segs[1].kind === 'occurrence' && segs[1].occurrence.id).toBe('occ_2');
   });
 });

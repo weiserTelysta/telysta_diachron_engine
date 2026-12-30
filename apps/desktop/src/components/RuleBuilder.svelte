@@ -11,6 +11,7 @@
     isDiagnostic,
     type ApaSandboxReport,
     type Lexeme,
+    type PersistedTempCandidate,
     type StepResult,
   } from '../lib/ipc';
   import {
@@ -29,10 +30,23 @@
     locale: UiLocale;
     lexemes: Lexeme[];
     initialDraft: string;
-    onSaveDraft: (rawDsl: string) => void;
+    tempCandidate: PersistedTempCandidate | null;
+    onSaveDraft: (rawDsl: string, silent?: boolean) => void;
+    onStartTempB: (label: string, ruleSource: string, vowels: string[], paused: boolean) => void;
+    onDiscardTempB: () => void;
+    onAdoptTempB: () => void;
   }
 
-  let { locale, lexemes, initialDraft, onSaveDraft }: Props = $props();
+  let {
+    locale,
+    lexemes,
+    initialDraft,
+    tempCandidate,
+    onSaveDraft,
+    onStartTempB,
+    onDiscardTempB,
+    onAdoptTempB,
+  }: Props = $props();
 
   const copy = $derived(t(locale));
 
@@ -51,6 +65,17 @@
   let report = $state<ApaSandboxReport | null>(null);
   let lexiconSteps = $state<StepResult[]>([]);
   let ruleError = $state<string | null>(null);
+  let autosavePending = $state(false);
+  let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function scheduleDraftAutosave(nextDsl: string) {
+    autosavePending = true;
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      autosavePending = false;
+      onSaveDraft(nextDsl, true);
+    }, 2000);
+  }
 
   const actionOptions = $derived([
     { value: 'replace', label: copy.actions.replace },
@@ -85,6 +110,7 @@
 
   function syncDslFromControls() {
     rawDsl = buildDslFromVisual(config);
+    scheduleDraftAutosave(rawDsl);
   }
 
   function applyPreset(preset: RulePreset) {
@@ -355,16 +381,49 @@
 
     <div class="dsl-footer">
       <div class="dsl-preview-bar">
-        <code class="dsl-code">{rawDsl}</code>
+        <div class="dsl-left">
+          <code class="dsl-code">{rawDsl}</code>
+          <span class="autosave-hint">
+            {autosavePending ? copy.autosavePending : copy.autosaveIdle}
+          </span>
+        </div>
         <div class="dsl-actions">
           <Button variant="ghost" size="sm" onclick={() => (showAdvancedDsl = !showAdvancedDsl)}>
             <Icons name="code" size={14} />
             <span>{showAdvancedDsl ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}</span>
           </Button>
-          <Button variant="primary" size="sm" onclick={() => onSaveDraft(rawDsl)}>
+          <Button variant="primary" size="sm" onclick={() => onSaveDraft(rawDsl, false)}>
             {copy.wizardSaveDraftBtn}
           </Button>
         </div>
+      </div>
+
+      <!-- Persisted Formal A vs Temp Candidate B Workflow (A06 / C04 / C12) -->
+      <div class="candidate-bar">
+        {#if tempCandidate}
+          <StatusBadge
+            tone="compare"
+            label={interpolate(copy.candidateActiveBanner, {
+              rev: tempCandidate.baseRevision.slice(0, 10),
+            })}
+          />
+          <div class="candidate-actions">
+            <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
+              {copy.candidateDiscardBtn}
+            </Button>
+            <Button variant="primary" size="sm" onclick={onAdoptTempB}>
+              {copy.candidateAdoptBtn}
+            </Button>
+          </div>
+        {:else}
+          <Button
+            variant="tinted"
+            size="sm"
+            onclick={() => onStartTempB(rawDsl, rawDsl, [...config.vowels], pauseInTempB)}
+          >
+            {copy.candidateStartBtn}
+          </Button>
+        {/if}
       </div>
 
       {#if showAdvancedDsl}
@@ -374,6 +433,7 @@
             label={copy.wizardRawDslLabel}
             bind:value={rawDsl}
             mono
+            oninput={() => scheduleDraftAutosave(rawDsl)}
           />
           <div class="advanced-actions">
             <Button variant="tinted" size="sm" onclick={syncDslFromControls}>
@@ -746,10 +806,39 @@
     border-radius: var(--radius-md);
   }
 
+  .dsl-left {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
   .dsl-code {
     font-size: 13px;
     font-weight: 600;
     color: var(--brand-ink);
+  }
+
+  .autosave-hint {
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  .candidate-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--hairline-strong);
+    background: var(--surface-canvas);
+  }
+
+  .candidate-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .dsl-actions {

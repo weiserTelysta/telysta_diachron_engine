@@ -3,11 +3,13 @@
   import Button from './components/Button.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
   import RuleBuilder from './components/RuleBuilder.svelte';
-  import SegmentedControl from './components/SegmentedControl.svelte';
   import StatusBadge from './components/StatusBadge.svelte';
-  import TextInput from './components/TextInput.svelte';
   import WelcomeLauncher from './components/WelcomeLauncher.svelte';
+  import EditionsView from './views/EditionsView.svelte';
+  import LexiconView from './views/LexiconView.svelte';
+  import WriterView from './views/WriterView.svelte';
   import { formatDiagnostic, interpolate, t, type EngineInfo, type UiLocale } from './lib/i18n';
+  import { findFirstCharSpan } from './lib/inlineSpans';
   import {
     generateId,
     ipc,
@@ -16,10 +18,12 @@
     pickOpenProjectPath,
     pickSaveProjectPath,
     type BlockKind,
+    type DocumentBlock,
     type Lexeme,
     type Mutation,
     type Occurrence,
     type ProjectSnapshot,
+    type WatchedPassageEval,
   } from './lib/ipc';
 
   type SectionId = 'story' | 'lexicon' | 'rules' | 'editions';
@@ -31,26 +35,28 @@
 
   let info = $state<EngineInfo | null>(null);
   let snapshot = $state<ProjectSnapshot | null>(null);
+  let watchedEvals = $state<WatchedPassageEval[]>([]);
   let diskConfirmed = $state(false);
   let notice = $state<{ tone: 'ok' | 'danger' | 'warn'; text: string } | null>(null);
 
-  // Contextual inspector selection
-  let selectedOccurrence = $state<Occurrence | null>(null);
-  let selectedLexeme = $state<Lexeme | null>(null);
-
-  // Writer form state (starts blank — placeholders localize automatically!)
-  let blockKind = $state<BlockKind>('paragraph');
-  let blockText = $state('');
-  let undecidedSurface = $state('');
-
-  // Lexicon search & quick-add state
-  let lexiconQuery = $state('');
-  let lexSpelling = $state('');
-  let lexIpa = $state('');
-  let glossZh = $state('');
-  let glossEn = $state('');
+  // Contextual inspector selection & editable binding fields
+  let selectedOccurrenceId = $state<string | null>(null);
+  let selectedLexemeId = $state<string | null>(null);
+  let bindLexemeId = $state('');
+  let bindReferentId = $state('');
 
   const copy = $derived(t(locale));
+
+  const selectedOccurrence = $derived(
+    selectedOccurrenceId
+      ? (snapshot?.occurrences.find((o) => o.id === selectedOccurrenceId) ?? null)
+      : null,
+  );
+  const selectedLexeme = $derived(
+    selectedLexemeId
+      ? (snapshot?.lexemes.find((l) => l.id === selectedLexemeId) ?? null)
+      : null,
+  );
 
   const navItems = $derived<{ id: SectionId; label: string; icon: IconName; count?: number }[]>([
     { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
@@ -59,36 +65,29 @@
     { id: 'editions', label: copy.navEditions, icon: 'bookmark', count: snapshot?.editions.length },
   ]);
 
-  const blockKindOptions = $derived([
-    { value: 'paragraph', label: copy.blockKindParagraph },
-    { value: 'gazetteer_row', label: copy.blockKindGazetteer },
-  ]);
-
   const activeDraftContent = $derived(
     snapshot?.drafts.find((d) => d.key === 'rule_draft')?.content ?? 'p -> b / V _ V',
   );
 
-  const filteredLexemes = $derived.by(() => {
-    if (!snapshot) return [];
-    const q = lexiconQuery.trim().toLowerCase();
-    if (!q) return snapshot.lexemes;
-    return snapshot.lexemes.filter((lex) => {
-      const sense = snapshot?.senses.find((s) => s.lexemeId === lex.id);
-      return (
-        lex.citationSpelling.toLowerCase().includes(q) ||
-        (lex.underlyingIpa ?? '').toLowerCase().includes(q) ||
-        (sense?.glosses['zh-CN'] ?? '').toLowerCase().includes(q) ||
-        (sense?.glosses.en ?? '').toLowerCase().includes(q)
-      );
-    });
-  });
-
   function selectSection(next: SectionId) {
     activeSection = next;
-    // On standard laptop screens, give the dual-column RuleBuilder full breathing room by default.
     if (next === 'rules' && typeof window !== 'undefined' && window.innerWidth < 1440) {
       showInspector = false;
     }
+  }
+
+  function selectOccurrence(occ: Occurrence) {
+    selectedOccurrenceId = occ.id;
+    selectedLexemeId = null;
+    bindLexemeId = occ.lexemeId ?? '';
+    bindReferentId = occ.referentId ?? '';
+    showInspector = true;
+  }
+
+  function selectLexeme(lex: Lexeme) {
+    selectedLexemeId = lex.id;
+    selectedOccurrenceId = null;
+    showInspector = true;
   }
 
   function findPrimarySense(lexemeId: string) {
@@ -111,8 +110,26 @@
     }
   }
 
+  async function syncWatched() {
+    if (!snapshot) {
+      watchedEvals = [];
+      return;
+    }
+    try {
+      watchedEvals = await ipc.evaluateWatchedPassages();
+    } catch {
+      watchedEvals = [];
+    }
+  }
+
+  async function applySnapshot(next: ProjectSnapshot) {
+    snapshot = next;
+    diskConfirmed = true;
+    await syncWatched();
+  }
+
   async function refreshSnapshot() {
-    snapshot = await ipc.getSnapshot();
+    await applySnapshot(await ipc.getSnapshot());
   }
 
   async function handleCreateWithDialog(name: string) {
@@ -121,10 +138,9 @@
       notice = null;
       const chosen = await pickSaveProjectPath(name, copy.welcomeNewTitle);
       if (!chosen) return;
-      snapshot = await ipc.createProject(chosen, name, locale);
-      diskConfirmed = true;
-      selectedOccurrence = null;
-      selectedLexeme = null;
+      selectedOccurrenceId = null;
+      selectedLexemeId = null;
+      await applySnapshot(await ipc.createProject(chosen, name, locale));
     } catch (err) {
       showError(err);
     } finally {
@@ -138,10 +154,9 @@
       notice = null;
       const chosen = await pickOpenProjectPath(copy.welcomeOpenTitle);
       if (!chosen) return;
-      snapshot = await ipc.openProject(chosen);
-      diskConfirmed = true;
-      selectedOccurrence = null;
-      selectedLexeme = null;
+      selectedOccurrenceId = null;
+      selectedLexemeId = null;
+      await applySnapshot(await ipc.openProject(chosen));
     } catch (err) {
       showError(err);
     } finally {
@@ -153,8 +168,7 @@
     try {
       busy = true;
       notice = null;
-      snapshot = await ipc.createProject(path, name, locale);
-      diskConfirmed = true;
+      await applySnapshot(await ipc.createProject(path, name, locale));
     } catch (err) {
       showError(err);
     } finally {
@@ -166,8 +180,7 @@
     try {
       busy = true;
       notice = null;
-      snapshot = await ipc.openProject(path);
-      diskConfirmed = true;
+      await applySnapshot(await ipc.openProject(path));
     } catch (err) {
       showError(err);
     } finally {
@@ -179,10 +192,11 @@
     try {
       busy = true;
       notice = null;
-      snapshot = await ipc.seedApaDemo(locale);
-      diskConfirmed = true;
-      selectedOccurrence = snapshot.occurrences[0] ?? null;
-      selectedLexeme = null;
+      const snap = await ipc.seedApaDemo(locale);
+      await applySnapshot(snap);
+      if (snap.occurrences[0]) {
+        selectOccurrence(snap.occurrences[0]);
+      }
       notice = { tone: 'ok', text: copy.noticeDemoReady };
     } catch (err) {
       showError(err);
@@ -196,16 +210,17 @@
       notice = null;
       await ipc.closeProject();
       snapshot = null;
-      selectedOccurrence = null;
-      selectedLexeme = null;
+      watchedEvals = [];
+      selectedOccurrenceId = null;
+      selectedLexemeId = null;
       diskConfirmed = false;
     } catch (err) {
       showError(err);
     }
   }
 
-  async function handleCommitBlock() {
-    if (!snapshot || !blockText.trim()) return;
+  async function handleCommitBlock(kind: BlockKind, rawText: string, surfaceRaw: string) {
+    if (!snapshot) return;
     try {
       notice = null;
       const mutations: Mutation[] = [];
@@ -228,14 +243,15 @@
           id: blkId,
           documentId: docId,
           position: snapshot.blocks.length,
-          kind: blockKind,
-          rawText: blockText,
+          kind,
+          rawText,
           langTag: locale,
         },
       });
 
-      const surface = undecidedSurface.trim();
+      const surface = surfaceRaw.trim();
       if (surface.length > 0) {
+        const span = findFirstCharSpan(rawText, surface);
         const refId = generateId('ref');
         mutations.push({
           op: 'upsert_referent',
@@ -252,6 +268,8 @@
             id: generateId('occ'),
             blockId: blkId,
             surface,
+            charStart: span ? span[0] : null,
+            charEnd: span ? span[1] : null,
             spellingConfirmed: true,
             lexemeId: null,
             senseId: null,
@@ -267,35 +285,96 @@
         summary: 'add block',
         mutations,
       });
-      blockText = '';
-      undecidedSurface = '';
       await refreshSnapshot();
-      diskConfirmed = true;
     } catch (err) {
       showError(err);
     }
   }
 
-  async function handleCommitLexeme() {
-    if (!snapshot || !lexSpelling.trim()) return;
+  async function handleSplitBlock(blk: DocumentBlock) {
+    try {
+      notice = null;
+      const chars = Array.from(blk.rawText);
+      const mid = Math.max(1, Math.floor(chars.length / 2));
+      await applySnapshot(await ipc.splitBlock(blk.id, mid));
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleDuplicateBlock(blockId: string) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.duplicateBlock(blockId));
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleMoveBlock(blockId: string, moveUp: boolean) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.moveBlock(blockId, moveUp));
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleUpdateBlockText(blockId: string, newText: string) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.updateBlockText(blockId, newText));
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleSaveBinding() {
+    if (!snapshot || !selectedOccurrence) return;
+    try {
+      notice = null;
+      await ipc.commitOperation({
+        operationId: generateId('op'),
+        expectedRevision: snapshot.currentRevision,
+        summary: `update binding ${selectedOccurrence.surface}`,
+        mutations: [
+          {
+            op: 'upsert_occurrence',
+            data: {
+              ...selectedOccurrence,
+              lexemeId: bindLexemeId || null,
+              referentId: bindReferentId || null,
+              needsReview: false,
+            },
+          },
+        ],
+      });
+      await refreshSnapshot();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleCommitLexeme(spelling: string, ipa: string, zh: string, en: string) {
+    if (!snapshot) return;
     try {
       notice = null;
       const lexId = generateId('lex');
       const glosses: Record<string, string> = {};
-      if (glossZh.trim()) glosses['zh-CN'] = glossZh.trim();
-      if (glossEn.trim()) glosses.en = glossEn.trim();
+      if (zh.trim()) glosses['zh-CN'] = zh.trim();
+      if (en.trim()) glosses.en = en.trim();
 
       await ipc.commitOperation({
         operationId: generateId('op'),
         expectedRevision: snapshot.currentRevision,
-        summary: `add lexeme ${lexSpelling.trim()}`,
+        summary: `add lexeme ${spelling.trim()}`,
         mutations: [
           {
             op: 'upsert_lexeme',
             data: {
               id: lexId,
-              citationSpelling: lexSpelling.trim(),
-              underlyingIpa: lexIpa.trim() ? lexIpa.trim() : null,
+              citationSpelling: spelling.trim(),
+              underlyingIpa: ipa.trim() ? ipa.trim() : null,
               pos: 'noun',
               retired: false,
               privateNote: null,
@@ -313,25 +392,54 @@
           },
         ],
       });
-      lexSpelling = '';
-      lexIpa = '';
-      glossZh = '';
-      glossEn = '';
       await refreshSnapshot();
-      diskConfirmed = true;
     } catch (err) {
       showError(err);
     }
   }
 
-  async function handleSaveRuleDraft(rawDsl: string) {
+  async function handleSaveRuleDraft(rawDsl: string, silent = false) {
     if (!snapshot) return;
     try {
-      notice = null;
+      if (!silent) notice = null;
       await ipc.saveDraft('rule_draft', rawDsl);
       await refreshSnapshot();
-      diskConfirmed = true;
-      notice = { tone: 'ok', text: copy.noticeDraftSaved };
+      if (!silent) notice = { tone: 'ok', text: copy.noticeDraftSaved };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleStartTempB(
+    label: string,
+    ruleSource: string,
+    vowels: string[],
+    paused: boolean,
+  ) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.startTempCandidate(label, ruleSource, vowels, paused));
+      notice = { tone: 'ok', text: copy.noticeCandidateStarted };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleDiscardTempB() {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.discardTempCandidate());
+      notice = { tone: 'ok', text: copy.noticeCandidateDiscarded };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleAdoptTempB() {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.adoptTempCandidate(generateId('op')));
+      notice = { tone: 'ok', text: copy.noticeCandidateAdopted };
     } catch (err) {
       showError(err);
     }
@@ -342,7 +450,6 @@
       notice = null;
       await ipc.undoFormal();
       await refreshSnapshot();
-      diskConfirmed = true;
     } catch (err) {
       showError(err);
     }
@@ -353,7 +460,6 @@
       notice = null;
       await ipc.redoFormal();
       await refreshSnapshot();
-      diskConfirmed = true;
     } catch (err) {
       showError(err);
     }
@@ -367,7 +473,6 @@
       const label = `E${nextNum}`;
       await ipc.publishEdition(`ed_e${nextNum}`, label);
       await refreshSnapshot();
-      diskConfirmed = true;
       notice = { tone: 'ok', text: interpolate(copy.noticePublishedOk, { label }) };
     } catch (err) {
       showError(err);
@@ -397,7 +502,7 @@
     try {
       info = await ipc.engineInfo();
     } catch {
-      info = { version: '0.2.0-dev', storageFormat: 1, bundledManifestCount: 3 };
+      info = { version: '0.2.0-dev', storageFormat: 2, bundledManifestCount: 3 };
     }
   });
 </script>
@@ -487,7 +592,7 @@
   {:else}
     <!-- Full-Width Adaptive 3-Pane Camellia Studio -->
     <div class={['studio-grid', !showInspector && 'no-inspector']}>
-      <!-- Pane 1: Left Navigation & Live Entity Outline (#FCF2E2 Warm Pearl) -->
+      <!-- Pane 1: Left Navigation & Live Entity Outline -->
       <aside class="sidebar">
         <div class="nav-group">
           <div class="nav-heading">{copy.navSectionWorkspace}</div>
@@ -520,12 +625,8 @@
             {#each snapshot.lexemes as lex}
               <button
                 type="button"
-                class={['outline-btn', selectedLexeme?.id === lex.id && 'selected']}
-                onclick={() => {
-                  selectedLexeme = lex;
-                  selectedOccurrence = null;
-                  showInspector = true;
-                }}
+                class={['outline-btn', selectedLexemeId === lex.id && 'selected']}
+                onclick={() => selectLexeme(lex)}
               >
                 <strong>{lex.citationSpelling}</strong>
                 <span class="ipa-text">{lex.underlyingIpa ?? '—'}</span>
@@ -554,193 +655,29 @@
         </div>
       </aside>
 
-      <!-- Pane 2: Fluid Center Canvas (#FCF7EF Porcelain, full width utilized) -->
+      <!-- Pane 2: Fluid Center Canvas with Container Queries -->
       <main class="center-canvas">
         {#if activeSection === 'story'}
-          <header class="page-header">
-            <h1 class="serif-title">{copy.storyHeading}</h1>
-            <p>{copy.storySubheading}</p>
-          </header>
-
-          <div class="story-two-col">
-            <section class="story-stream">
-              {#if snapshot.blocks.length === 0}
-                <div class="empty-card">{copy.emptyBlocks}</div>
-              {:else}
-                {#each snapshot.blocks as blk}
-                  <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']}>
-                    <div class="prose-meta">
-                      <StatusBadge
-                        tone={blk.kind === 'gazetteer_row' ? 'compare' : 'muted'}
-                        label={blk.kind === 'gazetteer_row'
-                          ? copy.blockKindGazetteer
-                          : copy.blockKindParagraph}
-                      />
-                      <span class="lang-pill">{blk.langTag}</span>
-                    </div>
-                    <p class="prose-body ipa-text">{blk.rawText}</p>
-                    {#if snapshot.occurrences.some((o) => o.blockId === blk.id)}
-                      <div class="occ-strip">
-                        {#each snapshot.occurrences.filter((o) => o.blockId === blk.id) as occ}
-                          <button
-                            type="button"
-                            class={['occ-pill', selectedOccurrence?.id === occ.id && 'selected']}
-                            onclick={() => {
-                              selectedOccurrence = occ;
-                              selectedLexeme = null;
-                              showInspector = true;
-                            }}
-                          >
-                            <span class="occ-surface">{occ.surface}</span>
-                            {#if occ.spellingConfirmed}
-                              <span class="occ-tag">{copy.spellingConfirmedTag}</span>
-                            {/if}
-                            {#if !occ.lexemeId}
-                              <span class="occ-unknown">{copy.pronunciationUnknown}</span>
-                            {/if}
-                          </button>
-                        {/each}
-                      </div>
-                    {/if}
-                  </article>
-                {/each}
-              {/if}
-            </section>
-
-            <section class="composer-panel">
-              <h2 class="panel-title">{copy.storyComposerTitle}</h2>
-              <SegmentedControl
-                options={blockKindOptions}
-                bind:value={blockKind}
-                ariaLabel={copy.storyComposerTitle}
-              />
-              <TextInput
-                id="story-block-input"
-                label={copy.blockTextLabel}
-                bind:value={blockText}
-                placeholder={copy.blockTextPlaceholder}
-                multiline
-                ipa
-                rows={4}
-              />
-              <TextInput
-                id="story-surface-input"
-                label={copy.undecidedSurfaceLabel}
-                bind:value={undecidedSurface}
-                placeholder={copy.undecidedSurfacePlaceholder}
-                hint={copy.undecidedSurfaceHint}
-              />
-              <div class="panel-actions">
-                <Button variant="primary" disabled={!blockText.trim()} onclick={handleCommitBlock}>
-                  <Icons name="plus" size={14} />
-                  <span>{copy.commitBlockBtn}</span>
-                </Button>
-              </div>
-            </section>
-          </div>
+          <WriterView
+            {locale}
+            {snapshot}
+            {watchedEvals}
+            {selectedOccurrenceId}
+            onSelectOccurrence={selectOccurrence}
+            onCommitNewBlock={handleCommitBlock}
+            onSplitBlock={handleSplitBlock}
+            onDuplicateBlock={handleDuplicateBlock}
+            onMoveBlock={handleMoveBlock}
+            onUpdateBlockText={handleUpdateBlockText}
+          />
         {:else if activeSection === 'lexicon'}
-          <header class="page-header">
-            <h1 class="serif-title">{copy.lexiconHeading}</h1>
-            <p>{copy.lexiconSubheading}</p>
-          </header>
-
-          <section class="lex-add-card">
-            <h2 class="panel-title">{copy.addLexemeTitle}</h2>
-            <div class="lex-form-grid">
-              <TextInput
-                id="lex-sp"
-                label={copy.spellingLabel}
-                bind:value={lexSpelling}
-                placeholder={copy.spellingPlaceholder}
-              />
-              <TextInput
-                id="lex-ipa"
-                label={copy.ipaLabel}
-                bind:value={lexIpa}
-                placeholder={copy.ipaPlaceholder}
-                ipa
-              />
-              <TextInput
-                id="lex-zh"
-                label={copy.glossZhLabel}
-                bind:value={glossZh}
-                placeholder={copy.glossZhPlaceholder}
-              />
-              <TextInput
-                id="lex-en"
-                label={copy.glossEnLabel}
-                bind:value={glossEn}
-                placeholder={copy.glossEnPlaceholder}
-              />
-            </div>
-            <div class="panel-actions">
-              <Button variant="primary" disabled={!lexSpelling.trim()} onclick={handleCommitLexeme}>
-                <Icons name="plus" size={14} />
-                <span>{copy.commitLexemeBtn}</span>
-              </Button>
-            </div>
-          </section>
-
-          <section class="lex-table-card">
-            <div class="lex-toolbar">
-              <div class="search-wrap">
-                <TextInput
-                  id="lex-search"
-                  label={copy.lexiconSearchLabel}
-                  bind:value={lexiconQuery}
-                  placeholder={copy.lexiconSearchPlaceholder}
-                />
-              </div>
-            </div>
-
-            {#if filteredLexemes.length === 0}
-              <div class="empty-card">{copy.emptyLexemes}</div>
-            {:else}
-              <div class="table-wrap">
-                <table class="lex-table">
-                  <thead>
-                    <tr>
-                      <th>{copy.colSpelling}</th>
-                      <th>{copy.colIpa}</th>
-                      <th>{copy.colZh}</th>
-                      <th>{copy.colEn}</th>
-                      <th>{copy.colPos}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {#each filteredLexemes as lex}
-                      <tr
-                        class={[selectedLexeme?.id === lex.id && 'row-selected']}
-                        onclick={() => {
-                          selectedLexeme = lex;
-                          selectedOccurrence = null;
-                          showInspector = true;
-                        }}
-                      >
-                        <td><strong class="spelling-cell">{lex.citationSpelling}</strong></td>
-                        <td class="ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
-                        <td>
-                          {#if findPrimarySense(lex.id)?.glosses['zh-CN']}
-                            {findPrimarySense(lex.id)?.glosses['zh-CN']}
-                          {:else}
-                            <StatusBadge tone="muted" label={copy.missingTranslation} />
-                          {/if}
-                        </td>
-                        <td>
-                          {#if findPrimarySense(lex.id)?.glosses.en}
-                            {findPrimarySense(lex.id)?.glosses.en}
-                          {:else}
-                            <StatusBadge tone="muted" label={copy.missingTranslation} />
-                          {/if}
-                        </td>
-                        <td><code>{lex.pos ?? '—'}</code></td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </div>
-            {/if}
-          </section>
+          <LexiconView
+            {locale}
+            {snapshot}
+            {selectedLexemeId}
+            onSelectLexeme={selectLexeme}
+            onCommitLexeme={handleCommitLexeme}
+          />
         {:else if activeSection === 'rules'}
           <header class="page-header">
             <h1 class="serif-title">{copy.rulesHeading}</h1>
@@ -751,53 +688,23 @@
             {locale}
             lexemes={snapshot.lexemes}
             initialDraft={activeDraftContent}
+            tempCandidate={snapshot.tempCandidate}
             onSaveDraft={handleSaveRuleDraft}
+            onStartTempB={handleStartTempB}
+            onDiscardTempB={handleDiscardTempB}
+            onAdoptTempB={handleAdoptTempB}
           />
         {:else}
-          <header class="page-header">
-            <h1 class="serif-title">{copy.editionsHeading}</h1>
-            <p>{copy.editionsSubheading}</p>
-          </header>
-
-          <div class="editions-grid">
-            <article class="action-panel">
-              <h2 class="panel-title">{copy.editionsPublishCard}</h2>
-              <p class="panel-desc">{copy.editionsPublishDesc}</p>
-              <Button variant="primary" onclick={handlePublishEdition}>
-                <Icons name="bookmark" size={14} />
-                <span>{copy.topbarPublish}</span>
-              </Button>
-            </article>
-
-            <article class="action-panel">
-              <h2 class="panel-title">{copy.editionsBackupCard}</h2>
-              <p class="panel-desc">{copy.editionsBackupDesc}</p>
-              <Button variant="tinted" onclick={handleExportBackup}>
-                <Icons name="download" size={14} />
-                <span>{copy.topbarBackup}</span>
-              </Button>
-            </article>
-          </div>
-
-          {#if snapshot.editions.length === 0}
-            <div class="empty-card">{copy.editionsEmpty}</div>
-          {:else}
-            <div class="editions-list">
-              {#each snapshot.editions as ed}
-                <article class="edition-card">
-                  <div class="edition-top">
-                    <StatusBadge tone="ok" label={ed.label} />
-                    <code>{ed.pinnedRevision}</code>
-                  </div>
-                  <p class="edition-meta">{ed.id}</p>
-                </article>
-              {/each}
-            </div>
-          {/if}
+          <EditionsView
+            {locale}
+            editions={snapshot.editions}
+            onPublish={handlePublishEdition}
+            onExportBackup={handleExportBackup}
+          />
         {/if}
       </main>
 
-      <!-- Pane 3: Collapsible Right Context Inspector (#FFFFFF Crisp White) -->
+      <!-- Pane 3: Collapsible Right Context Inspector -->
       {#if showInspector}
         <aside class="inspector">
           <div class="inspector-header">
@@ -812,16 +719,40 @@
                 {#if selectedOccurrence.spellingConfirmed}
                   <StatusBadge tone="brand" label={copy.spellingConfirmedTag} />
                 {/if}
+                {#if selectedOccurrence.needsReview}
+                  <StatusBadge tone="warn" label={copy.needsReviewTag} />
+                {/if}
                 {#if !selectedOccurrence.lexemeId}
                   <StatusBadge tone="compare" label={copy.pronunciationUnknown} />
                 {/if}
               </div>
-              {#if findReferentLabel(selectedOccurrence.referentId)}
-                <div class="insp-kv">
-                  <span>Referent</span>
-                  <strong>{findReferentLabel(selectedOccurrence.referentId)}</strong>
-                </div>
-              {/if}
+
+              <label class="insp-field">
+                <span>{copy.bindLexemeLabel}</span>
+                <select class="insp-select" bind:value={bindLexemeId}>
+                  <option value="">{copy.bindUnbound}</option>
+                  {#each snapshot.lexemes as lex}
+                    <option value={lex.id}>
+                      {lex.citationSpelling} {lex.underlyingIpa ? `(/${lex.underlyingIpa}/)` : ''}
+                    </option>
+                  {/each}
+                </select>
+              </label>
+
+              <label class="insp-field">
+                <span>{copy.bindReferentLabel}</span>
+                <select class="insp-select" bind:value={bindReferentId}>
+                  <option value="">{copy.bindUnbound}</option>
+                  {#each snapshot.referents as ref}
+                    <option value={ref.id}>{findReferentLabel(ref.id) ?? ref.id}</option>
+                  {/each}
+                </select>
+              </label>
+
+              <Button variant="primary" size="sm" fullWidth onclick={handleSaveBinding}>
+                {copy.bindSaveBtn}
+              </Button>
+
               <div class="insp-kv">
                 <span>ID</span>
                 <code>{selectedOccurrence.id.slice(0, 14)}</code>
@@ -1166,7 +1097,7 @@
 
   .page-header h1 {
     margin: 0;
-    font-size: 23px;
+    font-size: 22px;
     font-weight: 600;
     color: var(--ink-primary);
   }
@@ -1175,226 +1106,6 @@
     margin: 0;
     font-size: 13px;
     color: var(--ink-muted);
-  }
-
-  .story-two-col {
-    display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.95fr);
-    gap: 18px;
-    align-items: start;
-  }
-
-  .story-stream {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .prose-card {
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 18px 20px;
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .prose-card.gazetteer {
-    border-left: 4px solid var(--track-compare);
-  }
-
-  .prose-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .lang-pill {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--ink-muted);
-  }
-
-  .prose-body {
-    margin: 0;
-    font-size: 16px;
-    line-height: 1.85;
-    color: var(--ink-primary);
-  }
-
-  .occ-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-top: 8px;
-    border-top: 1px solid var(--hairline-subtle);
-  }
-
-  .occ-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--brand-border);
-    background: var(--surface-canvas);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    cursor: pointer;
-    transition: all var(--dur-micro) ease;
-  }
-
-  .occ-pill:hover,
-  .occ-pill.selected {
-    background: var(--brand-wash);
-    border-color: var(--brand-ink);
-  }
-
-  .occ-surface {
-    font-weight: 700;
-    color: var(--brand-ink);
-    border-bottom: 1.5px dashed var(--brand-accent);
-  }
-
-  .occ-tag {
-    font-size: 11px;
-    color: var(--ink-secondary);
-  }
-
-  .occ-unknown {
-    font-size: 11px;
-    color: var(--track-compare);
-    font-weight: 500;
-  }
-
-  .composer-panel,
-  .lex-add-card,
-  .lex-table-card,
-  .action-panel,
-  .edition-card {
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 18px 20px;
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .panel-title {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .panel-desc {
-    margin: 0;
-    font-size: 13px;
-    color: var(--ink-muted);
-    line-height: 1.6;
-  }
-
-  .panel-actions {
-    display: flex;
-    justify-content: flex-end;
-    padding-top: 4px;
-  }
-
-  .lex-form-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    align-items: end;
-  }
-
-  .search-wrap {
-    max-width: 420px;
-  }
-
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
-  }
-
-  .lex-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13.5px;
-  }
-
-  .lex-table th {
-    background: var(--surface-mat);
-    color: var(--ink-secondary);
-    font-size: 12px;
-    font-weight: 600;
-    text-align: left;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--hairline-subtle);
-  }
-
-  .lex-table td {
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--hairline-subtle);
-  }
-
-  .lex-table tbody tr {
-    cursor: pointer;
-    transition: background-color var(--dur-micro) ease;
-  }
-
-  .lex-table tbody tr:hover {
-    background: var(--surface-subtle);
-  }
-
-  .lex-table tbody tr.row-selected {
-    background: var(--brand-wash);
-  }
-
-  .spelling-cell {
-    color: var(--brand-ink);
-  }
-
-  .editions-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .editions-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 14px;
-  }
-
-  .edition-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .edition-meta {
-    margin: 0;
-    font-size: 12px;
-    color: var(--ink-muted);
-    font-family: var(--font-mono);
-  }
-
-  .empty-card {
-    padding: 28px;
-    text-align: center;
-    background: var(--surface-elevated);
-    border: 1px dashed var(--hairline-strong);
-    border-radius: var(--radius-lg);
-    color: var(--ink-muted);
-    font-size: 13.5px;
   }
 
   .inspector {
@@ -1455,6 +1166,25 @@
     gap: 6px;
   }
 
+  .insp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+  }
+
+  .insp-select {
+    height: var(--h-control-sm);
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    font-family: var(--font-ui);
+    font-size: 12px;
+  }
+
   .insp-kv {
     display: flex;
     justify-content: space-between;
@@ -1506,22 +1236,5 @@
     border: 1px solid var(--hairline-subtle);
     color: var(--brand-ink);
     word-break: break-all;
-  }
-
-  @container canvas (max-width: 820px) {
-    .story-two-col,
-    .editions-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .lex-form-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container canvas (max-width: 520px) {
-    .lex-form-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

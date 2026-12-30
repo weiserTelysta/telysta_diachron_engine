@@ -1,0 +1,608 @@
+<script lang="ts">
+  import Button from '../components/Button.svelte';
+  import Icons from '../components/Icons.svelte';
+  import SegmentedControl from '../components/SegmentedControl.svelte';
+  import StatusBadge from '../components/StatusBadge.svelte';
+  import TextInput from '../components/TextInput.svelte';
+  import { t, type UiLocale } from '../lib/i18n';
+  import { sliceBlockInlineSpans } from '../lib/inlineSpans';
+  import type {
+    BlockKind,
+    DocumentBlock,
+    Occurrence,
+    ProjectSnapshot,
+    WatchedPassageEval,
+  } from '../lib/ipc';
+
+  interface Props {
+    locale: UiLocale;
+    snapshot: ProjectSnapshot;
+    watchedEvals: WatchedPassageEval[];
+    selectedOccurrenceId: string | null;
+    onSelectOccurrence: (occ: Occurrence) => void;
+    onCommitNewBlock: (kind: BlockKind, rawText: string, surface: string) => void;
+    onSplitBlock: (block: DocumentBlock) => void;
+    onDuplicateBlock: (blockId: string) => void;
+    onMoveBlock: (blockId: string, moveUp: boolean) => void;
+    onUpdateBlockText: (blockId: string, newText: string) => void;
+  }
+
+  let {
+    locale,
+    snapshot,
+    watchedEvals,
+    selectedOccurrenceId,
+    onSelectOccurrence,
+    onCommitNewBlock,
+    onSplitBlock,
+    onDuplicateBlock,
+    onMoveBlock,
+    onUpdateBlockText,
+  }: Props = $props();
+
+  const copy = $derived(t(locale));
+  const blockKindOptions = $derived([
+    { value: 'paragraph', label: copy.blockKindParagraph },
+    { value: 'gazetteer_row', label: copy.blockKindGazetteer },
+  ]);
+
+  let blockKind = $state<BlockKind>('paragraph');
+  let blockText = $state('');
+  let undecidedSurface = $state('');
+
+  let editingBlockId = $state<string | null>(null);
+  let editingText = $state('');
+
+  function submitNewBlock() {
+    if (!blockText.trim()) return;
+    onCommitNewBlock(blockKind, blockText, undecidedSurface);
+    blockText = '';
+    undecidedSurface = '';
+  }
+
+  function beginEdit(blk: DocumentBlock) {
+    editingBlockId = blk.id;
+    editingText = blk.rawText;
+  }
+
+  function saveEdit(blockId: string) {
+    if (!editingText.trim()) return;
+    onUpdateBlockText(blockId, editingText);
+    editingBlockId = null;
+  }
+
+  function getBlockOccs(blockId: string): Occurrence[] {
+    return snapshot.occurrences.filter((o) => o.blockId === blockId);
+  }
+
+  function jumpToWatched(occurrenceId: string) {
+    const found = snapshot.occurrences.find((o) => o.id === occurrenceId);
+    if (found) onSelectOccurrence(found);
+  }
+</script>
+
+<header class="page-header">
+  <h1 class="serif-title">{copy.storyHeading}</h1>
+  <p>{copy.storySubheading}</p>
+</header>
+
+<div class="story-two-col">
+  <section class="story-stream">
+    {#if snapshot.blocks.length === 0}
+      <div class="empty-card">{copy.emptyBlocks}</div>
+    {:else}
+      {#each snapshot.blocks as blk, idx}
+        <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']}>
+          <div class="prose-meta">
+            <div class="meta-left">
+              <StatusBadge
+                tone={blk.kind === 'gazetteer_row' ? 'compare' : 'muted'}
+                label={blk.kind === 'gazetteer_row'
+                  ? copy.blockKindGazetteer
+                  : copy.blockKindParagraph}
+              />
+              <span class="lang-pill">{blk.langTag}</span>
+            </div>
+            <div class="block-tools">
+              <button type="button" class="tool-btn" onclick={() => beginEdit(blk)}>
+                {copy.blockEditBtn}
+              </button>
+              <button
+                type="button"
+                class="tool-btn"
+                disabled={Array.from(blk.rawText).length < 4}
+                onclick={() => onSplitBlock(blk)}
+              >
+                {copy.blockSplitBtn}
+              </button>
+              <button type="button" class="tool-btn" onclick={() => onDuplicateBlock(blk.id)}>
+                {copy.blockDuplicateBtn}
+              </button>
+              <button
+                type="button"
+                class="tool-btn"
+                disabled={idx === 0}
+                onclick={() => onMoveBlock(blk.id, true)}
+              >
+                {copy.blockMoveUpBtn}
+              </button>
+              <button
+                type="button"
+                class="tool-btn"
+                disabled={idx === snapshot.blocks.length - 1}
+                onclick={() => onMoveBlock(blk.id, false)}
+              >
+                {copy.blockMoveDownBtn}
+              </button>
+            </div>
+          </div>
+
+          {#if editingBlockId === blk.id}
+            <div class="inline-edit-box">
+              <textarea class="inline-textarea ipa-text" rows={3} bind:value={editingText}></textarea>
+              <div class="inline-edit-actions">
+                <Button variant="ghost" size="sm" onclick={() => (editingBlockId = null)}>
+                  {copy.blockCancelBtn}
+                </Button>
+                <Button variant="primary" size="sm" onclick={() => saveEdit(blk.id)}>
+                  {copy.blockSaveEditBtn}
+                </Button>
+              </div>
+            </div>
+          {:else}
+            <p class="prose-body ipa-text">
+              {#each sliceBlockInlineSpans(blk.rawText, getBlockOccs(blk.id)) as seg}
+                {#if seg.kind === 'text'}
+                  {seg.text}
+                {:else}
+                  <button
+                    type="button"
+                    class={[
+                      'inline-token',
+                      selectedOccurrenceId === seg.occurrence.id && 'selected',
+                      seg.occurrence.needsReview && 'needs-review',
+                    ]}
+                    onclick={() => onSelectOccurrence(seg.occurrence)}
+                  >
+                    {seg.text}
+                  </button>
+                {/if}
+              {/each}
+            </p>
+          {/if}
+
+          {#if getBlockOccs(blk.id).length > 0}
+            <div class="occ-strip">
+              {#each getBlockOccs(blk.id) as occ}
+                <button
+                  type="button"
+                  class={[
+                    'occ-pill',
+                    selectedOccurrenceId === occ.id && 'selected',
+                    occ.needsReview && 'review-pill',
+                  ]}
+                  onclick={() => onSelectOccurrence(occ)}
+                >
+                  <span class="occ-surface">{occ.surface}</span>
+                  {#if occ.needsReview}
+                    <span class="occ-review">{copy.needsReviewTag}</span>
+                  {:else if occ.spellingConfirmed}
+                    <span class="occ-tag">{copy.spellingConfirmedTag}</span>
+                  {/if}
+                  {#if !occ.lexemeId}
+                    <span class="occ-unknown">{copy.pronunciationUnknown}</span>
+                  {/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </article>
+      {/each}
+    {/if}
+
+    <!-- Watched Passages Regression Strip (A06 / C23) -->
+    <section class="watched-card">
+      <div class="watched-header">
+        <div>
+          <h2 class="panel-title">{copy.watchedHeading}</h2>
+          <p class="panel-sub">{copy.watchedSubheading}</p>
+        </div>
+      </div>
+
+      {#if watchedEvals.length === 0}
+        <p class="empty-inline">{copy.watchedEmpty}</p>
+      {:else}
+        <div class="watched-list">
+          {#each watchedEvals as w}
+            <button
+              type="button"
+              class={['watched-row', w.anyWatchedAlert && 'alert-row']}
+              onclick={() => jumpToWatched(w.occurrenceId)}
+            >
+              <div class="watched-main">
+                <strong>{w.label}</strong>
+                <div class="watched-attrs">
+                  {#if w.watchSpelling}
+                    <span class="attr-chip">{copy.sandboxCanonSpelling}: ⟨{w.currentSpelling}⟩</span>
+                  {/if}
+                  {#if w.watchPronunciation}
+                    <span class="attr-chip ipa-text">
+                      {copy.sandboxCanonPron}: /{w.formalAPronunciation ?? '?'}/
+                      {#if w.tempBPronunciation}
+                        → B: /{w.tempBPronunciation}/
+                      {/if}
+                    </span>
+                  {/if}
+                  {#if w.watchReferent}
+                    <span class="attr-chip">Referent</span>
+                  {/if}
+                </div>
+              </div>
+              <StatusBadge
+                tone={w.needsReview
+                  ? 'danger'
+                  : w.pronunciationDiffersAVsB
+                    ? 'compare'
+                    : w.anyWatchedAlert
+                      ? 'warn'
+                      : 'ok'}
+                label={w.needsReview
+                  ? copy.needsReviewTag
+                  : w.pronunciationDiffersAVsB
+                    ? copy.watchedDiffB
+                    : w.anyWatchedAlert
+                      ? copy.watchedChanged
+                      : copy.watchedOk}
+              />
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  </section>
+
+  <!-- Right Column: Add Block Composer -->
+  <section class="composer-panel">
+    <h2 class="panel-title">{copy.storyComposerTitle}</h2>
+    <SegmentedControl
+      options={blockKindOptions}
+      bind:value={blockKind}
+      ariaLabel={copy.storyComposerTitle}
+    />
+    <TextInput
+      id="story-block-input"
+      label={copy.blockTextLabel}
+      bind:value={blockText}
+      placeholder={copy.blockTextPlaceholder}
+      multiline
+      ipa
+      rows={4}
+    />
+    <TextInput
+      id="story-surface-input"
+      label={copy.undecidedSurfaceLabel}
+      bind:value={undecidedSurface}
+      placeholder={copy.undecidedSurfacePlaceholder}
+      hint={copy.undecidedSurfaceHint}
+    />
+    <div class="panel-actions">
+      <Button variant="primary" disabled={!blockText.trim()} onclick={submitNewBlock}>
+        <Icons name="plus" size={14} />
+        <span>{copy.commitBlockBtn}</span>
+      </Button>
+    </div>
+  </section>
+</div>
+
+<style>
+  .page-header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .page-header h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .page-header p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  .story-two-col {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .story-stream {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .prose-card,
+  .watched-card,
+  .composer-panel {
+    min-width: 0;
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    border-radius: var(--radius-lg);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .prose-card.gazetteer {
+    border-left: 4px solid var(--track-compare);
+  }
+
+  .prose-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .meta-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .lang-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  .block-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .tool-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-muted);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all var(--dur-micro) ease;
+  }
+
+  .tool-btn:hover:not(:disabled) {
+    background: var(--brand-tint);
+    color: var(--brand-ink);
+  }
+
+  .tool-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .prose-body {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.9;
+    color: var(--ink-primary);
+  }
+
+  .inline-token {
+    display: inline;
+    padding: 0 2px;
+    margin: 0 1px;
+    border: none;
+    border-bottom: 1.5px dashed var(--brand-accent);
+    border-radius: 3px 3px 0 0;
+    background: color-mix(in srgb, var(--camellia-shell) 20%, transparent);
+    color: var(--brand-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  .inline-token:hover,
+  .inline-token.selected {
+    background: var(--brand-wash);
+    border-bottom-style: solid;
+  }
+
+  .inline-token.needs-review {
+    border-bottom-color: var(--status-warn);
+    background: var(--status-warn-bg);
+    color: var(--status-warn);
+  }
+
+  .inline-edit-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .inline-textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--brand-accent);
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-size: 15px;
+    line-height: 1.75;
+    resize: vertical;
+  }
+
+  .inline-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .occ-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .occ-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--brand-border);
+    background: var(--surface-canvas);
+    font-family: var(--font-ui);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all var(--dur-micro) ease;
+  }
+
+  .occ-pill:hover,
+  .occ-pill.selected {
+    background: var(--brand-wash);
+    border-color: var(--brand-ink);
+  }
+
+  .occ-pill.review-pill {
+    border-color: var(--status-warn);
+    background: var(--status-warn-bg);
+  }
+
+  .occ-surface {
+    font-weight: 700;
+    color: var(--brand-ink);
+  }
+
+  .occ-tag {
+    font-size: 11px;
+    color: var(--ink-secondary);
+  }
+
+  .occ-review {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--status-warn);
+  }
+
+  .occ-unknown {
+    font-size: 11px;
+    color: var(--track-compare);
+    font-weight: 500;
+  }
+
+  .panel-title {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .panel-sub {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .watched-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .watched-row {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--hairline-subtle);
+    background: var(--surface-canvas);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: border-color var(--dur-micro) ease;
+  }
+
+  .watched-row:hover {
+    border-color: var(--brand-border);
+  }
+
+  .watched-row.alert-row {
+    border-color: color-mix(in srgb, var(--track-compare) 45%, var(--hairline-subtle));
+    background: var(--track-compare-bg);
+  }
+
+  .watched-main {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .watched-main strong {
+    font-size: 13px;
+    color: var(--ink-primary);
+  }
+
+  .watched-attrs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .attr-chip {
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+  }
+
+  .empty-card {
+    padding: 28px;
+    text-align: center;
+    background: var(--surface-elevated);
+    border: 1px dashed var(--hairline-strong);
+    border-radius: var(--radius-lg);
+    color: var(--ink-muted);
+    font-size: 13.5px;
+  }
+
+  .empty-inline {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+  }
+
+  .panel-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+
+  @container canvas (max-width: 820px) {
+    .story-two-col {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

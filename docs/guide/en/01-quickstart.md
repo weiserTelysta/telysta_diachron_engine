@@ -43,8 +43,10 @@ a p => a p
 - A late borrowing anchored `After(R)` remains `/a p a/`, strictly independent of UI entry order.
 - A city constrained only on spelling (`⟨Apa⟩`) coexists cleanly with predicted pronunciation `/a b a/` without raising a false cross-attribute spelling conflict.
 
-## 4. Formal Undo, Published Edition Protection & Standalone Backup
+## 4. Watched Passages, Temp Candidate `B`, Immutable `E1` Reader & Backup
 
-- Use **Formal Undo / Formal Redo** in the topbar to revert or reapply formal commits cleanly.
-- Click **Publish Edition E1** to pin the current revision; formal undo across a published edition is rejected (`cannot_erase_published_revision`) so published works remain intact.
-- Use **Export Backup** to run `VACUUM INTO` into a temporary file, verify SQLite integrity, and atomically move into place—the resulting `.telysta` file opens cleanly without the original project directory.
+- **Inline Click-to-Bind & Block Editing**: Bound surface tokens appear directly inside prose with a subtle Camellia dashed underline; click any token to edit its lexeme or referent in the Context Inspector. Splitting preserves `OccurrenceId`s, duplicating allocates fresh IDs, and ambiguous edits mark `Needs Review` instead of guessing nearest matches.
+- **Guided Rule Builder, Temp `B` & Watched Passages**: Compose sound changes with one-click bilingual presets, IPA chips, environment selectors, and vowel checkboxes (working drafts auto-save after 2s). Stage changes as **Temp Candidate B** to inspect exact monitored-attribute deltas in **Watched Passages**, then either **Discard Temp B** or **Adopt B into Formal A**.
+- **Immutable Edition `E1` Book Reader**: Click **Publish E1** to pin the current snapshot, then open **Editions E1 & Backup → Open Immutable Snapshot** to view frozen prose and lexicon data completely isolated from later edits; formal undo across `E1` is rejected (`cannot_erase_published_revision`).
+- **Standalone Backup**: Use **Backup** via the native file dialog to run `VACUUM INTO` temp verification and save a self-contained `.telysta` file.
+- **Second Independent Corpus (*Kalen*)**: In addition to `Apa`, `second_corpus_gate1.rs` verifies multi-step ordered rules (`a i -> eː` coalescence + `p -> 0 / * _ #` final stop loss) across `StageStart`, `After(R1)`, and `After(R2)` anchors.

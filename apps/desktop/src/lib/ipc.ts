@@ -4,6 +4,7 @@ import type { Diagnostic, EngineInfo, UiLocale } from './i18n';
 
 export type ReferentKind = 'person' | 'place' | 'polity' | 'era' | 'artifact' | 'other';
 export type BlockKind = 'paragraph' | 'gazetteer_row';
+export type FormAttribute = 'spelling' | 'pronunciation';
 
 export interface Lexeme {
   id: string;
@@ -48,11 +49,68 @@ export interface Occurrence {
   id: string;
   blockId: string;
   surface: string;
+  charStart: number | null;
+  charEnd: number | null;
   spellingConfirmed: boolean;
   lexemeId: string | null;
   senseId: string | null;
   referentId: string | null;
   needsReview: boolean;
+}
+
+export interface PersistedRuleConfig {
+  id: string;
+  label: string;
+  ruleSource: string;
+  vowels: string[];
+  active: boolean;
+}
+
+export interface PersistedTempCandidate {
+  id: string;
+  label: string;
+  baseRevision: string;
+  ruleSource: string;
+  vowels: string[];
+  paused: boolean;
+}
+
+export interface PersistedCanonRule {
+  id: string;
+  occurrenceId: string;
+  attribute: FormAttribute;
+  expectedText: string;
+}
+
+export interface WatchedPassage {
+  id: string;
+  occurrenceId: string;
+  label: string;
+  watchSpelling: boolean;
+  watchPronunciation: boolean;
+  watchReferent: boolean;
+  baselineSpelling: string;
+  baselinePronunciation: string | null;
+  baselineReferentId: string | null;
+}
+
+export interface WatchedPassageEval {
+  watchId: string;
+  occurrenceId: string;
+  label: string;
+  watchSpelling: boolean;
+  watchPronunciation: boolean;
+  watchReferent: boolean;
+  needsReview: boolean;
+  currentSpelling: string;
+  formalAPronunciation: string | null;
+  tempBPronunciation: string | null;
+  currentReferentId: string | null;
+  spellingChanged: boolean;
+  pronunciationChangedVsBaseline: boolean;
+  pronunciationDiffersAVsB: boolean;
+  referentChanged: boolean;
+  anyWatchedAlert: boolean;
 }
 
 export interface WorkingDraft {
@@ -93,6 +151,10 @@ export interface ProjectSnapshot {
   documents: Document[];
   blocks: DocumentBlock[];
   occurrences: Occurrence[];
+  stageRules: PersistedRuleConfig[];
+  canonRules: PersistedCanonRule[];
+  watchedPassages: WatchedPassage[];
+  tempCandidate: PersistedTempCandidate | null;
   drafts: WorkingDraft[];
   editions: PublishedEdition[];
 }
@@ -103,7 +165,14 @@ export type Mutation =
   | { op: 'upsert_referent'; data: Referent }
   | { op: 'upsert_document'; data: Document }
   | { op: 'upsert_block'; data: DocumentBlock }
-  | { op: 'upsert_occurrence'; data: Occurrence };
+  | { op: 'delete_block'; data: { id: string } }
+  | { op: 'upsert_occurrence'; data: Occurrence }
+  | { op: 'delete_occurrence'; data: { id: string } }
+  | { op: 'upsert_stage_rule'; data: PersistedRuleConfig }
+  | { op: 'upsert_canon_rule'; data: PersistedCanonRule }
+  | { op: 'delete_canon_rule'; data: { id: string } }
+  | { op: 'upsert_watched_passage'; data: WatchedPassage }
+  | { op: 'delete_watched_passage'; data: { id: string } };
 
 export interface CommitRequest {
   operationId: string;
@@ -158,7 +227,7 @@ export type FormValue =
 
 export interface CanonCheckOutcome {
   constraintId: string;
-  attribute: 'spelling' | 'pronunciation';
+  attribute: FormAttribute;
   status: 'pass' | 'deviation' | 'unknown';
   expected: FormValue;
   actual: FormValue | null;
@@ -248,6 +317,19 @@ export const ipc = {
     invoke<PublishedEdition>('publish_edition', { editionId, label }),
   exportBackup: (dest: string) => invoke<ProjectSummary>('export_backup', { dest }),
   closeProject: () => invoke<void>('close_project'),
+  splitBlock: (blockId: string, splitChar: number) =>
+    invoke<ProjectSnapshot>('split_block', { blockId, splitChar }),
+  duplicateBlock: (blockId: string) => invoke<ProjectSnapshot>('duplicate_block', { blockId }),
+  moveBlock: (blockId: string, moveUp: boolean) =>
+    invoke<ProjectSnapshot>('move_block', { blockId, moveUp }),
+  updateBlockText: (blockId: string, newText: string) =>
+    invoke<ProjectSnapshot>('update_block_text', { blockId, newText }),
+  startTempCandidate: (label: string, ruleSource: string, vowels: string[], paused: boolean) =>
+    invoke<ProjectSnapshot>('start_temp_candidate', { label, ruleSource, vowels, paused }),
+  discardTempCandidate: () => invoke<ProjectSnapshot>('discard_temp_candidate'),
+  adoptTempCandidate: (operationId: string) =>
+    invoke<ProjectSnapshot>('adopt_temp_candidate', { operationId }),
+  evaluateWatchedPassages: () => invoke<WatchedPassageEval[]>('evaluate_watched_passages'),
   previewSoundChangeRule: (ruleSource: string, vowels: string[], sampleInputs: string[][]) =>
     invoke<StepResult[]>('preview_sound_change_rule', { ruleSource, vowels, sampleInputs }),
   evaluateApaSandbox: (
