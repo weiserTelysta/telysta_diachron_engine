@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-555 -555 1110 1110" width="1200" height="1200" role="img" aria-labelledby="title">
+<title id="title">Telysta · Camellia III · Micro</title>
+<g stroke-linejoin="round">
+<path id="keyline" d="M0 -510C105 -510 193 -452 218 -369C389 -392 553 -152 418 0C553 152 389 392 218 369C193 452 105 510 0 510C-105 510 -193 452 -218 369C-389 392 -553 152 -418 0C-553 -152 -389 -392 -218 -369C-193 -452 -105 -510 0 -510Z" fill="#BC1036" stroke="#700724" stroke-width="82"/>
+<path id="outer-petals" d="M0 -510C105 -510 193 -452 218 -369C389 -392 553 -152 418 0C553 152 389 392 218 369C193 452 105 510 0 510C-105 510 -193 452 -218 369C-389 392 -553 152 -418 0C-553 -152 -389 -392 -218 -369C-193 -452 -105 -510 0 -510Z" fill="#BC1036" stroke="#FCF2E2" stroke-width="42"/>
+<g id="outer-seams" fill="#FCF2E2"><path transform="scale(1 1)" d="M230 -390 Q120 -383 47 -269 L87 -242 Q140 -330 225 -350Z M428 -15 Q385 -65 283 -65 L274 -25 Q362 -25 401 16Z"/><path transform="scale(-1 1)" d="M230 -390 Q120 -383 47 -269 L87 -242 Q140 -330 225 -350Z M428 -15 Q385 -65 283 -65 L274 -25 Q362 -25 401 16Z"/><path transform="scale(1 -1)" d="M230 -390 Q120 -383 47 -269 L87 -242 Q140 -330 225 -350Z"/><path transform="scale(-1 -1)" d="M230 -390 Q120 -383 47 -269 L87 -242 Q140 -330 225 -350Z"/></g>
+
+<path id="inner-petals" d="M0 -300C84 -300 150 -242 163 -154C250 -149 308 -79 308 0C308 79 250 149 163 154C150 242 84 300 0 300C-84 300 -150 242 -163 154C-250 149 -308 79 -308 0C-308 -79 -250 -149 -163 -154C-150 -242 -84 -300 0 -300Z" fill="#BC1036" stroke="#FCF2E2" stroke-width="42"/>
+<g id="inner-seams" fill="#FCF2E2"><path transform="scale(1 1)" d="M169 -175 C98 -180 29 -132 3 -61 L42 -50 Q83 -136 165 -133Z"/><path transform="scale(-1 1)" d="M169 -175 C98 -180 29 -132 3 -61 L42 -50 Q83 -136 165 -133Z"/><path transform="scale(1 -1)" d="M169 -175 C98 -180 29 -132 3 -61 L42 -50 Q83 -136 165 -133Z"/><path transform="scale(-1 -1)" d="M169 -175 C98 -180 29 -132 3 -61 L42 -50 Q83 -136 165 -133Z"/></g>
+<circle id="setting" r="99" fill="#700724"/>
+<circle id="pearl" r="69" fill="#FCF2E2"/>
+</g></svg>

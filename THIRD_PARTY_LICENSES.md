@@ -9,8 +9,8 @@
 
 | Asset | Source Repository | Version / Commit | License / Rights | Status | Notes |
 |---|---|---|---|---|---|
-| `Emblem.svg`, `Compact-Reverse.svg`, `favicon.svg`, `Telysta-Camellia-*.png`, `telysta-camellia-avatar.png`, `telysta-wordmark.woff2` | `https://github.com/weiserTelysta/TelystaBlog` (`public/brand/`) & `https://github.com/weiserTelysta/weiser-brand-kit` (`telysta/`) | _TBD on F01 import_ | First-party project brand assets (owned by Telysta author; trademark/brand usage notice applies separately from GPL-3.0 code) | Pending F01 pin | Record exact commit SHA when copied into `apps/desktop/` |
-| `camellia.css` palette reference | `https://github.com/weiserTelysta/TelystaBlog` | _TBD on F01 import_ | First-party | Pending F01 pin | Palette tokens `#700724`, `#BC1036`, `#F3B6AA`, `#FCF2E2`, `#FCF7EF` |
+| `Emblem.svg`, `Compact-Reverse.svg`, `favicon.svg`, `Telysta-Camellia-64.png`, `telysta-camellia-avatar.png`, `telysta-wordmark.woff2`, `favicon.ico` | `https://github.com/weiserTelysta/TelystaBlog` (`public/brand/`) | `daa5f73` | First-party project brand assets (owned by Telysta author; trademark/brand usage notice applies separately from GPL-3.0 code) | Pinned (`F02`) | Imported into `apps/desktop/public/brand/` and `apps/desktop/src-tauri/icons/` |
+| `camellia.css` palette reference | `https://github.com/weiserTelysta/TelystaBlog` | `daa5f73` | First-party | Pinned (`F02`) | Palette tokens `#700724`, `#BC1036`, `#F3B6AA`, `#FCF2E2`, `#FCF7EF` |
 
 ---
 
