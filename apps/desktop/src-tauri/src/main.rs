@@ -3,11 +3,14 @@
 use std::sync::Mutex;
 use telysta_app::{
     ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo, ProjectSnapshot,
-    WatchedPassageEval,
+    ReferenceCatalog, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
-use telysta_core::id::{BlockId, EditionId, OperationId, RevisionId};
+use telysta_core::id::{BlockId, EditionId, LexemeId, OperationId, RevisionId};
+use telysta_core::phonology::{
+    LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
+};
 use telysta_core::sound_change::StepResult;
 
 struct AppState(Mutex<AppSession>);
@@ -24,6 +27,11 @@ fn lock_session<'a>(
 #[tauri::command]
 fn engine_info() -> EngineInfo {
     telysta_app::engine_info()
+}
+
+#[tauri::command]
+fn get_reference_catalog() -> ReferenceCatalog {
+    telysta_app::reference_catalog()
 }
 
 #[tauri::command]
@@ -194,6 +202,50 @@ fn evaluate_watched_passages(
 }
 
 #[tauri::command]
+fn update_phonology(
+    state: tauri::State<'_, AppState>,
+    profile: PhonologyProfile,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    lock_session(&state)?.update_phonology(profile)
+}
+
+#[tauri::command]
+fn generate_root_candidates(
+    state: tauri::State<'_, AppState>,
+    req: RootGenerationRequest,
+) -> Result<RootGenerationReport, Diagnostic> {
+    lock_session(&state)?.generate_root_candidates(&req)
+}
+
+#[tauri::command]
+fn auto_seed_core_lexicon(
+    state: tauri::State<'_, AppState>,
+    seed: u64,
+    count: usize,
+    min_syllables: usize,
+    max_syllables: usize,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    lock_session(&state)?.auto_seed_core_lexicon(seed, count, min_syllables, max_syllables)
+}
+
+#[tauri::command]
+fn search_lexicon(
+    state: tauri::State<'_, AppState>,
+    mode: LexiconSearchMode,
+    query: String,
+) -> Result<Vec<LexemeId>, Diagnostic> {
+    lock_session(&state)?.search_lexicon(mode, &query)
+}
+
+#[tauri::command]
+fn guess_ipa_from_spelling(
+    state: tauri::State<'_, AppState>,
+    spelling: String,
+) -> Result<Vec<String>, Diagnostic> {
+    lock_session(&state)?.guess_ipa_from_spelling(&spelling)
+}
+
+#[tauri::command]
 fn preview_sound_change_rule(
     rule_source: String,
     vowels: Vec<String>,
@@ -218,6 +270,7 @@ fn main() {
         .manage(AppState(Mutex::new(AppSession::default())))
         .invoke_handler(tauri::generate_handler![
             engine_info,
+            get_reference_catalog,
             create_project,
             seed_apa_demo,
             open_project,
@@ -237,6 +290,11 @@ fn main() {
             discard_temp_candidate,
             adopt_temp_candidate,
             evaluate_watched_passages,
+            update_phonology,
+            generate_root_candidates,
+            auto_seed_core_lexicon,
+            search_lexicon,
+            guess_ipa_from_spelling,
             preview_sound_change_rule,
             evaluate_apa_sandbox
         ])

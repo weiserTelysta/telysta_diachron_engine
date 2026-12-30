@@ -19,6 +19,7 @@ use telysta_core::id::{
     BlockId, CandidateId, ConstraintId, DocumentId, EditionId, LexemeId, OccurrenceId, OperationId,
     ProjectId, ReferentId, RevisionId, RuleId, SenseId, WatchId,
 };
+use telysta_core::phonology::PhonologyProfile;
 
 pub const MAX_SESSION_UNDO: usize = 50;
 
@@ -38,6 +39,7 @@ pub enum Mutation {
     DeleteCanonRule { id: ConstraintId },
     UpsertWatchedPassage(WatchedPassage),
     DeleteWatchedPassage { id: WatchId },
+    UpsertPhonology(PhonologyProfile),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +79,8 @@ pub struct ProjectSnapshot {
     #[serde(default)]
     pub watched_passages: Vec<WatchedPassage>,
     #[serde(default)]
+    pub phonology: PhonologyProfile,
+    #[serde(default)]
     pub temp_candidate: Option<PersistedTempCandidate>,
     pub drafts: Vec<WorkingDraft>,
     pub editions: Vec<PublishedEdition>,
@@ -101,6 +105,7 @@ struct AuthoritativeState {
     stage_rules: Vec<PersistedRuleConfig>,
     canon_rules: Vec<PersistedCanonRule>,
     watched_passages: Vec<WatchedPassage>,
+    phonology: PhonologyProfile,
 }
 
 pub struct ProjectStore {
@@ -532,6 +537,7 @@ impl ProjectStore {
             stage_rules: auth.stage_rules,
             canon_rules: auth.canon_rules,
             watched_passages: auth.watched_passages,
+            phonology: auth.phonology,
             temp_candidate,
             drafts,
             editions,
@@ -1009,16 +1015,18 @@ fn apply_mutation(conn: &Connection, mutation: &Mutation) -> Result<(), Diagnost
         }
         Mutation::UpsertSense(sense) => {
             conn.execute(
-                "INSERT INTO senses (id, lexeme_id, register, retired)
-                 VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO senses (id, lexeme_id, register, semantic_note, retired)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(id) DO UPDATE SET
                    lexeme_id = excluded.lexeme_id,
                    register = excluded.register,
+                   semantic_note = excluded.semantic_note,
                    retired = excluded.retired",
                 params![
                     sense.id.as_str(),
                     sense.lexeme_id.as_str(),
                     sense.register,
+                    sense.semantic_note,
                     i64::from(sense.retired)
                 ],
             )
@@ -1199,6 +1207,16 @@ fn apply_mutation(conn: &Connection, mutation: &Mutation) -> Result<(), Diagnost
             )
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         }
+        Mutation::UpsertPhonology(profile) => {
+            let json = serde_json::to_string(profile)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            conn.execute(
+                "INSERT INTO phonology_profile (singleton, profile_json) VALUES (1, ?1)
+                 ON CONFLICT(singleton) DO UPDATE SET profile_json = excluded.profile_json",
+                params![json],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
     }
     Ok(())
 }
@@ -1208,7 +1226,8 @@ fn replace_authoritative_state(
     state: &AuthoritativeState,
 ) -> Result<(), Diagnostic> {
     conn.execute_batch(
-        "DELETE FROM watched_passages;
+        "DELETE FROM phonology_profile;
+         DELETE FROM watched_passages;
          DELETE FROM canon_constraints;
          DELETE FROM stage_rules;
          DELETE FROM occurrences;
@@ -1248,6 +1267,7 @@ fn replace_authoritative_state(
     for item in &state.watched_passages {
         apply_mutation(conn, &Mutation::UpsertWatchedPassage(item.clone()))?;
     }
+    apply_mutation(conn, &Mutation::UpsertPhonology(state.phonology.clone()))?;
     Ok(())
 }
 
@@ -1288,7 +1308,7 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
     let mut senses = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT id, lexeme_id, register, retired FROM senses ORDER BY id ASC")
+            .prepare("SELECT id, lexeme_id, register, semantic_note, retired FROM senses ORDER BY id ASC")
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         let rows = stmt
             .query_map([], |r| {
@@ -1296,12 +1316,13 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, Option<String>>(2)?,
-                    r.get::<_, i64>(3)? != 0,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, i64>(4)? != 0,
                 ))
             })
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         for row in rows {
-            let (id, lexeme_id, register, retired) =
+            let (id, lexeme_id, register, semantic_note, retired) =
                 row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
             let glosses = read_localized(conn, "sense", &id, "gloss")?;
             senses.push(Sense {
@@ -1313,6 +1334,7 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
                 })?,
                 glosses,
                 register,
+                semantic_note,
                 retired,
             });
         }
@@ -1588,6 +1610,21 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
         }
     }
 
+    let phonology: PhonologyProfile = conn
+        .query_row(
+            "SELECT profile_json FROM phonology_profile WHERE singleton = 1",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?
+        .map(|raw| {
+            serde_json::from_str(&raw)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))
+        })
+        .transpose()?
+        .unwrap_or_default();
+
     Ok(AuthoritativeState {
         lexemes,
         senses,
@@ -1598,6 +1635,7 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
         stage_rules,
         canon_rules,
         watched_passages,
+        phonology,
     })
 }
 

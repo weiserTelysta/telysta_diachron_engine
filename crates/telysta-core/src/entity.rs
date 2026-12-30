@@ -38,6 +38,9 @@ pub struct Sense {
     /// Glosses keyed by BCP 47 language tag. Missing tags remain explicitly absent.
     pub glosses: BTreeMap<String, String>,
     pub register: Option<String>,
+    /// Author's semantic shift / usage evolution note (`B02`).
+    #[serde(default)]
+    pub semantic_note: Option<String>,
     pub retired: bool,
 }
 

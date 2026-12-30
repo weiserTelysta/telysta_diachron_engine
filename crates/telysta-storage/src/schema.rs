@@ -3,7 +3,7 @@
 use rusqlite::Connection;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 2;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 3;
 
 pub fn configure_connection(conn: &Connection) -> Result<(), Diagnostic> {
     conn.pragma_update(None, "journal_mode", "WAL")
@@ -37,14 +37,21 @@ pub fn check_or_init_schema(conn: &Connection, allow_init: bool) -> Result<(), D
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         conn.execute_batch(MIGRATION_V1_TO_V2)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        conn.execute_batch(MIGRATION_V2_TO_V3)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         conn.pragma_update(None, "user_version", SUPPORTED_SCHEMA_VERSION)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-    } else if found == 1 {
+    } else if found < SUPPORTED_SCHEMA_VERSION {
         conn.execute_batch("BEGIN IMMEDIATE;")
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-        let res = conn
-            .execute_batch(MIGRATION_V1_TO_V2)
-            .and_then(|_| conn.pragma_update(None, "user_version", SUPPORTED_SCHEMA_VERSION));
+        let mut res = Ok(());
+        if found == 1 {
+            res = res.and_then(|_| conn.execute_batch(MIGRATION_V1_TO_V2));
+        }
+        if found <= 2 {
+            res = res.and_then(|_| conn.execute_batch(MIGRATION_V2_TO_V3));
+        }
+        res = res.and_then(|_| conn.pragma_update(None, "user_version", SUPPORTED_SCHEMA_VERSION));
         match res {
             Ok(()) => {
                 conn.execute_batch("COMMIT;")
@@ -193,5 +200,14 @@ CREATE TABLE watched_passages (
     baseline_spelling TEXT NOT NULL,
     baseline_pronunciation TEXT,
     baseline_referent_id TEXT
+);
+"#;
+
+const MIGRATION_V2_TO_V3: &str = r#"
+ALTER TABLE senses ADD COLUMN semantic_note TEXT;
+
+CREATE TABLE phonology_profile (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    profile_json TEXT NOT NULL
 );
 "#;

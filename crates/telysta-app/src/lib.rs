@@ -19,9 +19,30 @@ use telysta_core::id::{
     BlockId, ConstraintId, DocumentId, EditionId, EventId, LectId, LexemeId, OccurrenceId,
     OperationId, ReferentId, RevisionId, RuleId, SenseId, StageId, WatchId,
 };
+use telysta_core::phonology::{
+    generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
+    RootGenerationRequest,
+};
 use telysta_core::sound_change::{SoundChangeRule, StepResult};
 use telysta_core::variant::VariantRuleSet;
+use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
 pub use telysta_storage::{CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceCatalog {
+    pub swadesh_100: Vec<CoreConcept>,
+    pub ipa_catalog: Vec<IpaReferenceEntry>,
+    pub style_presets: Vec<PhonologyStylePreset>,
+}
+
+pub fn reference_catalog() -> ReferenceCatalog {
+    ReferenceCatalog {
+        swadesh_100: telysta_data::swadesh_100(),
+        ipa_catalog: telysta_data::ipa_reference_catalog(),
+        style_presets: telysta_data::phonology_style_presets(),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -511,6 +532,10 @@ impl AppSession {
                     lexeme_id: lex_ancient.clone(),
                     glosses: gloss_ford,
                     register: Some("archaic".into()),
+                    semantic_note: Some(
+                        "古义指河流浅滩，后引申为要塞渡口 / Old river shoal -> fortified ford"
+                            .into(),
+                    ),
                     retired: false,
                 }),
                 Mutation::UpsertLexeme(Lexeme {
@@ -526,6 +551,7 @@ impl AppSession {
                     lexeme_id: lex_person.clone(),
                     glosses: gloss_name,
                     register: Some("loan".into()),
+                    semantic_note: None,
                     retired: false,
                 }),
                 Mutation::UpsertOccurrence(Occurrence {
@@ -749,6 +775,136 @@ impl AppSession {
         Ok(evaluate_watched_passages_on_snapshot(&snap))
     }
 
+    pub fn update_phonology(
+        &mut self,
+        profile: PhonologyProfile,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        let rev = self.store()?.current_revision()?;
+        self.store_mut()?.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: rev,
+            summary: "update phonology profile".into(),
+            mutations: vec![Mutation::UpsertPhonology(profile)],
+        })?;
+        self.snapshot()
+    }
+
+    /// Pure zero-IO deterministic root candidate generator (`B01B`, `C34`).
+    pub fn generate_root_candidates(
+        &self,
+        req: &RootGenerationRequest,
+    ) -> Result<RootGenerationReport, Diagnostic> {
+        let snap = self.snapshot()?;
+        let existing: BTreeSet<String> = snap
+            .lexemes
+            .iter()
+            .map(|l| l.citation_spelling.clone())
+            .collect();
+        Ok(generate_roots(&snap.phonology, &existing, req))
+    }
+
+    /// One-click starter dictionary fill for missing Swadesh 100 core concepts (`B01B`).
+    /// Atomically commits all generated entries marked `register: "auto_generated"` so
+    /// Formal Undo reverts the entire batch in one step and authors can edit/lock any word later.
+    pub fn auto_seed_core_lexicon(
+        &mut self,
+        seed: u64,
+        count: usize,
+        min_syllables: usize,
+        max_syllables: usize,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        let snap = self.snapshot()?;
+        let concepts = telysta_data::swadesh_100();
+
+        let covered_en: BTreeSet<String> = snap
+            .senses
+            .iter()
+            .filter(|s| !s.retired)
+            .filter_map(|s| s.glosses.get("en"))
+            .map(|g| g.trim().to_lowercase())
+            .collect();
+
+        let missing: Vec<&CoreConcept> = concepts
+            .iter()
+            .filter(|c| !covered_en.contains(&c.en.to_lowercase()))
+            .take(count.clamp(1, 100))
+            .collect();
+        if missing.is_empty() {
+            return Ok(snap);
+        }
+
+        let existing: BTreeSet<String> = snap
+            .lexemes
+            .iter()
+            .map(|l| l.citation_spelling.clone())
+            .collect();
+        let report = generate_roots(
+            &snap.phonology,
+            &existing,
+            &RootGenerationRequest {
+                seed,
+                count: missing.len(),
+                min_syllables,
+                max_syllables,
+                max_attempts: (missing.len() as u64).saturating_mul(60).max(500),
+            },
+        );
+
+        let mut mutations = Vec::new();
+        for (concept, cand) in missing.into_iter().zip(report.candidates.into_iter()) {
+            let lex_id = LexemeId::generate();
+            let mut glosses = BTreeMap::new();
+            glosses.insert("zh-CN".into(), concept.zh.clone());
+            glosses.insert("en".into(), concept.en.clone());
+
+            mutations.push(Mutation::UpsertLexeme(Lexeme {
+                id: lex_id.clone(),
+                citation_spelling: cand.spelling,
+                underlying_ipa: Some(cand.ipa_spaced),
+                pos: Some(concept.pos.clone()),
+                retired: false,
+                private_note: None,
+            }));
+            mutations.push(Mutation::UpsertSense(Sense {
+                id: SenseId::generate(),
+                lexeme_id: lex_id,
+                glosses,
+                register: Some("auto_generated".into()),
+                semantic_note: None,
+                retired: false,
+            }));
+        }
+
+        if !mutations.is_empty() {
+            self.store_mut()?.commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: snap.current_revision,
+                summary: format!("auto-seed {} core lexicon roots", mutations.len() / 2),
+                mutations,
+            })?;
+        }
+        self.snapshot()
+    }
+
+    pub fn search_lexicon(
+        &self,
+        mode: LexiconSearchMode,
+        query: &str,
+    ) -> Result<Vec<LexemeId>, Diagnostic> {
+        let snap = self.snapshot()?;
+        Ok(
+            search_lexemes(&snap.lexemes, &snap.senses, &snap.phonology, mode, query)
+                .into_iter()
+                .map(|l| l.id.clone())
+                .collect(),
+        )
+    }
+
+    pub fn guess_ipa_from_spelling(&self, spelling: &str) -> Result<Vec<String>, Diagnostic> {
+        let snap = self.snapshot()?;
+        Ok(snap.phonology.guess_ipa_from_spelling(spelling))
+    }
+
     pub fn close_project(&mut self) -> Result<(), Diagnostic> {
         if let Some(store) = self.active.take() {
             store.close()?;
@@ -778,8 +934,35 @@ mod tests {
     fn engine_info_reports_workspace_metadata() {
         let info = engine_info();
         assert!(!info.version.is_empty());
-        assert_eq!(info.storage_format, 2);
+        assert_eq!(info.storage_format, 3);
         assert_eq!(info.bundled_manifest_count, 3);
+    }
+
+    #[test]
+    fn b01b_auto_seed_core_lexicon_populates_and_undoes_atomically() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_seed_{}",
+            telysta_core::id::OperationId::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("forge.telysta");
+        let mut session = AppSession::default();
+        session.create_project(&path, "Forge", "zh-CN").unwrap();
+
+        let seeded = session.auto_seed_core_lexicon(42, 15, 1, 2).unwrap();
+        assert_eq!(seeded.lexemes.len(), 15);
+        assert_eq!(seeded.senses.len(), 15);
+        assert!(seeded
+            .senses
+            .iter()
+            .all(|s| s.register.as_deref() == Some("auto_generated")));
+
+        // One Formal Undo cleanly reverts the entire starter batch!
+        session.undo().unwrap();
+        assert_eq!(session.snapshot().unwrap().lexemes.len(), 0);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

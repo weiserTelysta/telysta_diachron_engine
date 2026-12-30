@@ -76,6 +76,7 @@ mod tests {
                         lexeme_id: lex_id.clone(),
                         glosses,
                         register: Some("archaic".into()),
+                        semantic_note: Some("originally meant 'river bank'".into()),
                         retired: false,
                     }),
                     Mutation::UpsertReferent(Referent {

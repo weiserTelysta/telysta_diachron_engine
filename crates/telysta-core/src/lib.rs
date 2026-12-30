@@ -5,6 +5,7 @@ pub mod diagnostic;
 pub mod entity;
 pub mod history;
 pub mod id;
+pub mod phonology;
 pub mod rng;
 pub mod sound_change;
 pub mod variant;
