@@ -1,9 +1,9 @@
-//! SQLite schema initialization, WAL configuration, and format version checks (`C19`).
+//! SQLite schema initialization, WAL configuration, v1->v2 migration, and format version checks (`C19`).
 
 use rusqlite::Connection;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 1;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 2;
 
 pub fn configure_connection(conn: &Connection) -> Result<(), Diagnostic> {
     conn.pragma_update(None, "journal_mode", "WAL")
@@ -35,8 +35,26 @@ pub fn check_or_init_schema(conn: &Connection, allow_init: bool) -> Result<(), D
         }
         conn.execute_batch(SCHEMA_V1)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        conn.execute_batch(MIGRATION_V1_TO_V2)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         conn.pragma_update(None, "user_version", SUPPORTED_SCHEMA_VERSION)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    } else if found == 1 {
+        conn.execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let res = conn
+            .execute_batch(MIGRATION_V1_TO_V2)
+            .and_then(|_| conn.pragma_update(None, "user_version", SUPPORTED_SCHEMA_VERSION));
+        match res {
+            Ok(()) => {
+                conn.execute_batch("COMMIT;")
+                    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            }
+            Err(_) => {
+                let _ = conn.execute_batch("ROLLBACK;");
+                return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+            }
+        }
     }
 
     Ok(())
@@ -133,5 +151,47 @@ CREATE TABLE published_editions (
     label TEXT NOT NULL,
     pinned_revision TEXT NOT NULL REFERENCES revisions(revision_id),
     snapshot_json TEXT NOT NULL
+);
+"#;
+
+const MIGRATION_V1_TO_V2: &str = r#"
+ALTER TABLE occurrences ADD COLUMN char_start INTEGER;
+ALTER TABLE occurrences ADD COLUMN char_end INTEGER;
+
+CREATE TABLE stage_rules (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    rule_source TEXT NOT NULL,
+    vowels_json TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE temp_candidates (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    base_revision TEXT NOT NULL,
+    rule_source TEXT NOT NULL,
+    vowels_json TEXT NOT NULL,
+    paused INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE canon_constraints (
+    id TEXT PRIMARY KEY,
+    occurrence_id TEXT NOT NULL REFERENCES occurrences(id) ON DELETE CASCADE,
+    attribute TEXT NOT NULL,
+    expected_text TEXT NOT NULL
+);
+
+CREATE TABLE watched_passages (
+    id TEXT PRIMARY KEY,
+    occurrence_id TEXT NOT NULL REFERENCES occurrences(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    watch_spelling INTEGER NOT NULL DEFAULT 0,
+    watch_pronunciation INTEGER NOT NULL DEFAULT 0,
+    watch_referent INTEGER NOT NULL DEFAULT 0,
+    baseline_spelling TEXT NOT NULL,
+    baseline_pronunciation TEXT,
+    baseline_referent_id TEXT
 );
 "#;

@@ -101,6 +101,8 @@ mod tests {
                         id: occ_id.clone(),
                         block_id: blk_id.clone(),
                         surface: "Apa".into(),
+                        char_start: Some(2),
+                        char_end: Some(5),
                         spelling_confirmed: true,
                         lexeme_id: None, // undecided etymology & pronunciation
                         sense_id: None,
@@ -359,5 +361,214 @@ mod tests {
         let json = serde_json::to_string(&req).expect("serialize");
         let parsed: CommitRequest = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(parsed, req);
+    }
+
+    #[test]
+    fn c19_v1_schema_migrates_cleanly_to_v2_without_losing_data() {
+        let dir = temp_dir("v1_to_v2");
+        let path = dir.join("legacy_v1.telysta");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE project_meta (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), project_id TEXT NOT NULL, name TEXT NOT NULL, default_lang TEXT NOT NULL, current_revision TEXT NOT NULL, draft_seq INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE revisions (seq INTEGER PRIMARY KEY AUTOINCREMENT, revision_id TEXT NOT NULL UNIQUE, parent_revision_id TEXT, operation_id TEXT NOT NULL, summary TEXT NOT NULL);
+                 CREATE TABLE operation_receipts (operation_id TEXT PRIMARY KEY, input_digest TEXT NOT NULL, resulting_revision TEXT NOT NULL);
+                 CREATE TABLE working_drafts (draft_key TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at_seq INTEGER NOT NULL);
+                 CREATE TABLE lexemes (id TEXT PRIMARY KEY, citation_spelling TEXT NOT NULL, underlying_ipa TEXT, pos TEXT, retired INTEGER NOT NULL DEFAULT 0, private_note TEXT);
+                 CREATE TABLE senses (id TEXT PRIMARY KEY, lexeme_id TEXT NOT NULL REFERENCES lexemes(id) ON DELETE CASCADE, register TEXT, retired INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE localized_texts (entity_kind TEXT NOT NULL, entity_id TEXT NOT NULL, field_name TEXT NOT NULL, lang_tag TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (entity_kind, entity_id, field_name, lang_tag));
+                 CREATE TABLE referents (id TEXT PRIMARY KEY, kind TEXT NOT NULL, private_note TEXT);
+                 CREATE TABLE documents (id TEXT PRIMARY KEY, default_lang TEXT NOT NULL);
+                 CREATE TABLE document_blocks (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, position INTEGER NOT NULL, kind TEXT NOT NULL, raw_text TEXT NOT NULL, lang_tag TEXT NOT NULL);
+                 CREATE TABLE occurrences (id TEXT PRIMARY KEY, block_id TEXT NOT NULL REFERENCES document_blocks(id) ON DELETE CASCADE, surface TEXT NOT NULL, spelling_confirmed INTEGER NOT NULL DEFAULT 0, lexeme_id TEXT REFERENCES lexemes(id), sense_id TEXT REFERENCES senses(id), referent_id TEXT REFERENCES referents(id), needs_review INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE published_editions (id TEXT PRIMARY KEY, label TEXT NOT NULL, pinned_revision TEXT NOT NULL REFERENCES revisions(revision_id), snapshot_json TEXT NOT NULL);
+                 INSERT INTO project_meta VALUES (1, 'prj_old', 'Old V1', 'zh-CN', 'rev_old', 0);
+                 INSERT INTO revisions (revision_id, parent_revision_id, operation_id, summary) VALUES ('rev_old', NULL, 'op_old', 'init');
+                 INSERT INTO lexemes VALUES ('lex_old', 'apa', 'a p a', 'noun', 0, NULL);
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+
+        let store = ProjectStore::open(&path).unwrap();
+        let snap = store.snapshot().unwrap();
+        assert_eq!(snap.name, "Old V1");
+        assert_eq!(snap.lexemes.len(), 1);
+        assert_eq!(snap.lexemes[0].citation_spelling, "apa");
+        store.close().unwrap();
+
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let ver: u32 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, SUPPORTED_SCHEMA_VERSION);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a04_c08_duplicate_apa_split_duplicate_move_ambiguous_edit_and_undo() {
+        let dir = temp_dir("a04_c08");
+        let path = dir.join("c08.telysta");
+        let mut store = ProjectStore::create(&path, "C08", "zh-CN").unwrap();
+        let rev0 = store.current_revision().unwrap();
+
+        let doc_id = DocumentId::generate();
+        let blk_id = BlockId::generate();
+        let occ_second_id = OccurrenceId::generate();
+        // Text: "从 Apa 出发，Apa 遇见了守门人。"
+        // char indices: 0:'从', 1:' ', 2..5:"Apa", 5:' ', 6:'出', 7:'发', 8:'，', 9..12:"Apa"
+        let text = "从 Apa 出发，Apa 遇见了守门人。";
+        assert_eq!(text.chars().skip(9).take(3).collect::<String>(), "Apa");
+
+        let mut titles = BTreeMap::new();
+        titles.insert("zh-CN".into(), "卷一".into());
+        store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev0,
+                summary: "seed two Apas, bind ONLY 2nd".into(),
+                mutations: vec![
+                    Mutation::UpsertDocument(Document {
+                        id: doc_id.clone(),
+                        titles,
+                        default_lang: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertBlock(DocumentBlock {
+                        id: blk_id.clone(),
+                        document_id: doc_id,
+                        position: 0,
+                        kind: BlockKind::Paragraph,
+                        raw_text: text.into(),
+                        lang_tag: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_second_id.clone(),
+                        block_id: blk_id.clone(),
+                        surface: "Apa".into(),
+                        char_start: Some(9),
+                        char_end: Some(12),
+                        spelling_confirmed: true,
+                        lexeme_id: None,
+                        sense_id: None,
+                        referent_id: None,
+                        needs_review: false,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        // 1. Split right after '，' (char offset 9): 2nd Apa moves to new block preserving exact ID!
+        store.split_block(&blk_id, 9).unwrap();
+        let after_split = store.snapshot().unwrap();
+        assert_eq!(after_split.blocks.len(), 2);
+        let new_blk_id = after_split.blocks[1].id.clone();
+        let moved_occ = after_split
+            .occurrences
+            .iter()
+            .find(|o| o.id == occ_second_id)
+            .expect("occurrence id must be preserved across split");
+        assert_eq!(moved_occ.block_id, new_blk_id);
+        assert_eq!(moved_occ.char_start, Some(0));
+        assert_eq!(moved_occ.char_end, Some(3));
+        assert!(!moved_occ.needs_review);
+
+        // 2. Duplicate the 2nd block -> MUST allocate a brand-new OccurrenceId!
+        store.duplicate_block(&new_blk_id).unwrap();
+        let after_dup = store.snapshot().unwrap();
+        assert_eq!(after_dup.blocks.len(), 3);
+        assert_eq!(after_dup.occurrences.len(), 2);
+        assert_ne!(after_dup.occurrences[0].id, after_dup.occurrences[1].id);
+
+        // 3. Move block up -> preserves OccurrenceId
+        store.move_block(&new_blk_id, true).unwrap();
+        let after_move = store.snapshot().unwrap();
+        assert_eq!(after_move.blocks[0].id, new_blk_id);
+        assert!(after_move.occurrences.iter().any(|o| o.id == occ_second_id));
+
+        // 4. Ambiguous edit (text now contains TWO shifted Apas where original span no longer matches)
+        // MUST mark needs_review = true instead of guessing nearest match!
+        store
+            .update_block_text(&new_blk_id, "前言 Apa 与另一处 Apa 结尾".into())
+            .unwrap();
+        let after_ambig = store.snapshot().unwrap();
+        let flagged = after_ambig
+            .occurrences
+            .iter()
+            .find(|o| o.id == occ_second_id)
+            .unwrap();
+        assert!(flagged.needs_review);
+        assert!(flagged.char_start.is_none());
+
+        // 5. Undo restores clean pre-ambiguous span
+        store.undo_formal().unwrap();
+        let after_undo = store.snapshot().unwrap();
+        let restored = after_undo
+            .occurrences
+            .iter()
+            .find(|o| o.id == occ_second_id)
+            .unwrap();
+        assert!(!restored.needs_review);
+        assert_eq!(restored.char_start, Some(0));
+
+        store.close().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a06_c04_c12_persisted_temp_candidate_discard_stale_reject_and_adopt() {
+        let dir = temp_dir("a06_c04_c12");
+        let path = dir.join("c04_c12.telysta");
+        let mut store = ProjectStore::create(&path, "C04", "en").unwrap();
+        let rev0 = store.current_revision().unwrap();
+
+        // Start Temp B & discard -> Formal revision stays rev0!
+        store
+            .start_temp_candidate("Pause R", "p -> b / V _ V", vec!["a".into()], true)
+            .unwrap();
+        assert!(store.snapshot().unwrap().temp_candidate.is_some());
+        assert!(store.discard_temp_candidate().unwrap());
+        assert!(store.snapshot().unwrap().temp_candidate.is_none());
+        assert_eq!(store.current_revision().unwrap(), rev0);
+
+        // Start Temp B pinned to rev0, then advance Formal A -> adopting stale B MUST fail!
+        store
+            .start_temp_candidate("Pause R", "p -> b / V _ V", vec!["a".into()], true)
+            .unwrap();
+        store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev0,
+                summary: "advance formal".into(),
+                mutations: vec![],
+            })
+            .unwrap();
+        let stale_err = store
+            .adopt_temp_candidate(OperationId::generate())
+            .expect_err("stale temp candidate must be rejected");
+        assert_eq!(stale_err.code, DiagnosticCode::StalePreviewRejected);
+
+        // Re-create Temp B at latest revision and adopt cleanly into Formal A
+        store
+            .start_temp_candidate(
+                "Adopt Voicing",
+                "p -> b / V _ V",
+                vec!["a".into(), "u".into()],
+                false,
+            )
+            .unwrap();
+        let receipt = store.adopt_temp_candidate(OperationId::generate()).unwrap();
+        assert!(!receipt.replayed);
+        let snap = store.snapshot().unwrap();
+        assert!(snap.temp_candidate.is_none());
+        assert_eq!(snap.stage_rules.len(), 1);
+        assert_eq!(snap.stage_rules[0].rule_source, "p -> b / V _ V");
+        assert!(snap.stage_rules[0].active);
+
+        // Formal undo reverts the adopted stage rule cleanly
+        store.undo_formal().unwrap();
+        assert!(store.snapshot().unwrap().stage_rules.is_empty());
+
+        store.close().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

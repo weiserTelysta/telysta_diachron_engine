@@ -6,17 +6,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use telysta_core::choices::{
     check_canon_constraints, evaluate_entry_in_stage, AuthorChoices, CanonCheckOutcome,
-    CanonConstraint, FormValue,
+    CanonConstraint, FormAttribute, FormValue,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
-    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, ProjectSummary, PublishedEdition,
-    Referent, ReferentKind, Sense, WorkingDraft,
+    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, PersistedCanonRule,
+    PersistedRuleConfig, ProjectSummary, PublishedEdition, Referent, ReferentKind, Sense,
+    WatchedPassage, WorkingDraft,
 };
 use telysta_core::history::{FormationAnchor, HistoricalStage};
 use telysta_core::id::{
     BlockId, ConstraintId, DocumentId, EditionId, EventId, LectId, LexemeId, OccurrenceId,
-    OperationId, ReferentId, RevisionId, RuleId, SenseId, StageId,
+    OperationId, ReferentId, RevisionId, RuleId, SenseId, StageId, WatchId,
 };
 use telysta_core::sound_change::{SoundChangeRule, StepResult};
 use telysta_core::variant::VariantRuleSet;
@@ -230,6 +231,141 @@ pub fn evaluate_apa_sandbox(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedPassageEval {
+    pub watch_id: WatchId,
+    pub occurrence_id: OccurrenceId,
+    pub label: String,
+    pub watch_spelling: bool,
+    pub watch_pronunciation: bool,
+    pub watch_referent: bool,
+    pub needs_review: bool,
+    pub current_spelling: String,
+    pub formal_a_pronunciation: Option<String>,
+    pub temp_b_pronunciation: Option<String>,
+    pub current_referent_id: Option<ReferentId>,
+    pub spelling_changed: bool,
+    pub pronunciation_changed_vs_baseline: bool,
+    pub pronunciation_differs_a_vs_b: bool,
+    pub referent_changed: bool,
+    pub any_watched_alert: bool,
+}
+
+fn find_char_span(haystack: &str, needle: &str, nth: usize) -> (Option<u32>, Option<u32>) {
+    let h: Vec<char> = haystack.chars().collect();
+    let n: Vec<char> = needle.chars().collect();
+    if n.is_empty() || n.len() > h.len() {
+        return (None, None);
+    }
+    let mut seen = 0usize;
+    let mut i = 0usize;
+    while i + n.len() <= h.len() {
+        if h[i..i + n.len()] == n[..] {
+            if seen == nth {
+                return (Some(i as u32), Some((i + n.len()) as u32));
+            }
+            seen += 1;
+            i += n.len();
+            continue;
+        }
+        i += 1;
+    }
+    (None, None)
+}
+
+fn eval_ipa_with_rule(
+    underlying: Option<&str>,
+    rule_source: Option<&str>,
+    vowels: &[String],
+    active: bool,
+) -> Option<String> {
+    let raw = underlying?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let tokens: Vec<String> = if raw.contains(' ') {
+        raw.split_whitespace().map(str::to_string).collect()
+    } else {
+        raw.chars().map(|c| c.to_string()).collect()
+    };
+    if !active {
+        return Some(tokens.join(" "));
+    }
+    let Some(src) = rule_source else {
+        return Some(tokens.join(" "));
+    };
+    let vowel_set: BTreeSet<String> = vowels.iter().cloned().collect();
+    match SoundChangeRule::parse_minimal(
+        RuleId::new("rul_watch").unwrap(),
+        EventId::new("evt_watch").unwrap(),
+        src,
+        &vowel_set,
+    ) {
+        Ok(rule) => Some(rule.apply(&tokens).output.join(" ")),
+        Err(_) => Some(tokens.join(" ")),
+    }
+}
+
+/// Evaluate all `WatchedPassage` entries strictly against their checked attributes (`A06`, `C23`).
+pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<WatchedPassageEval> {
+    let formal_rule = snap.stage_rules.first();
+    let temp_b = snap.temp_candidate.as_ref();
+
+    snap.watched_passages
+        .iter()
+        .filter_map(|w| {
+            let occ = snap.occurrences.iter().find(|o| o.id == w.occurrence_id)?;
+            let lex = occ
+                .lexeme_id
+                .as_ref()
+                .and_then(|lid| snap.lexemes.iter().find(|l| &l.id == lid));
+            let underlying = lex.and_then(|l| l.underlying_ipa.as_deref());
+
+            let formal_a_pron = eval_ipa_with_rule(
+                underlying,
+                formal_rule.map(|r| r.rule_source.as_str()),
+                formal_rule.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
+                formal_rule.map(|r| r.active).unwrap_or(false),
+            );
+            let temp_b_pron = temp_b.and_then(|b| {
+                eval_ipa_with_rule(underlying, Some(&b.rule_source), &b.vowels, !b.paused)
+            });
+
+            let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
+            let pronunciation_changed_vs_baseline =
+                w.watch_pronunciation && formal_a_pron != w.baseline_pronunciation;
+            let pronunciation_differs_a_vs_b =
+                w.watch_pronunciation && temp_b_pron.is_some() && temp_b_pron != formal_a_pron;
+            let referent_changed = w.watch_referent && occ.referent_id != w.baseline_referent_id;
+            let any_watched_alert = occ.needs_review
+                || spelling_changed
+                || pronunciation_changed_vs_baseline
+                || pronunciation_differs_a_vs_b
+                || referent_changed;
+
+            Some(WatchedPassageEval {
+                watch_id: w.id.clone(),
+                occurrence_id: w.occurrence_id.clone(),
+                label: w.label.clone(),
+                watch_spelling: w.watch_spelling,
+                watch_pronunciation: w.watch_pronunciation,
+                watch_referent: w.watch_referent,
+                needs_review: occ.needs_review,
+                current_spelling: occ.surface.clone(),
+                formal_a_pronunciation: formal_a_pron,
+                temp_b_pronunciation: temp_b_pron,
+                current_referent_id: occ.referent_id.clone(),
+                spelling_changed,
+                pronunciation_changed_vs_baseline,
+                pronunciation_differs_a_vs_b,
+                referent_changed,
+                any_watched_alert,
+            })
+        })
+        .collect()
+}
+
 #[derive(Default)]
 pub struct AppSession {
     active: Option<ProjectStore>,
@@ -314,6 +450,16 @@ impl AppSession {
         gloss_name.insert("zh-CN".into(), "（晚借人名）阿帕".into());
         gloss_name.insert("en".into(), "(late-borrowed name) Apa".into());
 
+        let occ_city_story = OccurrenceId::generate();
+        let occ_person_story = OccurrenceId::generate();
+        let occ_ancient_story = OccurrenceId::generate();
+        let occ_city_gaz = OccurrenceId::generate();
+
+        let (city_s, city_e) = find_char_span(story_text, "Apa", 0);
+        let (person_s, person_e) = find_char_span(story_text, "Apa", 1);
+        let (anc_s, anc_e) = find_char_span(story_text, "apa", 0);
+        let (gaz_s, gaz_e) = find_char_span(gaz_text, "Apa", 0);
+
         store.commit_operation(CommitRequest {
             operation_id: OperationId::generate(),
             expected_revision: rev0,
@@ -383,9 +529,11 @@ impl AppSession {
                     retired: false,
                 }),
                 Mutation::UpsertOccurrence(Occurrence {
-                    id: OccurrenceId::generate(),
+                    id: occ_city_story.clone(),
                     block_id: blk_story.clone(),
                     surface: "Apa".into(),
+                    char_start: city_s,
+                    char_end: city_e,
                     spelling_confirmed: true,
                     lexeme_id: None,
                     sense_id: None,
@@ -393,9 +541,23 @@ impl AppSession {
                     needs_review: false,
                 }),
                 Mutation::UpsertOccurrence(Occurrence {
-                    id: OccurrenceId::generate(),
+                    id: occ_person_story.clone(),
+                    block_id: blk_story.clone(),
+                    surface: "Apa".into(),
+                    char_start: person_s,
+                    char_end: person_e,
+                    spelling_confirmed: true,
+                    lexeme_id: Some(lex_person),
+                    sense_id: None,
+                    referent_id: Some(ref_person.clone()),
+                    needs_review: false,
+                }),
+                Mutation::UpsertOccurrence(Occurrence {
+                    id: occ_ancient_story.clone(),
                     block_id: blk_story,
                     surface: "apa".into(),
+                    char_start: anc_s,
+                    char_end: anc_e,
                     spelling_confirmed: true,
                     lexeme_id: Some(lex_ancient),
                     sense_id: None,
@@ -403,14 +565,78 @@ impl AppSession {
                     needs_review: false,
                 }),
                 Mutation::UpsertOccurrence(Occurrence {
-                    id: OccurrenceId::generate(),
+                    id: occ_city_gaz,
                     block_id: blk_gaz,
                     surface: "Apa".into(),
+                    char_start: gaz_s,
+                    char_end: gaz_e,
                     spelling_confirmed: true,
                     lexeme_id: None,
                     sense_id: None,
                     referent_id: Some(ref_city),
                     needs_review: false,
+                }),
+                Mutation::UpsertStageRule(PersistedRuleConfig {
+                    id: RuleId::new("rul_primary").unwrap(),
+                    label: if is_en {
+                        "Intervocalic Voicing (R)".into()
+                    } else {
+                        "元音间清塞音浊化 (R)".into()
+                    },
+                    rule_source: "p -> b / V _ V".into(),
+                    vowels: vec!["a".into(), "u".into()],
+                    active: true,
+                }),
+                Mutation::UpsertCanonRule(PersistedCanonRule {
+                    id: ConstraintId::generate(),
+                    occurrence_id: occ_city_story.clone(),
+                    attribute: FormAttribute::Spelling,
+                    expected_text: "Apa".into(),
+                }),
+                Mutation::UpsertWatchedPassage(WatchedPassage {
+                    id: WatchId::generate(),
+                    occurrence_id: occ_city_story,
+                    label: if is_en {
+                        "City ⟨Apa⟩ spelling".into()
+                    } else {
+                        "城名 ⟨Apa⟩ 拼写".into()
+                    },
+                    watch_spelling: true,
+                    watch_pronunciation: false,
+                    watch_referent: false,
+                    baseline_spelling: "Apa".into(),
+                    baseline_pronunciation: None,
+                    baseline_referent_id: None,
+                }),
+                Mutation::UpsertWatchedPassage(WatchedPassage {
+                    id: WatchId::generate(),
+                    occurrence_id: occ_person_story,
+                    label: if is_en {
+                        "Traveler Apa referent".into()
+                    } else {
+                        "旅人 Apa 所指".into()
+                    },
+                    watch_spelling: false,
+                    watch_pronunciation: false,
+                    watch_referent: true,
+                    baseline_spelling: "Apa".into(),
+                    baseline_pronunciation: None,
+                    baseline_referent_id: Some(ref_person),
+                }),
+                Mutation::UpsertWatchedPassage(WatchedPassage {
+                    id: WatchId::generate(),
+                    occurrence_id: occ_ancient_story,
+                    label: if is_en {
+                        "Ancient apa pronunciation".into()
+                    } else {
+                        "古词 apa 读音".into()
+                    },
+                    watch_spelling: false,
+                    watch_pronunciation: true,
+                    watch_referent: false,
+                    baseline_spelling: "apa".into(),
+                    baseline_pronunciation: Some("a b a".into()),
+                    baseline_referent_id: None,
                 }),
             ],
         })?;
@@ -461,6 +687,68 @@ impl AppSession {
         self.store()?.export_standalone_backup(dest)
     }
 
+    pub fn split_block(
+        &mut self,
+        block_id: &BlockId,
+        split_char: usize,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.split_block(block_id, split_char)?;
+        self.snapshot()
+    }
+
+    pub fn duplicate_block(&mut self, block_id: &BlockId) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.duplicate_block(block_id)?;
+        self.snapshot()
+    }
+
+    pub fn move_block(
+        &mut self,
+        block_id: &BlockId,
+        move_up: bool,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.move_block(block_id, move_up)?;
+        self.snapshot()
+    }
+
+    pub fn update_block_text(
+        &mut self,
+        block_id: &BlockId,
+        new_text: String,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.update_block_text(block_id, new_text)?;
+        self.snapshot()
+    }
+
+    pub fn start_temp_candidate(
+        &mut self,
+        label: String,
+        rule_source: String,
+        vowels: Vec<String>,
+        paused: bool,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?
+            .start_temp_candidate(label, rule_source, vowels, paused)?;
+        self.snapshot()
+    }
+
+    pub fn discard_temp_candidate(&mut self) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.discard_temp_candidate()?;
+        self.snapshot()
+    }
+
+    pub fn adopt_temp_candidate(
+        &mut self,
+        operation_id: OperationId,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.adopt_temp_candidate(operation_id)?;
+        self.snapshot()
+    }
+
+    pub fn evaluate_watched_passages(&self) -> Result<Vec<WatchedPassageEval>, Diagnostic> {
+        let snap = self.snapshot()?;
+        Ok(evaluate_watched_passages_on_snapshot(&snap))
+    }
+
     pub fn close_project(&mut self) -> Result<(), Diagnostic> {
         if let Some(store) = self.active.take() {
             store.close()?;
@@ -490,8 +778,47 @@ mod tests {
     fn engine_info_reports_workspace_metadata() {
         let info = engine_info();
         assert!(!info.version.is_empty());
-        assert_eq!(info.storage_format, 1);
+        assert_eq!(info.storage_format, 2);
         assert_eq!(info.bundled_manifest_count, 3);
+    }
+
+    #[test]
+    fn c23_watched_passages_only_alert_on_selected_attributes() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_watch_c23_{}",
+            telysta_core::id::OperationId::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("watch.telysta");
+        let mut session = AppSession::default();
+        session.seed_apa_demo(&path, "zh-CN").unwrap();
+
+        // Initially all 3 watched passages match baseline cleanly
+        let initial = session.evaluate_watched_passages().unwrap();
+        assert_eq!(initial.len(), 3);
+        assert!(initial.iter().all(|w| !w.any_watched_alert));
+
+        // Start Temp Candidate B pausing rule R -> ONLY the pronunciation-watched passage alerts!
+        session
+            .start_temp_candidate(
+                "Pause R".into(),
+                "p -> b / V _ V".into(),
+                vec!["a".into(), "u".into()],
+                true,
+            )
+            .unwrap();
+        let with_b = session.evaluate_watched_passages().unwrap();
+        let pron_watch = with_b.iter().find(|w| w.watch_pronunciation).unwrap();
+        let sp_watch = with_b.iter().find(|w| w.watch_spelling).unwrap();
+        let ref_watch = with_b.iter().find(|w| w.watch_referent).unwrap();
+
+        assert!(pron_watch.pronunciation_differs_a_vs_b);
+        assert!(pron_watch.any_watched_alert);
+        assert!(!sp_watch.any_watched_alert);
+        assert!(!ref_watch.any_watched_alert);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

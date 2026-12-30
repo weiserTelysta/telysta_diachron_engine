@@ -3,10 +3,11 @@
 use std::sync::Mutex;
 use telysta_app::{
     ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo, ProjectSnapshot,
+    WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
-use telysta_core::id::{EditionId, RevisionId};
+use telysta_core::id::{BlockId, EditionId, OperationId, RevisionId};
 use telysta_core::sound_change::StepResult;
 
 struct AppState(Mutex<AppSession>);
@@ -110,6 +111,89 @@ fn close_project(state: tauri::State<'_, AppState>) -> Result<(), Diagnostic> {
 }
 
 #[tauri::command]
+fn split_block(
+    state: tauri::State<'_, AppState>,
+    block_id: String,
+    split_char: usize,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = BlockId::new(block_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.split_block(&id, split_char)
+}
+
+#[tauri::command]
+fn duplicate_block(
+    state: tauri::State<'_, AppState>,
+    block_id: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = BlockId::new(block_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.duplicate_block(&id)
+}
+
+#[tauri::command]
+fn move_block(
+    state: tauri::State<'_, AppState>,
+    block_id: String,
+    move_up: bool,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = BlockId::new(block_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.move_block(&id, move_up)
+}
+
+#[tauri::command]
+fn update_block_text(
+    state: tauri::State<'_, AppState>,
+    block_id: String,
+    new_text: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = BlockId::new(block_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.update_block_text(&id, new_text)
+}
+
+#[tauri::command]
+fn start_temp_candidate(
+    state: tauri::State<'_, AppState>,
+    label: String,
+    rule_source: String,
+    vowels: Vec<String>,
+    paused: bool,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    lock_session(&state)?.start_temp_candidate(label, rule_source, vowels, paused)
+}
+
+#[tauri::command]
+fn discard_temp_candidate(
+    state: tauri::State<'_, AppState>,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    lock_session(&state)?.discard_temp_candidate()
+}
+
+#[tauri::command]
+fn adopt_temp_candidate(
+    state: tauri::State<'_, AppState>,
+    operation_id: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let op = OperationId::new(operation_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.adopt_temp_candidate(op)
+}
+
+#[tauri::command]
+fn evaluate_watched_passages(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<WatchedPassageEval>, Diagnostic> {
+    lock_session(&state)?.evaluate_watched_passages()
+}
+
+#[tauri::command]
 fn preview_sound_change_rule(
     rule_source: String,
     vowels: Vec<String>,
@@ -145,6 +229,14 @@ fn main() {
             publish_edition,
             export_backup,
             close_project,
+            split_block,
+            duplicate_block,
+            move_block,
+            update_block_text,
+            start_temp_candidate,
+            discard_temp_candidate,
+            adopt_temp_candidate,
+            evaluate_watched_passages,
             preview_sound_change_rule,
             evaluate_apa_sandbox
         ])

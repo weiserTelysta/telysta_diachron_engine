@@ -1,9 +1,10 @@
 //! Authoritative entities preserving raw Unicode (NFC/NFD untouched) and
 //! separating spelling, pronunciation, meaning, referent, and textual occurrence.
 
+use crate::choices::FormAttribute;
 use crate::id::{
-    BlockId, DocumentId, EditionId, LexemeId, OccurrenceId, ProjectId, ReferentId, RevisionId,
-    SenseId,
+    BlockId, CandidateId, ConstraintId, DocumentId, EditionId, LexemeId, OccurrenceId, ProjectId,
+    ReferentId, RevisionId, RuleId, SenseId, WatchId,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -88,11 +89,64 @@ pub struct Occurrence {
     pub id: OccurrenceId,
     pub block_id: BlockId,
     pub surface: String,
+    /// Optional exact Unicode scalar offset span `[char_start, char_end)` inside `block.raw_text` (`A04` / `C08`).
+    #[serde(default)]
+    pub char_start: Option<u32>,
+    #[serde(default)]
+    pub char_end: Option<u32>,
     pub spelling_confirmed: bool,
     pub lexeme_id: Option<LexemeId>,
     pub sense_id: Option<SenseId>,
     pub referent_id: Option<ReferentId>,
     pub needs_review: bool,
+}
+
+/// Persisted formal sound-change rule configuration (`A06`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedRuleConfig {
+    pub id: RuleId,
+    pub label: String,
+    pub rule_source: String,
+    pub vowels: Vec<String>,
+    pub active: bool,
+}
+
+/// Persisted exploratory temporary candidate B pinned to a specific formal revision (`A03` / `A06`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedTempCandidate {
+    pub id: CandidateId,
+    pub label: String,
+    pub base_revision: RevisionId,
+    pub rule_source: String,
+    pub vowels: Vec<String>,
+    pub paused: bool,
+}
+
+/// Persisted worldbuilding Canon constraint bound to a specific occurrence & attribute (`A05` / `C01`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedCanonRule {
+    pub id: ConstraintId,
+    pub occurrence_id: OccurrenceId,
+    pub attribute: FormAttribute,
+    pub expected_text: String,
+}
+
+/// Author-pinned regression watch monitoring only explicitly selected attributes (`A06` / `C23`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchedPassage {
+    pub id: WatchId,
+    pub occurrence_id: OccurrenceId,
+    pub label: String,
+    pub watch_spelling: bool,
+    pub watch_pronunciation: bool,
+    pub watch_referent: bool,
+    pub baseline_spelling: String,
+    pub baseline_pronunciation: Option<String>,
+    pub baseline_referent_id: Option<ReferentId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

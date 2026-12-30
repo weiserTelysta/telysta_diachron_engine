@@ -52,3 +52,4 @@ define_id!(ConstraintId, "cst");
 define_id!(EditionId, "ed");
 define_id!(RuleId, "rul");
 define_id!(CandidateId, "cnd");
+define_id!(WatchId, "wat");

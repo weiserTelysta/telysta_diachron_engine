@@ -39,9 +39,13 @@
     <!-- Left Editorial Showcase -->
     <section class="editorial-col">
       <div class="brand-header">
-        <div class="portrait-frame">
-          <img src="/brand/telysta-camellia-avatar.png" alt="Telysta Camellia" />
-        </div>
+        <img
+          class="portrait-mark"
+          src="/brand/Portrait.svg"
+          alt="Telysta Camellia Portrait"
+          width="88"
+          height="88"
+        />
         <div class="brand-titles">
           <div class="wordmark">Telysta</div>
           <p class="subtitle">{copy.appSubtitle}</p>
@@ -196,24 +200,12 @@
     gap: 18px;
   }
 
-  .portrait-frame {
-    width: 76px;
-    height: 76px;
-    border-radius: 50%;
-    padding: 3px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--brand-border);
-    box-shadow: var(--shadow-sm);
+  .portrait-mark {
+    width: 88px;
+    height: 88px;
     flex-shrink: 0;
-    overflow: hidden;
-  }
-
-  .portrait-frame img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    border-radius: 50%;
     display: block;
+    filter: drop-shadow(0 4px 12px rgba(112, 7, 36, 0.1));
   }
 
   .brand-titles {

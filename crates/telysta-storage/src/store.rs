@@ -8,14 +8,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use telysta_core::choices::FormAttribute;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
-    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, ProjectSummary, PublishedEdition,
-    Referent, ReferentKind, Sense, WorkingDraft,
+    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, PersistedCanonRule,
+    PersistedRuleConfig, PersistedTempCandidate, ProjectSummary, PublishedEdition, Referent,
+    ReferentKind, Sense, WatchedPassage, WorkingDraft,
 };
 use telysta_core::id::{
-    BlockId, DocumentId, EditionId, LexemeId, OccurrenceId, OperationId, ProjectId, ReferentId,
-    RevisionId, SenseId,
+    BlockId, CandidateId, ConstraintId, DocumentId, EditionId, LexemeId, OccurrenceId, OperationId,
+    ProjectId, ReferentId, RevisionId, RuleId, SenseId, WatchId,
 };
 
 pub const MAX_SESSION_UNDO: usize = 50;
@@ -28,7 +30,14 @@ pub enum Mutation {
     UpsertReferent(Referent),
     UpsertDocument(Document),
     UpsertBlock(DocumentBlock),
+    DeleteBlock { id: BlockId },
     UpsertOccurrence(Occurrence),
+    DeleteOccurrence { id: OccurrenceId },
+    UpsertStageRule(PersistedRuleConfig),
+    UpsertCanonRule(PersistedCanonRule),
+    DeleteCanonRule { id: ConstraintId },
+    UpsertWatchedPassage(WatchedPassage),
+    DeleteWatchedPassage { id: WatchId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +70,14 @@ pub struct ProjectSnapshot {
     pub documents: Vec<Document>,
     pub blocks: Vec<DocumentBlock>,
     pub occurrences: Vec<Occurrence>,
+    #[serde(default)]
+    pub stage_rules: Vec<PersistedRuleConfig>,
+    #[serde(default)]
+    pub canon_rules: Vec<PersistedCanonRule>,
+    #[serde(default)]
+    pub watched_passages: Vec<WatchedPassage>,
+    #[serde(default)]
+    pub temp_candidate: Option<PersistedTempCandidate>,
     pub drafts: Vec<WorkingDraft>,
     pub editions: Vec<PublishedEdition>,
 }
@@ -81,6 +98,9 @@ struct AuthoritativeState {
     documents: Vec<Document>,
     blocks: Vec<DocumentBlock>,
     occurrences: Vec<Occurrence>,
+    stage_rules: Vec<PersistedRuleConfig>,
+    canon_rules: Vec<PersistedCanonRule>,
+    watched_passages: Vec<WatchedPassage>,
 }
 
 pub struct ProjectStore {
@@ -495,6 +515,7 @@ impl ProjectStore {
     pub fn snapshot(&self) -> Result<ProjectSnapshot, Diagnostic> {
         let (project_id, name, default_lang, current_revision) = read_meta(&self.conn)?;
         let auth = read_authoritative_state(&self.conn)?;
+        let temp_candidate = read_temp_candidate(&self.conn)?;
         let drafts = read_drafts(&self.conn)?;
         let editions = read_editions(&self.conn)?;
         Ok(ProjectSnapshot {
@@ -508,8 +529,349 @@ impl ProjectStore {
             documents: auth.documents,
             blocks: auth.blocks,
             occurrences: auth.occurrences,
+            stage_rules: auth.stage_rules,
+            canon_rules: auth.canon_rules,
+            watched_passages: auth.watched_passages,
+            temp_candidate,
             drafts,
             editions,
+        })
+    }
+
+    /// Create or replace the single isolated Temporary Candidate B pinned to `current_revision` (`A06`, `C04`).
+    pub fn start_temp_candidate(
+        &mut self,
+        label: impl Into<String>,
+        rule_source: impl Into<String>,
+        vowels: Vec<String>,
+        paused: bool,
+    ) -> Result<PersistedTempCandidate, Diagnostic> {
+        let base_revision = self.current_revision()?;
+        let candidate = PersistedTempCandidate {
+            id: CandidateId::generate(),
+            label: label.into(),
+            base_revision,
+            rule_source: rule_source.into(),
+            vowels,
+            paused,
+        };
+        let vowels_json = serde_json::to_string(&candidate.vowels)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO temp_candidates (singleton, id, label, base_revision, rule_source, vowels_json, paused)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(singleton) DO UPDATE SET
+               id = excluded.id,
+               label = excluded.label,
+               base_revision = excluded.base_revision,
+               rule_source = excluded.rule_source,
+               vowels_json = excluded.vowels_json,
+               paused = excluded.paused",
+            params![
+                candidate.id.as_str(),
+                candidate.label,
+                candidate.base_revision.as_str(),
+                candidate.rule_source,
+                vowels_json,
+                i64::from(candidate.paused)
+            ],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+        Ok(candidate)
+    }
+
+    /// Discard Temporary Candidate B without advancing formal revisions (`C04`).
+    pub fn discard_temp_candidate(&mut self) -> Result<bool, Diagnostic> {
+        let rows = self
+            .conn
+            .execute("DELETE FROM temp_candidates WHERE singleton = 1", [])
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+        Ok(rows > 0)
+    }
+
+    /// Adopt Temporary Candidate B into Formal A ONLY if `base_revision == current_revision` (`C04`, `C12`).
+    pub fn adopt_temp_candidate(
+        &mut self,
+        operation_id: OperationId,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let candidate = read_temp_candidate(&self.conn)?.ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "no_temp_candidate")
+        })?;
+        let current = self.current_revision()?;
+        if candidate.base_revision != current {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("candidateBase", candidate.base_revision.as_str())
+                .with_param("currentFormal", current.as_str()));
+        }
+
+        let rule_id = RuleId::new("rul_primary").unwrap();
+        let receipt = self.commit_operation(CommitRequest {
+            operation_id,
+            expected_revision: current,
+            summary: format!("adopt candidate {}", candidate.label),
+            mutations: vec![Mutation::UpsertStageRule(PersistedRuleConfig {
+                id: rule_id,
+                label: candidate.label,
+                rule_source: candidate.rule_source,
+                vowels: candidate.vowels,
+                active: !candidate.paused,
+            })],
+        })?;
+        self.discard_temp_candidate()?;
+        Ok(receipt)
+    }
+
+    /// Split a block at Unicode scalar offset `split_char` (`A04` / `C08`).
+    /// Occurrences strictly before `split_char` stay on the original block; occurrences strictly after
+    /// move to the new block preserving their exact `OccurrenceId`; any occurrence sliced across
+    /// `split_char` stays with `needs_review = true`.
+    pub fn split_block(
+        &mut self,
+        block_id: &BlockId,
+        split_char: usize,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let snap = self.snapshot()?;
+        let target = snap
+            .blocks
+            .iter()
+            .find(|b| &b.id == block_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "block_not_found")
+            })?;
+        let chars: Vec<char> = target.raw_text.chars().collect();
+        if split_char == 0 || split_char >= chars.len() {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "split_offset_out_of_bounds"));
+        }
+        let left_text: String = chars[..split_char].iter().collect();
+        let right_text: String = chars[split_char..].iter().collect();
+        let new_block_id = BlockId::generate();
+
+        let mut mutations: Vec<Mutation> = Vec::new();
+        // Shift subsequent blocks in the same document down by 1.
+        for blk in snap
+            .blocks
+            .iter()
+            .filter(|b| b.document_id == target.document_id && b.position > target.position)
+        {
+            let mut shifted = blk.clone();
+            shifted.position += 1;
+            mutations.push(Mutation::UpsertBlock(shifted));
+        }
+        mutations.push(Mutation::UpsertBlock(DocumentBlock {
+            raw_text: left_text,
+            ..target.clone()
+        }));
+        mutations.push(Mutation::UpsertBlock(DocumentBlock {
+            id: new_block_id.clone(),
+            document_id: target.document_id,
+            position: target.position + 1,
+            kind: target.kind,
+            raw_text: right_text,
+            lang_tag: target.lang_tag,
+        }));
+
+        for occ in snap.occurrences.iter().filter(|o| &o.block_id == block_id) {
+            let mut updated = occ.clone();
+            match (occ.char_start, occ.char_end) {
+                (Some(s), Some(e)) => {
+                    let s_usize = s as usize;
+                    let e_usize = e as usize;
+                    if s_usize >= split_char {
+                        updated.block_id = new_block_id.clone();
+                        updated.char_start = Some((s_usize - split_char) as u32);
+                        updated.char_end = Some((e_usize - split_char) as u32);
+                    } else if e_usize > split_char {
+                        updated.char_start = None;
+                        updated.char_end = None;
+                        updated.needs_review = true;
+                    }
+                }
+                _ => {
+                    updated.needs_review = true;
+                }
+            }
+            mutations.push(Mutation::UpsertOccurrence(updated));
+        }
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: "split block".into(),
+            mutations,
+        })
+    }
+
+    /// Duplicate a block and allocate brand-new `OccurrenceId`s (`A04` / `C08`).
+    pub fn duplicate_block(&mut self, block_id: &BlockId) -> Result<CommitReceipt, Diagnostic> {
+        let snap = self.snapshot()?;
+        let target = snap
+            .blocks
+            .iter()
+            .find(|b| &b.id == block_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "block_not_found")
+            })?;
+        let copy_block_id = BlockId::generate();
+        let mut mutations: Vec<Mutation> = Vec::new();
+        for blk in snap
+            .blocks
+            .iter()
+            .filter(|b| b.document_id == target.document_id && b.position > target.position)
+        {
+            let mut shifted = blk.clone();
+            shifted.position += 1;
+            mutations.push(Mutation::UpsertBlock(shifted));
+        }
+        mutations.push(Mutation::UpsertBlock(DocumentBlock {
+            id: copy_block_id.clone(),
+            position: target.position + 1,
+            ..target
+        }));
+        for occ in snap.occurrences.iter().filter(|o| &o.block_id == block_id) {
+            mutations.push(Mutation::UpsertOccurrence(Occurrence {
+                id: OccurrenceId::generate(),
+                block_id: copy_block_id.clone(),
+                ..occ.clone()
+            }));
+        }
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: "duplicate block".into(),
+            mutations,
+        })
+    }
+
+    /// Move a block up or down within its document while preserving all `OccurrenceId`s (`A04` / `C08`).
+    pub fn move_block(
+        &mut self,
+        block_id: &BlockId,
+        move_up: bool,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let snap = self.snapshot()?;
+        let target = snap
+            .blocks
+            .iter()
+            .find(|b| &b.id == block_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "block_not_found")
+            })?;
+        let mut doc_blocks: Vec<DocumentBlock> = snap
+            .blocks
+            .iter()
+            .filter(|b| b.document_id == target.document_id)
+            .cloned()
+            .collect();
+        doc_blocks.sort_by_key(|b| b.position);
+        let idx = doc_blocks
+            .iter()
+            .position(|b| &b.id == block_id)
+            .expect("exists");
+        let swap_idx = if move_up {
+            if idx == 0 {
+                return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "already_first_block"));
+            }
+            idx - 1
+        } else {
+            if idx + 1 >= doc_blocks.len() {
+                return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "already_last_block"));
+            }
+            idx + 1
+        };
+
+        let mut a = doc_blocks[idx].clone();
+        let mut b = doc_blocks[swap_idx].clone();
+        std::mem::swap(&mut a.position, &mut b.position);
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: "move block".into(),
+            mutations: vec![Mutation::UpsertBlock(a), Mutation::UpsertBlock(b)],
+        })
+    }
+
+    /// Update block raw text while honoring `C08` anti-guessing rules:
+    /// - If `(char_start..char_end)` still matches `occ.surface`, keep it untouched.
+    /// - Else if `occ.surface` appears unambiguously ONCE in `new_text`, re-anchor to that span.
+    /// - Else (missing or ambiguous multiple matches like two `Apa`s), mark `needs_review = true`
+    ///   and clear stale span rather than guessing nearest match!
+    pub fn update_block_text(
+        &mut self,
+        block_id: &BlockId,
+        new_text: String,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let snap = self.snapshot()?;
+        let target = snap
+            .blocks
+            .iter()
+            .find(|b| &b.id == block_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "block_not_found")
+            })?;
+        let new_chars: Vec<char> = new_text.chars().collect();
+        let mut mutations = vec![Mutation::UpsertBlock(DocumentBlock {
+            raw_text: new_text.clone(),
+            ..target
+        })];
+
+        for occ in snap.occurrences.iter().filter(|o| &o.block_id == block_id) {
+            let mut updated = occ.clone();
+            let surf_chars: Vec<char> = occ.surface.chars().collect();
+            let still_exact = match (occ.char_start, occ.char_end) {
+                (Some(s), Some(e)) => {
+                    let su = s as usize;
+                    let eu = e as usize;
+                    eu <= new_chars.len() && su < eu && new_chars[su..eu] == surf_chars[..]
+                }
+                _ => false,
+            };
+            if !still_exact {
+                let mut matches = Vec::new();
+                if !surf_chars.is_empty() && surf_chars.len() <= new_chars.len() {
+                    for start in 0..=(new_chars.len() - surf_chars.len()) {
+                        if new_chars[start..start + surf_chars.len()] == surf_chars[..] {
+                            matches.push((start as u32, (start + surf_chars.len()) as u32));
+                        }
+                    }
+                }
+                if matches.len() == 1 {
+                    updated.char_start = Some(matches[0].0);
+                    updated.char_end = Some(matches[0].1);
+                } else {
+                    updated.char_start = None;
+                    updated.char_end = None;
+                    updated.needs_review = true;
+                }
+                mutations.push(Mutation::UpsertOccurrence(updated));
+            }
+        }
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: "update block text".into(),
+            mutations,
         })
     }
 
@@ -715,11 +1077,13 @@ fn apply_mutation(conn: &Connection, mutation: &Mutation) -> Result<(), Diagnost
         }
         Mutation::UpsertOccurrence(occ) => {
             conn.execute(
-                "INSERT INTO occurrences (id, block_id, surface, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                "INSERT INTO occurrences (id, block_id, surface, char_start, char_end, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT(id) DO UPDATE SET
                    block_id = excluded.block_id,
                    surface = excluded.surface,
+                   char_start = excluded.char_start,
+                   char_end = excluded.char_end,
                    spelling_confirmed = excluded.spelling_confirmed,
                    lexeme_id = excluded.lexeme_id,
                    sense_id = excluded.sense_id,
@@ -729,12 +1093,109 @@ fn apply_mutation(conn: &Connection, mutation: &Mutation) -> Result<(), Diagnost
                     occ.id.as_str(),
                     occ.block_id.as_str(),
                     occ.surface,
+                    occ.char_start,
+                    occ.char_end,
                     i64::from(occ.spelling_confirmed),
                     occ.lexeme_id.as_ref().map(LexemeId::as_str),
                     occ.sense_id.as_ref().map(SenseId::as_str),
                     occ.referent_id.as_ref().map(ReferentId::as_str),
                     i64::from(occ.needs_review)
                 ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::DeleteBlock { id } => {
+            conn.execute(
+                "DELETE FROM document_blocks WHERE id = ?1",
+                params![id.as_str()],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::DeleteOccurrence { id } => {
+            conn.execute(
+                "DELETE FROM occurrences WHERE id = ?1",
+                params![id.as_str()],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::UpsertStageRule(rule) => {
+            let vowels_json = serde_json::to_string(&rule.vowels)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            conn.execute(
+                "INSERT INTO stage_rules (id, label, rule_source, vowels_json, active)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET
+                   label = excluded.label,
+                   rule_source = excluded.rule_source,
+                   vowels_json = excluded.vowels_json,
+                   active = excluded.active",
+                params![
+                    rule.id.as_str(),
+                    rule.label,
+                    rule.rule_source,
+                    vowels_json,
+                    i64::from(rule.active)
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::UpsertCanonRule(canon) => {
+            let attr = serde_json::to_string(&canon.attribute)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            conn.execute(
+                "INSERT INTO canon_constraints (id, occurrence_id, attribute, expected_text)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET
+                   occurrence_id = excluded.occurrence_id,
+                   attribute = excluded.attribute,
+                   expected_text = excluded.expected_text",
+                params![
+                    canon.id.as_str(),
+                    canon.occurrence_id.as_str(),
+                    attr,
+                    canon.expected_text
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::DeleteCanonRule { id } => {
+            conn.execute(
+                "DELETE FROM canon_constraints WHERE id = ?1",
+                params![id.as_str()],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::UpsertWatchedPassage(watch) => {
+            conn.execute(
+                "INSERT INTO watched_passages (id, occurrence_id, label, watch_spelling, watch_pronunciation, watch_referent, baseline_spelling, baseline_pronunciation, baseline_referent_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(id) DO UPDATE SET
+                   occurrence_id = excluded.occurrence_id,
+                   label = excluded.label,
+                   watch_spelling = excluded.watch_spelling,
+                   watch_pronunciation = excluded.watch_pronunciation,
+                   watch_referent = excluded.watch_referent,
+                   baseline_spelling = excluded.baseline_spelling,
+                   baseline_pronunciation = excluded.baseline_pronunciation,
+                   baseline_referent_id = excluded.baseline_referent_id",
+                params![
+                    watch.id.as_str(),
+                    watch.occurrence_id.as_str(),
+                    watch.label,
+                    i64::from(watch.watch_spelling),
+                    i64::from(watch.watch_pronunciation),
+                    i64::from(watch.watch_referent),
+                    watch.baseline_spelling,
+                    watch.baseline_pronunciation,
+                    watch.baseline_referent_id.as_ref().map(ReferentId::as_str)
+                ],
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        }
+        Mutation::DeleteWatchedPassage { id } => {
+            conn.execute(
+                "DELETE FROM watched_passages WHERE id = ?1",
+                params![id.as_str()],
             )
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         }
@@ -747,7 +1208,10 @@ fn replace_authoritative_state(
     state: &AuthoritativeState,
 ) -> Result<(), Diagnostic> {
     conn.execute_batch(
-        "DELETE FROM occurrences;
+        "DELETE FROM watched_passages;
+         DELETE FROM canon_constraints;
+         DELETE FROM stage_rules;
+         DELETE FROM occurrences;
          DELETE FROM document_blocks;
          DELETE FROM documents;
          DELETE FROM senses;
@@ -774,6 +1238,15 @@ fn replace_authoritative_state(
     }
     for item in &state.occurrences {
         apply_mutation(conn, &Mutation::UpsertOccurrence(item.clone()))?;
+    }
+    for item in &state.stage_rules {
+        apply_mutation(conn, &Mutation::UpsertStageRule(item.clone()))?;
+    }
+    for item in &state.canon_rules {
+        apply_mutation(conn, &Mutation::UpsertCanonRule(item.clone()))?;
+    }
+    for item in &state.watched_passages {
+        apply_mutation(conn, &Mutation::UpsertWatchedPassage(item.clone()))?;
     }
     Ok(())
 }
@@ -938,7 +1411,7 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
     let mut occurrences = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT id, block_id, surface, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review FROM occurrences ORDER BY id ASC")
+            .prepare("SELECT id, block_id, surface, char_start, char_end, spelling_confirmed, lexeme_id, sense_id, referent_id, needs_review FROM occurrences ORDER BY id ASC")
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         let rows = stmt
             .query_map([], |r| {
@@ -946,11 +1419,13 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get::<_, i64>(3)? != 0,
-                    r.get::<_, Option<String>>(4)?,
-                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<u32>>(3)?,
+                    r.get::<_, Option<u32>>(4)?,
+                    r.get::<_, i64>(5)? != 0,
                     r.get::<_, Option<String>>(6)?,
-                    r.get::<_, i64>(7)? != 0,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                    r.get::<_, i64>(9)? != 0,
                 ))
             })
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
@@ -959,6 +1434,8 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
                 id,
                 block_id,
                 surface,
+                char_start,
+                char_end,
                 spelling_confirmed,
                 lexeme_id,
                 sense_id,
@@ -973,6 +1450,8 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
                     Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
                 })?,
                 surface,
+                char_start,
+                char_end,
                 spelling_confirmed,
                 lexeme_id: lexeme_id.map(LexemeId::new).transpose().map_err(|e| {
                     Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
@@ -988,6 +1467,127 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
         }
     }
 
+    let mut stage_rules = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, label, rule_source, vowels_json, active FROM stage_rules ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)? != 0,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, label, rule_source, vowels_json, active) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let vowels: Vec<String> = serde_json::from_str(&vowels_json)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            stage_rules.push(PersistedRuleConfig {
+                id: RuleId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                label,
+                rule_source,
+                vowels,
+                active,
+            });
+        }
+    }
+
+    let mut canon_rules = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, occurrence_id, attribute, expected_text FROM canon_constraints ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (id, occ_id, attr_raw, expected_text) =
+                row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            let attribute: FormAttribute = serde_json::from_str(&attr_raw)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            canon_rules.push(PersistedCanonRule {
+                id: ConstraintId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                occurrence_id: OccurrenceId::new(occ_id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                attribute,
+                expected_text,
+            });
+        }
+    }
+
+    let mut watched_passages = Vec::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT id, occurrence_id, label, watch_spelling, watch_pronunciation, watch_referent, baseline_spelling, baseline_pronunciation, baseline_referent_id FROM watched_passages ORDER BY id ASC")
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)? != 0,
+                    r.get::<_, i64>(4)? != 0,
+                    r.get::<_, i64>(5)? != 0,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                ))
+            })
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        for row in rows {
+            let (
+                id,
+                occ_id,
+                label,
+                watch_spelling,
+                watch_pronunciation,
+                watch_referent,
+                baseline_spelling,
+                baseline_pronunciation,
+                baseline_referent_id,
+            ) = row.map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            watched_passages.push(WatchedPassage {
+                id: WatchId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                occurrence_id: OccurrenceId::new(occ_id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                label,
+                watch_spelling,
+                watch_pronunciation,
+                watch_referent,
+                baseline_spelling,
+                baseline_pronunciation,
+                baseline_referent_id: baseline_referent_id
+                    .map(ReferentId::new)
+                    .transpose()
+                    .map_err(|e| {
+                        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                    })?,
+            });
+        }
+    }
+
     Ok(AuthoritativeState {
         lexemes,
         senses,
@@ -995,7 +1595,50 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
         documents,
         blocks,
         occurrences,
+        stage_rules,
+        canon_rules,
+        watched_passages,
     })
+}
+
+fn read_temp_candidate(conn: &Connection) -> Result<Option<PersistedTempCandidate>, Diagnostic> {
+    let row = conn
+        .query_row(
+            "SELECT id, label, base_revision, rule_source, vowels_json, paused FROM temp_candidates WHERE singleton = 1",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)? != 0,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+    match row {
+        None => Ok(None),
+        Some((id, label, base_revision, rule_source, vowels_json, paused)) => {
+            let vowels: Vec<String> = serde_json::from_str(&vowels_json)
+                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+            Ok(Some(PersistedTempCandidate {
+                id: CandidateId::new(id).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                label,
+                base_revision: RevisionId::new(base_revision).map_err(|e| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
+                })?,
+                rule_source,
+                vowels,
+                paused,
+            }))
+        }
+    }
 }
 
 fn read_drafts(conn: &Connection) -> Result<Vec<WorkingDraft>, Diagnostic> {

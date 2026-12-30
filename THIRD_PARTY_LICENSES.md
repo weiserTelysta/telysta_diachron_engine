@@ -11,6 +11,7 @@
 |---|---|---|---|---|---|
 | `Emblem.svg`, `Compact-Reverse.svg`, `favicon.svg`, `Telysta-Camellia-64.png`, `telysta-camellia-avatar.png`, `telysta-wordmark.woff2`, `favicon.ico` | `https://github.com/weiserTelysta/TelystaBlog` (`public/brand/`) | `daa5f73` | First-party project brand assets (owned by Telysta author; trademark/brand usage notice applies separately from GPL-3.0 code) | Pinned (`F02`) | Imported into `apps/desktop/public/brand/` and `apps/desktop/src-tauri/icons/` |
 | `camellia.css` palette reference | `https://github.com/weiserTelysta/TelystaBlog` | `daa5f73` | First-party | Pinned (`F02`) | Palette tokens `#700724`, `#BC1036`, `#F3B6AA`, `#FCF2E2`, `#FCF7EF` |
+| `Portrait.svg` (transparent vector) | `https://github.com/weiserTelysta/weiser-brand-kit` (`telysta/svg/`) | `338f882` | First-party | Pinned (`Wave 2B`) | Transparent Camellia III.10 welcome portrait |
 
 ---
 
