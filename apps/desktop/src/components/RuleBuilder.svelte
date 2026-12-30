@@ -524,13 +524,15 @@
 <style>
   .rules-layout {
     display: grid;
-    grid-template-columns: minmax(380px, 1.05fr) minmax(420px, 1.2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     gap: 18px;
     align-items: start;
+    width: 100%;
   }
 
   .composer-card,
   .sandbox-card {
+    min-width: 0;
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-subtle);
     border-radius: var(--radius-lg);
@@ -621,17 +623,21 @@
 
   .seg-field {
     flex: 1;
+    min-width: 0;
   }
 
   .arrow-glyph {
-    padding-bottom: 9px;
+    height: var(--h-control-md);
+    display: grid;
+    place-items: center;
     font-size: 16px;
     font-weight: 600;
     color: var(--brand-ink);
   }
 
   .zero-pill {
-    height: 38px;
+    flex: 1;
+    height: var(--h-control-md);
     padding: 0 14px;
     border-radius: var(--radius-sm);
     border: 1px dashed var(--hairline-strong);
@@ -693,18 +699,21 @@
   .select-control,
   .literal-input {
     width: 100%;
-    height: 34px;
+    height: var(--h-control-md);
     padding: 0 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline-strong);
     background: var(--surface-elevated);
     color: var(--ink-primary);
     font-family: var(--font-ui);
-    font-size: 12.5px;
+    font-size: 13px;
+    box-shadow: var(--shadow-xs);
   }
 
   .env-slot {
-    padding-bottom: 6px;
+    height: var(--h-control-md);
+    display: grid;
+    place-items: center;
     font-family: var(--font-mono);
     font-size: 18px;
     font-weight: 700;
@@ -948,7 +957,7 @@
     color: var(--ink-muted);
   }
 
-  @media (max-width: 1140px) {
+  @container canvas (max-width: 920px) {
     .rules-layout {
       grid-template-columns: 1fr;
     }

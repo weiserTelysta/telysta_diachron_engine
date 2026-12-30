@@ -70,19 +70,19 @@
   }
 
   .btn-sm {
-    height: 30px;
+    height: var(--h-control-sm);
     padding: 0 11px;
     font-size: 12.5px;
   }
 
   .btn-md {
-    height: 35px;
+    height: var(--h-control-md);
     padding: 0 14px;
     font-size: 13px;
   }
 
   .btn-lg {
-    height: 40px;
+    height: var(--h-control-lg);
     padding: 0 18px;
     font-size: 13.5px;
     border-radius: 8px;

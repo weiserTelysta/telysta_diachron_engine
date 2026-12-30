@@ -35,50 +35,76 @@
 </script>
 
 <main class="welcome-stage">
-  <div class="welcome-inner">
-    <header class="hero">
-      <div class="emblem-halo">
-        <img src="/brand/Emblem.svg" alt="Telysta Camellia" width="52" height="52" />
+  <div class="welcome-shell">
+    <!-- Left Editorial Showcase -->
+    <section class="editorial-col">
+      <div class="brand-header">
+        <div class="portrait-frame">
+          <img src="/brand/telysta-camellia-avatar.png" alt="Telysta Camellia" />
+        </div>
+        <div class="brand-titles">
+          <div class="wordmark">Telysta</div>
+          <p class="subtitle">{copy.appSubtitle}</p>
+        </div>
       </div>
-      <div class="wordmark">Telysta</div>
-      <p class="subtitle">{copy.appSubtitle}</p>
+
+      <div class="brand-rule"></div>
+
       <p class="tagline">{copy.welcomeTagline}</p>
-    </header>
 
-    <section class="action-grid">
-      <article class="launch-card featured">
-        <div class="card-icon featured-icon">
-          <Icons name="sparkle" size={20} />
-        </div>
-        <h2>{copy.welcomeDemoTitle}</h2>
-        <p>{copy.welcomeDemoDesc}</p>
-        <div class="card-footer">
-          <Button variant="primary" size="lg" fullWidth disabled={busy} onclick={onLoadDemo}>
-            <Icons name="sparkle" size={15} />
-            <span>{copy.welcomeDemoBtn}</span>
-          </Button>
-        </div>
-      </article>
+      <ul class="pillars">
+        <li>
+          <span class="pillar-mark" aria-hidden="true">01</span>
+          <span>{copy.welcomePillar1}</span>
+        </li>
+        <li>
+          <span class="pillar-mark" aria-hidden="true">02</span>
+          <span>{copy.welcomePillar2}</span>
+        </li>
+        <li>
+          <span class="pillar-mark" aria-hidden="true">03</span>
+          <span>{copy.welcomePillar3}</span>
+        </li>
+      </ul>
+    </section>
 
-      <article class="launch-card">
-        <div class="card-icon">
-          <Icons name="plus" size={20} />
+    <!-- Right Unified Studio Action Sheet -->
+    <section class="action-sheet">
+      <!-- Featured Quick-Start Demo Row -->
+      <button type="button" class="sheet-row demo-row" disabled={busy} onclick={onLoadDemo}>
+        <div class="row-copy">
+          <div class="row-title-line">
+            <span class="demo-dot" aria-hidden="true"></span>
+            <h2>{copy.welcomeDemoTitle}</h2>
+          </div>
+          <p>{copy.welcomeDemoDesc}</p>
         </div>
-        <h2>{copy.welcomeNewTitle}</h2>
-        <p>{copy.welcomeNewDesc}</p>
-        <div class="card-input">
-          <TextInput
-            id="welcome-proj-name"
-            label={copy.appName}
-            bind:value={projectName}
-            placeholder={copy.welcomeNamePlaceholder}
-          />
+        <span class="row-cta">
+          <span>{copy.welcomeDemoBtn}</span>
+          <Icons name="arrowRight" size={15} />
+        </span>
+      </button>
+
+      <div class="sheet-divider"></div>
+
+      <!-- Create New Project Block -->
+      <div class="sheet-block">
+        <div class="row-copy">
+          <h2>{copy.welcomeNewTitle}</h2>
+          <p>{copy.welcomeNewDesc}</p>
         </div>
-        <div class="card-footer">
+        <div class="create-inline">
+          <div class="create-input">
+            <TextInput
+              id="welcome-proj-name"
+              label={copy.welcomeNameLabel}
+              bind:value={projectName}
+              placeholder={copy.welcomeNamePlaceholder}
+            />
+          </div>
           <Button
-            variant="tinted"
-            size="lg"
-            fullWidth
+            variant="primary"
+            size="md"
             disabled={busy}
             onclick={() => onCreateWithDialog(effectiveName)}
           >
@@ -86,57 +112,52 @@
             <span>{copy.welcomeCreateBtn}</span>
           </Button>
         </div>
-      </article>
+      </div>
 
-      <article class="launch-card">
-        <div class="card-icon">
-          <Icons name="folder" size={20} />
-        </div>
-        <h2>{copy.welcomeOpenTitle}</h2>
-        <p>{copy.welcomeOpenDesc}</p>
-        <div class="card-footer">
-          <Button
-            variant="secondary"
-            size="lg"
-            fullWidth
-            disabled={busy}
-            onclick={onOpenWithDialog}
-          >
-            <Icons name="folder" size={15} />
-            <span>{copy.welcomeOpenBtn}</span>
-          </Button>
-        </div>
-      </article>
-    </section>
+      <div class="sheet-divider"></div>
 
-    <section class="manual-box">
-      <button type="button" class="manual-toggle" onclick={() => (showManual = !showManual)}>
-        <Icons name="code" size={14} />
-        <span>{copy.welcomePathFallback}</span>
+      <!-- Open Existing Project Row -->
+      <button type="button" class="sheet-row" disabled={busy} onclick={onOpenWithDialog}>
+        <div class="row-copy">
+          <h2>{copy.welcomeOpenTitle}</h2>
+          <p>{copy.welcomeOpenDesc}</p>
+        </div>
+        <span class="row-cta muted-cta">
+          <span>{copy.welcomeOpenBtn}</span>
+          <Icons name="arrowRight" size={15} />
+        </span>
       </button>
-      {#if showManual}
-        <div class="manual-row">
-          <div class="manual-input">
-            <TextInput id="manual-path" label=".telysta" bind:value={manualPath} mono />
+
+      <div class="sheet-footer">
+        <button type="button" class="manual-toggle" onclick={() => (showManual = !showManual)}>
+          <Icons name="code" size={13} />
+          <span>{copy.welcomePathFallback}</span>
+        </button>
+
+        {#if showManual}
+          <div class="manual-row">
+            <div class="manual-input">
+              <TextInput id="manual-path" label=".telysta" bind:value={manualPath} mono />
+            </div>
+            <Button
+              variant="tinted"
+              size="md"
+              disabled={busy}
+              onclick={() => onCreateAtPath(manualPath, effectiveName)}
+            >
+              {copy.welcomeCreateBtn}
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={busy}
+              onclick={() => onOpenAtPath(manualPath)}
+            >
+              {copy.welcomeOpenBtn}
+            </Button>
           </div>
-          <Button
-            variant="tinted"
-            size="md"
-            disabled={busy}
-            onclick={() => onCreateAtPath(manualPath, effectiveName)}
-          >
-            {copy.welcomeNewTitle}
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            disabled={busy}
-            onclick={() => onOpenAtPath(manualPath)}
-          >
-            {copy.welcomeOpenTitle}
-          </Button>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </section>
   </div>
 </main>
@@ -151,131 +172,238 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 40px 32px;
+    padding: 40px 44px;
   }
 
-  .welcome-inner {
+  .welcome-shell {
     width: 100%;
-    max-width: 980px;
-    display: flex;
-    flex-direction: column;
-    gap: 28px;
-  }
-
-  .hero {
-    text-align: center;
-    display: flex;
-    flex-direction: column;
+    max-width: 1080px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    gap: 52px;
     align-items: center;
-    gap: 8px;
   }
 
-  .emblem-halo {
-    width: 72px;
-    height: 72px;
+  .editorial-col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .brand-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .portrait-frame {
+    width: 76px;
+    height: 76px;
     border-radius: 50%;
+    padding: 3px;
     background: var(--surface-elevated);
     border: 1px solid var(--brand-border);
     box-shadow: var(--shadow-sm);
-    display: grid;
-    place-items: center;
-    margin-bottom: 4px;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .portrait-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+    display: block;
+  }
+
+  .brand-titles {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
 
   .wordmark {
     font-family: var(--font-wordmark);
-    font-size: 48px;
-    line-height: 1.08;
+    font-size: 52px;
+    line-height: 1;
     color: var(--brand-ink);
-    letter-spacing: 0.01em;
   }
 
   .subtitle {
     margin: 0;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 500;
     color: var(--ink-secondary);
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
+  }
+
+  .brand-rule {
+    width: 56px;
+    height: 2px;
+    background: var(--brand-accent);
+    border-radius: 99px;
   }
 
   .tagline {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 16.5px;
+    line-height: 1.75;
+    color: var(--ink-primary);
+  }
+
+  .pillars {
+    list-style: none;
     margin: 4px 0 0;
-    max-width: 56ch;
-    font-size: 13.5px;
-    color: var(--ink-muted);
-    line-height: 1.65;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
 
-  .action-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
+  .pillars li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--ink-secondary);
+    line-height: 1.55;
   }
 
-  .launch-card {
+  .pillar-mark {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--brand-accent);
+    flex-shrink: 0;
+  }
+
+  .action-sheet {
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 22px;
-    box-shadow: var(--shadow-sm);
+    border-radius: 16px;
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    padding: 22px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    text-align: left;
+    cursor: pointer;
+    font-family: var(--font-ui);
+    transition: background-color var(--dur-micro) ease;
+  }
+
+  .sheet-row:hover:not(:disabled) {
+    background: var(--surface-subtle);
+  }
+
+  .demo-row {
+    background: linear-gradient(90deg, var(--surface-raised) 0%, var(--surface-elevated) 100%);
+  }
+
+  .demo-row:hover:not(:disabled) {
+    background: var(--brand-wash);
+  }
+
+  .sheet-block {
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .sheet-divider {
+    height: 1px;
+    background: var(--hairline-subtle);
+  }
+
+  .row-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .row-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .demo-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--brand-accent);
+    flex-shrink: 0;
+  }
+
+  .row-copy h2 {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: 16.5px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .row-copy p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    line-height: 1.55;
+  }
+
+  .row-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--brand-ink);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .muted-cta {
+    color: var(--ink-secondary);
+  }
+
+  .sheet-row:hover .muted-cta {
+    color: var(--brand-ink);
+  }
+
+  .create-inline {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+  }
+
+  .create-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sheet-footer {
+    background: var(--surface-canvas);
+    border-top: 1px solid var(--hairline-subtle);
+    padding: 12px 24px;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
 
-  .launch-card.featured {
-    border-color: var(--brand-border);
-    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--surface-raised) 100%);
-    box-shadow: var(--shadow-md);
-  }
-
-  .card-icon {
-    width: 38px;
-    height: 38px;
-    border-radius: 10px;
-    background: var(--surface-mat);
-    color: var(--brand-ink);
-    display: grid;
-    place-items: center;
-  }
-
-  .featured-icon {
-    background: var(--brand-wash);
-    color: var(--brand-ink);
-  }
-
-  .launch-card h2 {
-    margin: 4px 0 0;
-    font-family: var(--font-serif);
-    font-size: 17px;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .launch-card p {
-    margin: 0;
-    font-size: 13px;
-    color: var(--ink-muted);
-    line-height: 1.6;
-  }
-
-  .card-input {
-    margin-top: 4px;
-  }
-
-  .card-footer {
-    margin-top: auto;
-    padding-top: 10px;
-  }
-
-  .manual-box {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-  }
-
   .manual-toggle {
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -285,7 +413,7 @@
     font-family: var(--font-ui);
     font-size: 12px;
     cursor: pointer;
-    padding: 4px 8px;
+    padding: 4px 6px;
     border-radius: var(--radius-sm);
   }
 
@@ -295,25 +423,21 @@
   }
 
   .manual-row {
-    width: 100%;
-    max-width: 760px;
     display: flex;
     align-items: flex-end;
-    gap: 10px;
-    padding: 14px 16px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow-xs);
+    gap: 8px;
+    flex-wrap: wrap;
   }
 
   .manual-input {
     flex: 1;
+    min-width: 180px;
   }
 
-  @media (max-width: 900px) {
-    .action-grid {
+  @media (max-width: 920px) {
+    .welcome-shell {
       grid-template-columns: 1fr;
+      gap: 28px;
     }
   }
 </style>

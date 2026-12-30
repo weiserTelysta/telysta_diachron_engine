@@ -37,21 +37,27 @@
   .segmented {
     display: inline-flex;
     align-items: center;
+    height: var(--h-control-md);
     padding: 3px;
     gap: 2px;
     background: var(--surface-mat);
     border: 1px solid var(--hairline-subtle);
     border-radius: 8px;
+    max-width: 100%;
+    overflow-x: auto;
   }
 
   .seg-item {
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
     border: 1px solid transparent;
     background: transparent;
     color: var(--ink-secondary);
     font-family: var(--font-ui);
     font-size: 12.5px;
     font-weight: 500;
-    padding: 5px 12px;
+    padding: 0 12px;
     border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;

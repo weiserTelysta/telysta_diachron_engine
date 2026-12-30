@@ -15,7 +15,8 @@
     | 'globe'
     | 'check'
     | 'sliders'
-    | 'code';
+    | 'code'
+    | 'arrowRight';
 
   interface Props {
     name: IconName;
@@ -31,7 +32,7 @@
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="1.75"
+  stroke-width="1.5"
   stroke-linecap="round"
   stroke-linejoin="round"
   aria-hidden="true"
@@ -92,5 +93,8 @@
   {:else if name === 'code'}
     <polyline points="16 18 22 12 16 6" />
     <polyline points="8 6 2 12 8 18" />
+  {:else if name === 'arrowRight'}
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="13 6 19 12 13 18" />
   {/if}
 </svg>

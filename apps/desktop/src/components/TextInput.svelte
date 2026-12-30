@@ -66,7 +66,12 @@
   .label {
     font-size: 12px;
     font-weight: 500;
+    line-height: 18px;
+    min-height: 18px;
     color: var(--ink-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .control {
@@ -75,13 +80,21 @@
     color: var(--ink-primary);
     border: 1px solid var(--hairline-strong);
     border-radius: var(--radius-sm);
-    padding: 8px 11px;
+    padding: 0 11px;
     font-family: var(--font-ui);
-    font-size: 13.5px;
-    line-height: 1.55;
-    resize: vertical;
+    font-size: 13px;
+    line-height: 1.5;
     box-shadow: var(--shadow-xs);
     transition: border-color var(--dur-micro) ease, box-shadow var(--dur-micro) ease;
+  }
+
+  input.control {
+    height: var(--h-control-md);
+  }
+
+  textarea.control {
+    padding: 8px 11px;
+    resize: vertical;
   }
 
   .control::placeholder {

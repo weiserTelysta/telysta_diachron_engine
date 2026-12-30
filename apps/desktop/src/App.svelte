@@ -83,6 +83,14 @@
     });
   });
 
+  function selectSection(next: SectionId) {
+    activeSection = next;
+    // On standard laptop screens, give the dual-column RuleBuilder full breathing room by default.
+    if (next === 'rules' && typeof window !== 'undefined' && window.innerWidth < 1440) {
+      showInspector = false;
+    }
+  }
+
   function findPrimarySense(lexemeId: string) {
     return snapshot?.senses.find((s) => s.lexemeId === lexemeId);
   }
@@ -395,15 +403,14 @@
 </script>
 
 <div class="studio-root">
-  <!-- Unified Camellia Topbar (52px) -->
-  <header class="topbar">
+  <!-- Unified Camellia Topbar (48px) -->
+  <header class={['topbar', !snapshot && 'topbar-welcome']}>
     <div class="topbar-left">
-      <div class="brand-lockup">
-        <img src="/brand/Emblem.svg" alt="Telysta" width="24" height="24" />
-        <span class="brand-wordmark">Telysta</span>
-      </div>
-
       {#if snapshot}
+        <div class="brand-lockup">
+          <img src="/brand/Emblem.svg" alt="Telysta" width="22" height="22" />
+          <span class="brand-wordmark">Telysta</span>
+        </div>
         <span class="topbar-sep" aria-hidden="true">/</span>
         <span class="project-pill">{snapshot.name}</span>
       {/if}
@@ -412,11 +419,9 @@
 
       {#if !isTauriRuntime()}
         <StatusBadge tone="warn" label={copy.statusWebPreview} />
-      {:else if !snapshot}
-        <StatusBadge tone="muted" label={copy.statusNoProject} />
-      {:else if diskConfirmed}
+      {:else if snapshot && diskConfirmed}
         <StatusBadge tone="ok" label={copy.statusSavedDisk} />
-      {:else}
+      {:else if snapshot}
         <StatusBadge tone="warn" label={copy.statusUnsaved} />
       {/if}
     </div>
@@ -461,7 +466,7 @@
   </header>
 
   {#if notice}
-    <div class="toast-bar" role="alert">
+    <div class="toast-float" role="alert">
       <StatusBadge tone={notice.tone} label={notice.text} />
       <button type="button" class="toast-close" onclick={() => (notice = null)} aria-label="Dismiss">
         <Icons name="close" size={14} />
@@ -490,7 +495,7 @@
             <button
               type="button"
               class={['nav-item', activeSection === item.id && 'active']}
-              onclick={() => (activeSection = item.id)}
+              onclick={() => selectSection(item.id)}
             >
               <Icons name={item.icon} size={16} />
               <span class="nav-label">{item.label}</span>
@@ -911,6 +916,12 @@
     z-index: 10;
   }
 
+  .topbar-welcome {
+    background: transparent;
+    border-bottom-color: transparent;
+    box-shadow: none;
+  }
+
   .topbar-left,
   .topbar-right {
     display: flex;
@@ -947,13 +958,19 @@
     white-space: nowrap;
   }
 
-  .toast-bar {
+  .toast-float {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 40;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 8px 18px;
-    background: var(--surface-mat);
-    border-bottom: 1px solid var(--hairline-subtle);
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
   }
 
   .toast-close {
@@ -984,27 +1001,32 @@
   }
 
   .sidebar {
+    height: 100%;
+    min-height: 0;
     background: var(--surface-mat);
     border-right: 1px solid var(--hairline-subtle);
-    padding: 16px 12px;
+    padding: 14px 12px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    overflow: auto;
+    gap: 14px;
+    overflow: hidden;
   }
 
-  .nav-group,
+  .nav-group {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
   .outline-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-
-  .outline-group {
+    gap: 3px;
     flex: 1;
     min-height: 0;
-    overflow: auto;
-    padding-top: 12px;
+    overflow-y: auto;
+    padding-top: 10px;
     border-top: 1px solid var(--hairline-subtle);
   }
 
@@ -1105,8 +1127,8 @@
   }
 
   .sidebar-footer {
-    margin-top: auto;
-    padding-top: 12px;
+    flex-shrink: 0;
+    padding-top: 10px;
     border-top: 1px solid var(--hairline-subtle);
     display: flex;
     flex-direction: column;
@@ -1122,8 +1144,12 @@
 
   .center-canvas {
     min-width: 0;
-    overflow: auto;
-    padding: 26px 32px 40px;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    container-type: inline-size;
+    container-name: canvas;
+    padding: 24px 28px 36px;
     background: var(--surface-canvas);
     display: flex;
     flex-direction: column;
@@ -1153,12 +1179,13 @@
 
   .story-two-col {
     display: grid;
-    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
-    gap: 20px;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.95fr);
+    gap: 18px;
     align-items: start;
   }
 
   .story-stream {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 14px;
@@ -1283,6 +1310,7 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
+    align-items: end;
   }
 
   .search-wrap {
@@ -1480,9 +1508,18 @@
     word-break: break-all;
   }
 
-  @media (max-width: 1100px) {
+  @container canvas (max-width: 820px) {
     .story-two-col,
-    .editions-grid,
+    .editions-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .lex-form-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container canvas (max-width: 520px) {
     .lex-form-grid {
       grid-template-columns: 1fr;
     }
