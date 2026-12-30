@@ -320,6 +320,57 @@ export interface CanonCheckOutcome {
   actual: FormValue | null;
 }
 
+export interface CandidateRuleOverride {
+  ruleSource: string;
+  vowels: string[];
+  paused: boolean;
+}
+
+export type ProjectEvolutionEntryStatus = 'changed' | 'unchanged' | 'missing_ipa' | 'eval_error';
+
+export interface ProjectEvolutionRow {
+  lexemeId: string;
+  citationSpelling: string;
+  shortGlossZh: string | null;
+  shortGlossEn: string | null;
+  underlyingSegments: string[];
+  formalASegments: string[] | null;
+  candidateBSegments: string[] | null;
+  differsAVsB: boolean;
+  status: ProjectEvolutionEntryStatus;
+  changedIndicesB: number[];
+  nonMatchReasonB: NonMatchReason | null;
+  occurrenceCount: number;
+}
+
+export interface ProjectEvolutionReport {
+  activeTotal: number;
+  changedAVsB: number;
+  unchangedAVsB: number;
+  missingIpaCount: number;
+  evalErrorCount: number;
+  retiredExcluded: number;
+  formalARule: string | null;
+  formalAActive: boolean;
+  formalAError: string | null;
+  candidateBRule: string | null;
+  candidateBActive: boolean;
+  candidateBError: string | null;
+  hasCandidateB: boolean;
+  isApaDemo: boolean;
+  rows: ProjectEvolutionRow[];
+}
+
+export type ScratchpadInputMode = 'spelling' | 'ipa';
+
+export interface ScratchpadPreviewReport {
+  inputSegments: string[];
+  activeRuleSource: string | null;
+  ruleActive: boolean;
+  ruleError: string | null;
+  step: StepResult | null;
+}
+
 export interface ApaEntryComparison {
   caseId: string;
   anchorKind: string;
@@ -423,6 +474,10 @@ export const ipc = {
   adoptTempCandidate: (req: AdoptCandidateRequest) =>
     invoke<CommitReceipt>('adopt_temp_candidate', { req }),
   evaluateWatchedPassages: () => invoke<WatchedPassageEval[]>('evaluate_watched_passages'),
+  evaluateProjectEvolution: (candidateOverride: CandidateRuleOverride | null = null) =>
+    invoke<ProjectEvolutionReport>('evaluate_project_evolution', { candidateOverride }),
+  previewScratchpadWord: (input: string, mode: ScratchpadInputMode) =>
+    invoke<ScratchpadPreviewReport>('preview_scratchpad_word', { input, mode }),
   updatePhonology: (profile: PhonologyProfile) =>
     invoke<ProjectSnapshot>('update_phonology', { profile }),
   generateRootCandidates: (req: RootGenerationRequest) =>

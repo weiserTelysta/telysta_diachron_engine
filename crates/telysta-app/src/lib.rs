@@ -23,7 +23,7 @@ use telysta_core::phonology::{
     generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
     RootGenerationRequest,
 };
-use telysta_core::sound_change::{SoundChangeRule, StepResult};
+use telysta_core::sound_change::{NonMatchReason, SoundChangeRule, StepResult};
 use telysta_core::variant::VariantRuleSet;
 use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
 pub use telysta_storage::{
@@ -302,6 +302,7 @@ fn find_char_span(haystack: &str, needle: &str, nth: usize) -> (Option<u32>, Opt
 }
 
 fn eval_ipa_with_rule(
+    phonology: &PhonologyProfile,
     underlying: Option<&str>,
     rule_source: Option<&str>,
     vowels: &[String],
@@ -310,11 +311,10 @@ fn eval_ipa_with_rule(
     let Some(raw) = underlying.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    let tokens: Vec<String> = if raw.contains(' ') {
-        raw.split_whitespace().map(str::to_string).collect()
-    } else {
-        raw.chars().map(|c| c.to_string()).collect()
-    };
+    let tokens = phonology.segment_ipa(raw);
+    if tokens.is_empty() {
+        return Ok(None);
+    }
     if !active {
         return Ok(Some(tokens.join(" ")));
     }
@@ -341,6 +341,376 @@ fn eval_ipa_with_rule(
     }
 }
 
+/// Optional live candidate override supplied by the Evolution workspace before staging B.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateRuleOverride {
+    pub rule_source: String,
+    pub vowels: Vec<String>,
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectEvolutionEntryStatus {
+    Changed,
+    Unchanged,
+    MissingIpa,
+    EvalError,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEvolutionRow {
+    pub lexeme_id: LexemeId,
+    pub citation_spelling: String,
+    pub short_gloss_zh: Option<String>,
+    pub short_gloss_en: Option<String>,
+    pub underlying_segments: Vec<String>,
+    pub formal_a_segments: Option<Vec<String>>,
+    pub candidate_b_segments: Option<Vec<String>>,
+    pub differs_a_vs_b: bool,
+    pub status: ProjectEvolutionEntryStatus,
+    pub changed_indices_b: Vec<usize>,
+    pub non_match_reason_b: Option<NonMatchReason>,
+    pub occurrence_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEvolutionReport {
+    pub active_total: usize,
+    pub changed_a_vs_b: usize,
+    pub unchanged_a_vs_b: usize,
+    pub missing_ipa_count: usize,
+    pub eval_error_count: usize,
+    pub retired_excluded: usize,
+    pub formal_a_rule: Option<String>,
+    pub formal_a_active: bool,
+    pub formal_a_error: Option<String>,
+    pub candidate_b_rule: Option<String>,
+    pub candidate_b_active: bool,
+    pub candidate_b_error: Option<String>,
+    pub has_candidate_b: bool,
+    pub is_apa_demo: bool,
+    pub rows: Vec<ProjectEvolutionRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScratchpadInputMode {
+    Spelling,
+    Ipa,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScratchpadPreviewReport {
+    pub input_segments: Vec<String>,
+    pub active_rule_source: Option<String>,
+    pub rule_active: bool,
+    pub rule_error: Option<String>,
+    pub step: Option<StepResult>,
+}
+
+fn compile_optional_variant_rule(
+    rule_id: &str,
+    event_id: &str,
+    rule_source: Option<&str>,
+    vowels: &[String],
+    active: bool,
+) -> (Option<SoundChangeRule>, Option<String>) {
+    let Some(src) = rule_source.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (None, None);
+    };
+    if !active {
+        return (None, None);
+    }
+    let vowel_set: BTreeSet<String> = vowels
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    match SoundChangeRule::parse_minimal(
+        RuleId::new(rule_id).unwrap(),
+        EventId::new(event_id).unwrap(),
+        src,
+        &vowel_set,
+    ) {
+        Ok(rule) => (Some(rule), None),
+        Err(diag) => (
+            None,
+            Some(
+                diag.params
+                    .get("detail")
+                    .cloned()
+                    .unwrap_or_else(|| "rule_parse_error".into()),
+            ),
+        ),
+    }
+}
+
+fn detect_apa_demo_structure(snap: &ProjectSnapshot) -> bool {
+    let has_demo_doc = snap
+        .documents
+        .iter()
+        .any(|d| d.titles.get("en").map(String::as_str) == Some("Volume I · The Ford of Apa"));
+    let has_primary_rule = snap
+        .stage_rules
+        .iter()
+        .any(|r| r.id.as_str() == "rul_primary");
+    has_demo_doc && has_primary_rule
+}
+
+/// Unified, zero-IO project-scoped Formal A vs Candidate B evaluator (`Step 5`, `A06`, `C15`, `C21`).
+pub fn evaluate_project_evolution_on_snapshot(
+    snap: &ProjectSnapshot,
+    candidate_override: Option<&CandidateRuleOverride>,
+) -> ProjectEvolutionReport {
+    let formal_cfg = snap.stage_rules.first();
+    let formal_a_rule = formal_cfg.map(|r| r.rule_source.clone());
+    let formal_a_active = formal_cfg.map(|r| r.active).unwrap_or(false);
+
+    let (candidate_b_rule, candidate_b_vowels, candidate_b_active, has_candidate_b) =
+        if let Some(ov) = candidate_override {
+            (
+                Some(ov.rule_source.clone()),
+                ov.vowels.as_slice(),
+                !ov.paused,
+                true,
+            )
+        } else if let Some(temp) = snap.temp_candidate.as_ref() {
+            (
+                Some(temp.rule_source.clone()),
+                temp.vowels.as_slice(),
+                !temp.paused,
+                true,
+            )
+        } else {
+            (None, &[][..], false, false)
+        };
+
+    let evt_a = EventId::new("evt_stage_formal_a").unwrap();
+    let evt_b = EventId::new("evt_stage_cand_b").unwrap();
+
+    let (compiled_a, formal_a_error) = compile_optional_variant_rule(
+        "rul_stage_formal_a",
+        evt_a.as_str(),
+        formal_a_rule.as_deref(),
+        formal_cfg.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
+        formal_a_active,
+    );
+    let (compiled_b, candidate_b_error) = if has_candidate_b {
+        compile_optional_variant_rule(
+            "rul_stage_cand_b",
+            evt_b.as_str(),
+            candidate_b_rule.as_deref(),
+            candidate_b_vowels,
+            candidate_b_active,
+        )
+    } else {
+        (None, None)
+    };
+
+    let lect = LectId::new("lct_project_main").unwrap();
+    let mut stage_a = HistoricalStage::new(
+        StageId::new("stg_formal_a").unwrap(),
+        lect.clone(),
+        "Formal A",
+    );
+    if compiled_a.is_some() {
+        stage_a.push_event(evt_a.clone());
+    }
+    let variant_a = VariantRuleSet {
+        rules: compiled_a.into_iter().collect(),
+        paused_events: BTreeSet::new(),
+    };
+
+    let mut stage_b =
+        HistoricalStage::new(StageId::new("stg_cand_b").unwrap(), lect, "Candidate B");
+    if compiled_b.is_some() {
+        stage_b.push_event(evt_b.clone());
+    }
+    let variant_b = VariantRuleSet {
+        rules: compiled_b.into_iter().collect(),
+        paused_events: BTreeSet::new(),
+    };
+
+    let mut first_gloss_zh: BTreeMap<&str, String> = BTreeMap::new();
+    let mut first_gloss_en: BTreeMap<&str, String> = BTreeMap::new();
+    for sense in snap.senses.iter().filter(|s| !s.retired) {
+        let lid = sense.lexeme_id.as_str();
+        if !first_gloss_zh.contains_key(lid) {
+            if let Some(zh) = sense
+                .glosses
+                .get("zh-CN")
+                .map(String::as_str)
+                .map(str::trim)
+            {
+                if !zh.is_empty() {
+                    first_gloss_zh.insert(lid, zh.to_string());
+                }
+            }
+        }
+        if !first_gloss_en.contains_key(lid) {
+            if let Some(en) = sense.glosses.get("en").map(String::as_str).map(str::trim) {
+                if !en.is_empty() {
+                    first_gloss_en.insert(lid, en.to_string());
+                }
+            }
+        }
+    }
+
+    let mut occ_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for occ in &snap.occurrences {
+        if let Some(lid) = occ.lexeme_id.as_ref() {
+            *occ_counts.entry(lid.as_str()).or_insert(0) += 1;
+        }
+    }
+
+    let choices = AuthorChoices::default();
+    let mut rows = Vec::new();
+    let mut changed_a_vs_b = 0usize;
+    let mut unchanged_a_vs_b = 0usize;
+    let mut missing_ipa_count = 0usize;
+    let mut eval_error_count = 0usize;
+    let mut retired_excluded = 0usize;
+
+    for lex in &snap.lexemes {
+        if lex.retired {
+            retired_excluded += 1;
+            continue;
+        }
+
+        let short_gloss_zh = first_gloss_zh.get(lex.id.as_str()).cloned();
+        let short_gloss_en = first_gloss_en.get(lex.id.as_str()).cloned();
+        let occurrence_count = occ_counts.get(lex.id.as_str()).copied().unwrap_or(0);
+
+        let underlying_segments = lex
+            .underlying_ipa
+            .as_deref()
+            .map(|raw| snap.phonology.segment_ipa(raw))
+            .unwrap_or_default();
+
+        if underlying_segments.is_empty() {
+            missing_ipa_count += 1;
+            rows.push(ProjectEvolutionRow {
+                lexeme_id: lex.id.clone(),
+                citation_spelling: lex.citation_spelling.clone(),
+                short_gloss_zh,
+                short_gloss_en,
+                underlying_segments,
+                formal_a_segments: None,
+                candidate_b_segments: None,
+                differs_a_vs_b: false,
+                status: ProjectEvolutionEntryStatus::MissingIpa,
+                changed_indices_b: Vec::new(),
+                non_match_reason_b: None,
+                occurrence_count,
+            });
+            continue;
+        }
+
+        let formal_a_segments = if formal_a_error.is_some() {
+            None
+        } else {
+            let anchor_a = if stage_a.event_order.is_empty() {
+                FormationAnchor::StageStart
+            } else {
+                FormationAnchor::Before(evt_a.clone())
+            };
+            evaluate_entry_in_stage(
+                &lex.id,
+                &lex.citation_spelling,
+                Some(&underlying_segments),
+                &anchor_a,
+                &stage_a,
+                &variant_a,
+                &choices,
+            )
+            .ok()
+            .and_then(|res| res.predicted_pronunciation)
+        };
+
+        let (candidate_b_segments, changed_indices_b, non_match_reason_b) = if !has_candidate_b {
+            (formal_a_segments.clone(), Vec::new(), None)
+        } else if candidate_b_error.is_some() {
+            (None, Vec::new(), Some(NonMatchReason::PausedByBrokenDraft))
+        } else {
+            let anchor_b = if stage_b.event_order.is_empty() {
+                FormationAnchor::StageStart
+            } else {
+                FormationAnchor::Before(evt_b.clone())
+            };
+            match evaluate_entry_in_stage(
+                &lex.id,
+                &lex.citation_spelling,
+                Some(&underlying_segments),
+                &anchor_b,
+                &stage_b,
+                &variant_b,
+                &choices,
+            ) {
+                Ok(res) => {
+                    let reason = res.steps.first().and_then(|s| s.non_match_reason.clone());
+                    (
+                        res.predicted_pronunciation,
+                        res.changed_indices_summary,
+                        reason,
+                    )
+                }
+                Err(_) => (None, Vec::new(), Some(NonMatchReason::PausedByBrokenDraft)),
+            }
+        };
+
+        let (status, differs_a_vs_b) =
+            if formal_a_error.is_some() || (has_candidate_b && candidate_b_error.is_some()) {
+                eval_error_count += 1;
+                (ProjectEvolutionEntryStatus::EvalError, false)
+            } else if has_candidate_b && formal_a_segments != candidate_b_segments {
+                changed_a_vs_b += 1;
+                (ProjectEvolutionEntryStatus::Changed, true)
+            } else {
+                unchanged_a_vs_b += 1;
+                (ProjectEvolutionEntryStatus::Unchanged, false)
+            };
+
+        rows.push(ProjectEvolutionRow {
+            lexeme_id: lex.id.clone(),
+            citation_spelling: lex.citation_spelling.clone(),
+            short_gloss_zh,
+            short_gloss_en,
+            underlying_segments,
+            formal_a_segments,
+            candidate_b_segments,
+            differs_a_vs_b,
+            status,
+            changed_indices_b,
+            non_match_reason_b,
+            occurrence_count,
+        });
+    }
+
+    let active_total = rows.len();
+    ProjectEvolutionReport {
+        active_total,
+        changed_a_vs_b,
+        unchanged_a_vs_b,
+        missing_ipa_count,
+        eval_error_count,
+        retired_excluded,
+        formal_a_rule,
+        formal_a_active,
+        formal_a_error,
+        candidate_b_rule,
+        candidate_b_active,
+        candidate_b_error,
+        has_candidate_b,
+        is_apa_demo: detect_apa_demo_structure(snap),
+        rows,
+    }
+}
+
 /// Evaluate all `WatchedPassage` entries strictly against their checked attributes (`A06`, `C23`).
 /// Parse errors on active Formal A or Temp B rules are surfaced explicitly (NEVER silently masked as original IPA).
 pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<WatchedPassageEval> {
@@ -358,6 +728,7 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
             let underlying = lex.and_then(|l| l.underlying_ipa.as_deref());
 
             let (formal_a_pron, formal_a_eval_error) = match eval_ipa_with_rule(
+                &snap.phonology,
                 underlying,
                 formal_rule.map(|r| r.rule_source.as_str()),
                 formal_rule.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
@@ -368,13 +739,16 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
             };
             let (temp_b_pron, temp_b_eval_error) = match temp_b {
                 None => (None, None),
-                Some(b) => {
-                    match eval_ipa_with_rule(underlying, Some(&b.rule_source), &b.vowels, !b.paused)
-                    {
-                        Ok(val) => (val, None),
-                        Err(reason) => (None, Some(reason)),
-                    }
-                }
+                Some(b) => match eval_ipa_with_rule(
+                    &snap.phonology,
+                    underlying,
+                    Some(&b.rule_source),
+                    &b.vowels,
+                    !b.paused,
+                ) {
+                    Ok(val) => (val, None),
+                    Err(reason) => (None, Some(reason)),
+                },
             };
 
             let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
@@ -858,6 +1232,67 @@ impl AppSession {
         Ok(evaluate_watched_passages_on_snapshot(&snap))
     }
 
+    /// Unified project-scoped Formal A vs Candidate B comparison (`Step 5` / `Step 6`).
+    pub fn evaluate_project_evolution(
+        &self,
+        candidate_override: Option<&CandidateRuleOverride>,
+    ) -> Result<ProjectEvolutionReport, Diagnostic> {
+        let snap = self.snapshot()?;
+        Ok(evaluate_project_evolution_on_snapshot(
+            &snap,
+            candidate_override,
+        ))
+    }
+
+    /// Unified scratchpad preview (`B03B`, `Step 5`): explicitly respects `ScratchpadInputMode`
+    /// (`Spelling` vs `Ipa`), project `PhonologyProfile::segment_ipa`, and active flag on Formal A.
+    pub fn preview_scratchpad_word(
+        &self,
+        input: &str,
+        mode: ScratchpadInputMode,
+    ) -> Result<ScratchpadPreviewReport, Diagnostic> {
+        let snap = self.snapshot()?;
+        let trimmed = input.trim();
+        let input_segments = if trimmed.is_empty() {
+            Vec::new()
+        } else {
+            match mode {
+                ScratchpadInputMode::Spelling => snap.phonology.guess_ipa_from_spelling(trimmed),
+                ScratchpadInputMode::Ipa => snap.phonology.segment_ipa(trimmed),
+            }
+        };
+
+        let formal_cfg = snap.stage_rules.first();
+        let active_rule_source = formal_cfg.map(|r| r.rule_source.clone());
+        let rule_active = formal_cfg.map(|r| r.active).unwrap_or(false);
+
+        if input_segments.is_empty() || !rule_active {
+            return Ok(ScratchpadPreviewReport {
+                input_segments,
+                active_rule_source,
+                rule_active,
+                rule_error: None,
+                step: None,
+            });
+        }
+
+        let (compiled, rule_error) = compile_optional_variant_rule(
+            "rul_scratchpad",
+            "evt_scratchpad",
+            active_rule_source.as_deref(),
+            formal_cfg.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
+            rule_active,
+        );
+        let step = compiled.map(|rule| rule.apply(&input_segments));
+        Ok(ScratchpadPreviewReport {
+            input_segments,
+            active_rule_source,
+            rule_active,
+            rule_error,
+            step,
+        })
+    }
+
     pub fn update_phonology(
         &mut self,
         profile: PhonologyProfile,
@@ -1216,6 +1651,221 @@ mod tests {
         let final_b = session.snapshot().unwrap();
         assert_eq!(final_b.drafts.len(), 1);
         assert_eq!(final_b.drafts[0].content, "k -> g / V _ V");
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step5_unified_segmentation_handles_affricate_and_long_vowel_across_all_paths() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_step5_seg_{}",
+            telysta_core::id::OperationId::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("seg.telysta");
+        let mut session = AppSession::default();
+        let init = session.create_project(&path, "SegTest", "zh-CN").unwrap();
+
+        let mut profile = init.phonology.clone();
+        profile.consonants.push("t\u{0361}ʃ".into());
+        profile.vowels.push("aː".into());
+        let after_phon = session.update_phonology(profile).unwrap();
+
+        let doc_id = DocumentId::generate();
+        let blk_id = BlockId::generate();
+        let lex_id = LexemeId::generate();
+        let occ_id = OccurrenceId::generate();
+        let mut titles = BTreeMap::new();
+        titles.insert("zh-CN".into(), "卷一".into());
+
+        // Store continuous unspaced IPA `at͡ʃaː` verbatim (no whitespace!)
+        session
+            .commit(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: after_phon.current_revision,
+                summary: "add continuous affricate word + rule".into(),
+                mutations: vec![
+                    Mutation::UpsertDocument(Document {
+                        id: doc_id.clone(),
+                        titles,
+                        default_lang: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertBlock(DocumentBlock {
+                        id: blk_id.clone(),
+                        document_id: doc_id,
+                        position: 0,
+                        kind: BlockKind::Paragraph,
+                        raw_text: "acha".into(),
+                        lang_tag: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_id.clone(),
+                        citation_spelling: "acha".into(),
+                        underlying_ipa: Some("at\u{0361}ʃaː".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_id.clone(),
+                        block_id: blk_id,
+                        surface: "acha".into(),
+                        char_start: Some(0),
+                        char_end: Some(4),
+                        spelling_confirmed: true,
+                        lexeme_id: Some(lex_id.clone()),
+                        sense_id: None,
+                        referent_id: None,
+                        needs_review: false,
+                    }),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_deaffric").unwrap(),
+                        label: "Deaffrication".into(),
+                        rule_source: "t\u{0361}ʃ -> ʃ / * _ *".into(),
+                        vowels: vec!["a".into(), "aː".into()],
+                        active: true,
+                    }),
+                    Mutation::UpsertWatchedPassage(WatchedPassage {
+                        id: WatchId::generate(),
+                        occurrence_id: occ_id,
+                        label: "acha pron".into(),
+                        watch_spelling: false,
+                        watch_pronunciation: true,
+                        watch_referent: false,
+                        baseline_spelling: "acha".into(),
+                        baseline_pronunciation: Some("a ʃ aː".into()),
+                        baseline_referent_id: None,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        let found = session
+            .search_lexicon(LexiconSearchMode::PhonemeSequence, "t\u{0361}ʃ")
+            .unwrap();
+        assert_eq!(found, vec![lex_id.clone()]);
+
+        let scratch = session
+            .preview_scratchpad_word("at\u{0361}ʃaː", ScratchpadInputMode::Ipa)
+            .unwrap();
+        assert_eq!(scratch.input_segments, vec!["a", "t\u{0361}ʃ", "aː"]);
+        assert_eq!(scratch.step.unwrap().output, vec!["a", "ʃ", "aː"]);
+
+        let watches = session.evaluate_watched_passages().unwrap();
+        assert_eq!(watches[0].formal_a_pronunciation.as_deref(), Some("a ʃ aː"));
+        assert!(!watches[0].any_watched_alert);
+
+        let evo = session.evaluate_project_evolution(None).unwrap();
+        assert_eq!(
+            evo.rows[0].underlying_segments,
+            vec!["a", "t\u{0361}ʃ", "aː"]
+        );
+        assert_eq!(
+            evo.rows[0].formal_a_segments,
+            Some(vec!["a".into(), "ʃ".into(), "aː".into()])
+        );
+        assert!(!evo.is_apa_demo);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step5_project_evolution_counts_a_to_b_reversion_missing_ipa_and_retired_honestly() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_step5_evo_{}",
+            telysta_core::id::OperationId::generate()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("evo.telysta");
+        let mut session = AppSession::default();
+        let init = session
+            .create_project(&path, "龙冠枯荣模拟", "zh-CN")
+            .unwrap();
+
+        let lex_apa = LexemeId::generate();
+        let lex_neve = LexemeId::generate();
+        let lex_retired = LexemeId::generate();
+        session
+            .commit(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: init.current_revision,
+                summary: "seed 3 lexemes + voicing".into(),
+                mutations: vec![
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_apa.clone(),
+                        citation_spelling: "apa".into(),
+                        underlying_ipa: Some("a p a".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_neve.clone(),
+                        citation_spelling: "Neve".into(),
+                        underlying_ipa: None,
+                        pos: Some("proper_noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_retired,
+                        citation_spelling: "old".into(),
+                        underlying_ipa: Some("o p o".into()),
+                        pos: Some("noun".into()),
+                        retired: true,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_v").unwrap(),
+                        label: "Voicing".into(),
+                        rule_source: "p -> b / V _ V".into(),
+                        vowels: vec!["a".into(), "u".into()],
+                        active: true,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        let report = session
+            .evaluate_project_evolution(Some(&CandidateRuleOverride {
+                rule_source: "p -> b / V _ V".into(),
+                vowels: vec!["a".into(), "u".into()],
+                paused: true,
+            }))
+            .unwrap();
+        assert_eq!(report.active_total, 2);
+        assert_eq!(report.retired_excluded, 1);
+        assert_eq!(report.changed_a_vs_b, 1);
+        assert_eq!(report.unchanged_a_vs_b, 0);
+        assert_eq!(report.missing_ipa_count, 1);
+        assert_eq!(report.eval_error_count, 0);
+        assert_eq!(
+            report.changed_a_vs_b
+                + report.unchanged_a_vs_b
+                + report.missing_ipa_count
+                + report.eval_error_count,
+            report.active_total
+        );
+        let apa_row = report.rows.iter().find(|r| r.lexeme_id == lex_apa).unwrap();
+        assert!(apa_row.differs_a_vs_b);
+        assert_eq!(
+            apa_row.formal_a_segments,
+            Some(vec!["a".into(), "b".into(), "a".into()])
+        );
+        assert_eq!(
+            apa_row.candidate_b_segments,
+            Some(vec!["a".into(), "p".into(), "a".into()])
+        );
+        let neve_row = report
+            .rows
+            .iter()
+            .find(|r| r.lexeme_id == lex_neve)
+            .unwrap();
+        assert_eq!(neve_row.status, ProjectEvolutionEntryStatus::MissingIpa);
+        assert!(neve_row.formal_a_segments.is_none());
+        assert!(neve_row.candidate_b_segments.is_none());
 
         session.close_project().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

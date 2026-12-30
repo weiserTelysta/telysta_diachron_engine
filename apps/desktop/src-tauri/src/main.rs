@@ -2,8 +2,9 @@
 
 use std::sync::Mutex;
 use telysta_app::{
-    AdoptCandidateRequest, ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo,
-    ProjectSnapshot, ReferenceCatalog, WatchedPassageEval,
+    AdoptCandidateRequest, ApaSandboxReport, AppSession, CandidateRuleOverride, CommitReceipt,
+    CommitRequest, EngineInfo, ProjectEvolutionReport, ProjectSnapshot, ReferenceCatalog,
+    ScratchpadInputMode, ScratchpadPreviewReport, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
@@ -211,6 +212,23 @@ fn evaluate_watched_passages(
 }
 
 #[tauri::command]
+fn evaluate_project_evolution(
+    state: tauri::State<'_, AppState>,
+    candidate_override: Option<CandidateRuleOverride>,
+) -> Result<ProjectEvolutionReport, Diagnostic> {
+    lock_session(&state)?.evaluate_project_evolution(candidate_override.as_ref())
+}
+
+#[tauri::command]
+fn preview_scratchpad_word(
+    state: tauri::State<'_, AppState>,
+    input: String,
+    mode: ScratchpadInputMode,
+) -> Result<ScratchpadPreviewReport, Diagnostic> {
+    lock_session(&state)?.preview_scratchpad_word(&input, mode)
+}
+
+#[tauri::command]
 fn update_phonology(
     state: tauri::State<'_, AppState>,
     profile: PhonologyProfile,
@@ -299,6 +317,8 @@ fn main() {
             discard_temp_candidate,
             adopt_temp_candidate,
             evaluate_watched_passages,
+            evaluate_project_evolution,
+            preview_scratchpad_word,
             update_phonology,
             generate_root_candidates,
             auto_seed_core_lexicon,
