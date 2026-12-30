@@ -1,8 +1,4 @@
 <script lang="ts">
-  /**
-   * StatusBadge always pairs text + distinct geometric shape + semantic color
-   * so status never relies on color alone (DESIGN_SYSTEM.md).
-   */
   interface Props {
     tone: 'ok' | 'warn' | 'danger' | 'brand' | 'compare' | 'muted';
     label: string;
@@ -20,7 +16,7 @@
   };
 </script>
 
-<span class={`badge tone-${tone}`} role="status">
+<span class={['badge', `tone-${tone}`]} role="status">
   <span class="shape" aria-hidden="true">{SHAPE[tone]}</span>
   <span>{label}</span>
 </span>
@@ -30,48 +26,53 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    font-size: 11.5px;
     font-weight: 500;
     border: 1px solid var(--hairline-subtle);
     background: var(--surface-elevated);
-    color: var(--ink-primary);
+    color: var(--ink-secondary);
     white-space: nowrap;
   }
 
   .shape {
-    font-size: 9px;
+    font-size: 8.5px;
     line-height: 1;
   }
 
   .tone-ok {
-    border-color: var(--status-ok);
+    background: var(--status-ok-bg);
+    border-color: color-mix(in srgb, var(--status-ok) 30%, transparent);
     color: var(--status-ok);
   }
 
   .tone-warn {
-    border-color: var(--status-warn);
+    background: var(--status-warn-bg);
+    border-color: color-mix(in srgb, var(--status-warn) 34%, transparent);
     color: var(--status-warn);
   }
 
   .tone-danger {
-    border-color: var(--status-danger);
+    background: var(--status-danger-bg);
+    border-color: color-mix(in srgb, var(--status-danger) 34%, transparent);
     color: var(--status-danger);
   }
 
   .tone-brand {
-    background: var(--brand-fill);
-    border-color: var(--brand-accent);
-    color: var(--brand-fill-ink);
+    background: var(--brand-wash);
+    border-color: var(--brand-border);
+    color: var(--brand-ink);
   }
 
   .tone-compare {
-    border-color: var(--track-compare);
+    background: var(--track-compare-bg);
+    border-color: color-mix(in srgb, var(--track-compare) 30%, transparent);
     color: var(--track-compare);
   }
 
   .tone-muted {
+    background: var(--surface-subtle);
     color: var(--ink-muted);
   }
 </style>

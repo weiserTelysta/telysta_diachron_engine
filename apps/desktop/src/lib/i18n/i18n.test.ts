@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { formatDiagnostic, t, type Diagnostic, type DiagnosticCode } from './index';
+import { formatDiagnostic, interpolate, t, type Diagnostic, type DiagnosticCode } from './index';
 import { generateId, isDiagnostic } from '../ipc';
+import { buildDslFromVisual, RULE_PRESETS, tokenizeIpaWord } from '../ruleBuilder';
 
 const ALL_CODES: DiagnosticCode[] = [
   'project_locked_read_only',
@@ -18,8 +19,28 @@ const ALL_CODES: DiagnosticCode[] = [
   'nothing_to_redo',
 ];
 
-describe('bilingual diagnostics & ipc helpers', () => {
-  it('renders every diagnostic code in both zh-CN and en', () => {
+function collectKeyPaths(obj: Record<string, unknown>, prefix = ''): string[] {
+  const keys: string[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      keys.push(...collectKeyPaths(v as Record<string, unknown>, path));
+    } else {
+      keys.push(path);
+    }
+  }
+  return keys.sort();
+}
+
+describe('bilingual i18n parity, diagnostics, and visual rule builder', () => {
+  it('maintains 100% identical key structure between zh-CN and en', () => {
+    const zhKeys = collectKeyPaths(t('zh-CN') as unknown as Record<string, unknown>);
+    const enKeys = collectKeyPaths(t('en') as unknown as Record<string, unknown>);
+    expect(zhKeys).toEqual(enKeys);
+    expect(zhKeys.length).toBeGreaterThan(80);
+  });
+
+  it('renders every diagnostic code in both zh-CN and en without leftover placeholders', () => {
     for (const code of ALL_CODES) {
       const diag: Diagnostic = {
         code,
@@ -32,25 +53,27 @@ describe('bilingual diagnostics & ipc helpers', () => {
       expect(zh.length).toBeGreaterThan(4);
       expect(en.length).toBeGreaterThan(4);
       expect(zh).not.toEqual(en);
+      expect(en).not.toMatch(/\{[a-zA-Z0-9_]+\}/);
     }
   });
 
-  it('interpolates parameters accurately without leaving placeholders behind', () => {
-    const diag: Diagnostic = {
-      code: 'unknown_newer_format',
-      severity: 'error',
-      params: { found: '42', supported: '1' },
+  it('synthesizes valid DSL strings from every visual rule preset', () => {
+    const expected: Record<string, string> = {
+      intervocalic_voicing: 'p -> b / V _ V',
+      final_stop_loss: 'p -> 0 / * _ #',
+      diphthong_coalescence: 'a i -> eː / * _ *',
+      hiatus_glide: '0 -> j / a _ i',
+      final_lengthening: 'a -> a a / * _ #',
     };
-    expect(formatDiagnostic('zh-CN', diag)).toContain('42');
-    expect(formatDiagnostic('en', diag)).toContain('42');
-    expect(formatDiagnostic('en', diag)).not.toContain('{found}');
+    for (const preset of RULE_PRESETS) {
+      expect(buildDslFromVisual(preset.config)).toBe(expected[preset.id]);
+    }
   });
 
-  it('provides distinct zh-CN and en UI labels and prefixed IDs', () => {
-    expect(t('zh-CN').modeWriter).not.toEqual(t('en').modeWriter);
-    expect(t('zh-CN').readerThemeIvory).not.toEqual(t('en').readerThemeIvory);
-    const id = generateId('lex');
-    expect(id.startsWith('lex_')).toBe(true);
-    expect(id.length).toBeGreaterThan(10);
+  it('tokenizes spaced and compact IPA strings and generates prefixed IDs', () => {
+    expect(tokenizeIpaWord('a p a')).toEqual(['a', 'p', 'a']);
+    expect(tokenizeIpaWord('upu')).toEqual(['u', 'p', 'u']);
+    expect(interpolate('{lex} lexemes', { lex: 3 })).toBe('3 lexemes');
+    expect(generateId('lex').startsWith('lex_')).toBe(true);
   });
 });

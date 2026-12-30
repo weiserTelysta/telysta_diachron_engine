@@ -1,0 +1,75 @@
+<script lang="ts">
+  export interface SegmentOption {
+    value: string;
+    label: string;
+  }
+
+  interface Props {
+    options: SegmentOption[];
+    value: string;
+    ariaLabel: string;
+    onchange?: (value: string) => void;
+  }
+
+  let { options, value = $bindable(), ariaLabel, onchange }: Props = $props();
+
+  function select(next: string) {
+    value = next;
+    onchange?.(next);
+  }
+</script>
+
+<div class="segmented" role="radiogroup" aria-label={ariaLabel}>
+  {#each options as opt}
+    <button
+      type="button"
+      role="radio"
+      aria-checked={value === opt.value}
+      class={['seg-item', value === opt.value && 'active']}
+      onclick={() => select(opt.value)}
+    >
+      {opt.label}
+    </button>
+  {/each}
+</div>
+
+<style>
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+    background: var(--surface-mat);
+    border: 1px solid var(--hairline-subtle);
+    border-radius: 8px;
+  }
+
+  .seg-item {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 5px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background-color var(--dur-micro) ease,
+      color var(--dur-micro) ease,
+      box-shadow var(--dur-micro) ease;
+  }
+
+  .seg-item:hover:not(.active) {
+    color: var(--brand-ink);
+    background: var(--brand-tint);
+  }
+
+  .seg-item.active {
+    background: var(--surface-elevated);
+    color: var(--brand-ink);
+    border-color: var(--brand-border);
+    box-shadow: var(--shadow-xs);
+  }
+</style>

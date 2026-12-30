@@ -1,54 +1,51 @@
-# Telysta v3.0 · 视觉设计系统规范（`TELYSTA / CAMELLIA`）
+# Telysta v3.0 · 视觉设计系统规范（`TELYSTA / CAMELLIA III.10`）
 
-> **设计哲学**：借鉴专业音频工作台的**哑光深石墨层级、`1px` 极细分割与高信息密度精密仪表感**，深度融合 Telysta 独立原创品牌 **`TELYSTA / CAMELLIA (IDENTITY III.10)`** 的山茶红与暖象牙美学——打造 100% 原创、克制、耐看的旗舰开源造语工作台与阅读器。
+> **设计哲学**：100% 统一于 Telysta 官方原创品牌 **`TELYSTA / CAMELLIA (IDENTITY III.10)`**（与 `TelystaBlog` 的 `camellia.css`、`editorial-tokens.css`、`controls.css` 同源），以**温锁暖瓷浅色体系（Porcelain & Pearl）**为核心底色，搭配**深酒红 / 山茶红 / 花瓣粉**三阶品牌层级与现代克制的圆角、轻投影、线性图标与 60/30/10 空间节奏——彻底告别冷暗石墨拼贴，打造清澈、温润、适合连续数小时造语与阅读的旗舰桌面工作台。
 
 ---
 
-## 一、官方品牌资产来源（F01/F07 导入并锁定 Commit）
+## 一、官方品牌资产来源（已锁定 Commit `daa5f73`）
 
 - **主站点仓**：`https://github.com/weiserTelysta/TelystaBlog`
-  - 资产目录：`public/brand/`（`Emblem.svg`、`Compact-Reverse.svg`、`favicon.svg`、`Telysta-Camellia-*.png`、`telysta-camellia-avatar.png`、`telysta-wordmark.woff2`）
-  - 色板参考：`camellia.css`
-- **统一品牌包**：`https://github.com/weiserTelysta/weiser-brand-kit`（`weiser-brand-kit/telysta/`）
+  - 资产目录：`apps/desktop/public/brand/`（`Emblem.svg`、`Compact-Reverse.svg`、`favicon.svg`、`Telysta-Camellia-64.png`、`telysta-camellia-avatar.png`、`telysta-wordmark.woff2`）
+  - 色板真源：`shared/browser/camellia.css` 与 `shared/browser/editorial-tokens.css`
 - **使用映射**：
-  - 应用图标（`.icns` / `.ico` / `.png`）与顶栏极小徽标 → `02 / COMPACT` 山茶花徽标（`Emblem.svg` / `Compact-Reverse.svg`）；
-  - 欢迎页、关于弹窗与导出《语言宝典》封面 → `01 / HORIZONTAL` 或主插画 + `telysta-wordmark.woff2`。
+  - 应用图标与顶栏极小徽标 → `Emblem.svg` / `Telysta-Camellia-64.png`；
+  - 欢迎启动台与出版物封面 → `Emblem.svg` + `telysta-wordmark.woff2`（`TelystaWordmark` 字体）+ 温润暖日光晕。
 
 ---
 
-## 二、语义 Design Tokens（`tokens.css`）
+## 二、语义 Design Tokens（`tokens.css` · 唯一主主题 Camellia Daylight）
 
-> **铁律**：所有 Svelte 业务组件严禁写死十六进制色值，一律引用下列语义 CSS 变量；所有状态必须同时以 **文字 + 形状 + 色彩** 三重表达，不单靠颜色传递语义。
+> **铁律**：所有 Svelte 业务组件严禁写死十六进制色值，一律引用语义 CSS 变量；所有状态必须同时以 **文字 + 几何形状 + 色彩** 三重表达，不单靠颜色传递语义。
 
-| 语义 Token | 暗色精密工作台（默认） | 山茶典籍阅读画布（可选局部切换 & 打印导出） | 职责说明 |
-|---|---|---|---|
-| `--surface-void` | `#16171A` | `#F4ECDF` | 最底层窗口槽、分割缝、轨道槽 |
-| `--surface-canvas` | `#1E1F22` | `#FCF7EF`（官方瓷白） | 主画布、阅读器正文背景 |
-| `--surface-panel` | `#24262A` | `#FCF2E2`（官方暖象牙） | 顶栏、右侧 Inspector、侧栏表头 |
-| `--surface-elevated` | `#2C2F35` | `#FFFFFF` | 折叠卡片、弹窗、下拉菜单 |
-| `--hairline-subtle` | `#363940` | `#E4D7C5` | `1px` 锐利边框与网格分割线 |
-| `--brand-fill` | `#700724`（深酒红） | `#700724` | 活跃胶囊、主选中块底色（配 `#FCF7EF` 亮字） |
-| `--brand-accent` | `#BC1036`（山茶红） | `#BC1036` | 活跃轨道左色条、主按钮、激活态边框 |
-| `--brand-ink` | `#F3B6AA`（花瓣粉） / `#E85D7A` | `#700724` | 暗色背景 WCAG AA 可读高亮文字与词锚点极细虚下划线 |
-| `--track-compare` | `#4E7FA8`（钢蓝） | `#355F85` | 对比分支、临时候选 `B`、借词参考层 |
-| `--status-warn` | `#D9A441`（琥珀） | `#A67213` | Canon 偏差预警、待复核标记、预算截断提醒 |
-| `--status-danger` | `#D95B5B`（珊瑚红） | `#B8293D` | 硬约束报错、循环拦截、写入失败 |
-| `--status-ok` | `#62B26F`（稳重绿） | `#2E7D46` | 校验通过、备份完整（仅完全检查通过时使用） |
-| `--ink-primary` | `#E6E7EA` | `#24181B` | 主正文与词表文字 |
-| `--ink-muted` | `#9095A0` | `#6E5A5F` | 辅助标签、历史编号、微标说明 |
+| 语义 Token | Camellia III.10 色值 | 职责与 60/30/10 比例角色 |
+|---|---|---|
+| `--camellia-porcelain` / `--surface-canvas` | `#FCF7EF` | 60% 主画布、阅读底纸、编辑区背景 |
+| `--camellia-pearl` / `--surface-mat` | `#FCF2E2` | 30% 左侧导航栏、次级衬底、表头、分组胶囊底 |
+| `--surface-elevated` | `#FFFFFF` | 浮起卡片、表单输入、弹窗、右侧情境检查器 |
+| `--surface-subtle` | `color-mix(in srgb, #FCF2E2 58%, #FFFFFF)` | 次级交互块、悬停底、代码与步骤条底 |
+| `--hairline-subtle` | `oklch(89% 0.012 75)` | 极细暖调分割线与卡片描边 |
+| `--hairline-strong` | `oklch(80% 0.014 74)` | 表单输入框、按钮、表头边界 |
+| `--camellia-wine` / `--brand-fill` | `#700724` | 10% 主按钮底色、强品牌标题、当前活跃强调（配 `#FCF7EF` 亮字） |
+| `--camellia-red` / `--brand-accent` | `#BC1036` | 焦点态、主按钮悬停、音变高亮下划线、活动色条 |
+| `--camellia-shell` / `--brand-wash` | `#F3B6AA`（12%–34% 浅晕） | 选中胶囊底、列表项悬停、文内架空词柔焦锚点 |
+| `--ink-primary` | `oklch(21% 0.012 56)` | 暖炭墨主正文（高对比度且不刺眼） |
+| `--ink-secondary` | `oklch(38% 0.012 60)` | 次级正文、导航文字、表格副列 |
+| `--ink-muted` | `oklch(49% 0.011 62)` | 辅助标签、历史修订号、空状态说明 |
+| `--track-compare` | `#355F85` | 临时候选方案 `B`、借词参考层、待考状态 |
+| `--status-warn` | `#A67213` | Canon 偏差预警、待复核标记、预算截断提醒 |
+| `--status-danger` | `#B8293D` | 硬约束报错、时间循环拦截、写入失败 |
+| `--status-ok` | `#2E7D46` | 磁盘写确认、校验通过、独立备份完整 |
 
 ---
 
-## 三、布局结构与分阶段组件边界
+## 三、全宽三栏 Studio 布局与交互原则
 
-### 双入口统一骨架
-- **顶栏（`44px`）**：当前项目/变体/阶段胶囊、保存状态指示（仅写盘确认后显“已保存”）、正式/候选切换与快捷导出。
-- **双视角入口**（经最右侧 `42px` 垂直图标栏一键切换，零重载）：
-  - **写作者视角（故事与阅读）**：正文/名录画布 + 关注例句栏 + 右侧词条/词源/Canon 检查器；
-  - **造语师视角（语言与演化）**：音系与拼写 + 历史阶段/规则预览 + 词典/同源矩阵 + 即时试词草稿本。
-- **阅读器排版规范**：正文行高 `1.75–1.85`、单栏最佳行宽 `60–68ch`、架空词锚点用极细花瓣粉/钢蓝虚下划线（悬停或键盘聚焦温和点亮，绝不用刺眼代码高亮毁掉阅读沉浸感）；支持局部切换为**山茶暖象牙阅读画布**。
-
-### 组件演进纪律（拒绝 M0 过度造轮子）
-- **M0（`F07`）仅交付原子基础件**：`tokens.css`、字体栈（Charis SIL / JetBrains Mono 回退）、按钮、输入框、下拉框、弹窗、焦点环、状态徽章（文字+形状）、分割条、以及**三端纯键盘 + 中文/IPA 组合输入法实测验收**。
-- **M0.5 / M1a 随真实业务共成长**：`ReaderCanvas`、`TokenPopover`、`WatchedPassagesPanel`、`VirtualLexiconTable`、`ScratchpadPanel`、`BranchTrackStrip`、`RuleStepDebugger`。
-- **明确延后**：`RotaryKnob`、`XYControlPad` 等声学拟态控件一律推迟到 M2+ 语音模块实际需要时再建。
+- **顶栏（`52px`）**：左侧品牌徽标 + 当前项目胶囊 + 磁盘确认徽章；右侧正式撤销/重做、方案 `A`/`B` 提示、`中文/EN` 切换与项目菜单（备份/出版/封存关闭），绝不在常驻侧栏塞裸路径输入框。
+- **欢迎启动台（未打开项目时）**：暖瓷日光晕居中画幅 + 官方山茶徽标与手写体 Wordmark + 三张清晰入口卡（系统原生新建 `.telysta`、打开已有项目、一键体验双语 `Apa` 演示项目）。
+- **全宽自适应三栏工作区（项目打开后）**：
+  1. **左侧导航与实体大纲栏（`232px`，`#FCF2E2`）**：4 大清晰分区（故事与阅读 / 词典与义项 / 历史音变与规则向导 / 出版物 `E1` 与备份）+ 当前分区实体快速跳转列表。
+  2. **中央流式主画布（`1fr`，`#FCF7EF`）**：根据分区充分利用宽度——规则页采用左勾选向导 + 右实时试词差异表，词典页采用全宽筛选表 + 快捷录入条，阅读页采用宽适正文编排 + 侧边关注例句。
+  3. **右侧情境检查器（`320px`，可一键折叠，`#FFFFFF`）**：仅呈现当前选中实体的精准详情（词形绑定、Canon 校验、步进对应轨迹、会话与出版状态）。
+- **交互质感**：圆角 `6px–10px`、微距暖投影、胶囊分段控制器替代原生浏览器蓝色 `radio`、自定义勾选芯片替代裸复选框、线性 SVG 图标替代原始字符、按压 `scale(0.98)` 触觉反馈。

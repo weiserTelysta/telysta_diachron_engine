@@ -1,61 +1,86 @@
 /*
- * Telysta v3.0 · TELYSTA / CAMELLIA (IDENTITY III.10) Semantic Design Tokens
- * Dark matte graphite workbench (default) + optional Camellia Ivory reading canvas.
+ * Telysta v3.0 · TELYSTA / CAMELLIA (IDENTITY III.10) Design System
+ * Temperature-locked warm porcelain & pearl harmony sourced directly from
+ * TelystaBlog camellia.css, editorial-tokens.css, and controls.css.
  */
 
-:root {
-  /* Surfaces (Dark Matte Graphite Workbench) */
-  --surface-void: #16171a;
-  --surface-canvas: #1e1f22;
-  --surface-panel: #24262a;
-  --surface-elevated: #2c2f35;
-  --hairline-subtle: #363940;
-
-  /* Official Brand Palette: TELYSTA / CAMELLIA III.10 */
-  --brand-fill: #700724;
-  --brand-fill-ink: #fcf7ef;
-  --brand-accent: #bc1036;
-  --brand-ink: #f3b6aa;
-
-  /* Semantic Status & Comparison Accents */
-  --track-compare: #4e7fa8;
-  --status-warn: #d9a441;
-  --status-danger: #d95b5b;
-  --status-ok: #62b26f;
-
-  /* Ink Hierarchy */
-  --ink-primary: #e6e7ea;
-  --ink-muted: #9095a0;
-
-  /* Typography */
-  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
-  --font-ipa: 'Charis SIL', 'Gentium Plus', 'Doulos SIL', 'Noto Serif', Georgia, serif;
-  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
-
-  /* Layout Rhythm */
-  --topbar-height: 44px;
-  --rail-width: 42px;
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --focus-ring: 0 0 0 2px var(--brand-ink);
-  --reader-line-height: 1.8;
-  --reader-measure: 64ch;
+@font-face {
+  font-family: 'TelystaWordmark';
+  src: url('/brand/telysta-wordmark.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
 }
 
-/* Optional localized Camellia Ivory canvas for long-form worldbuilding reading */
-[data-reader-theme='ivory'] {
-  --surface-void: #f4ecdf;
-  --surface-canvas: #fcf7ef;
-  --surface-panel: #fcf2e2;
+:root {
+  /* 1. Official Brand Palette (Camellia III.10) */
+  --camellia-wine: #700724;
+  --camellia-red: #bc1036;
+  --camellia-shell: #f3b6aa;
+  --camellia-pearl: #fcf2e2;
+  --camellia-porcelain: #fcf7ef;
+
+  /* 2. Layered Surfaces (60% Porcelain / 30% Pearl & Crisp White / 10% Camellia Accents) */
+  --surface-canvas: var(--camellia-porcelain);
+  --surface-mat: var(--camellia-pearl);
   --surface-elevated: #ffffff;
-  --hairline-subtle: #e4d7c5;
-  --brand-ink: #700724;
+  --surface-raised: color-mix(in srgb, var(--camellia-porcelain) 55%, #ffffff);
+  --surface-subtle: color-mix(in srgb, var(--camellia-pearl) 62%, #ffffff);
+  --surface-atmosphere:
+    radial-gradient(ellipse 72% 58% at 12% 10%, color-mix(in srgb, var(--camellia-shell) 24%, transparent), transparent 64%),
+    radial-gradient(ellipse 68% 54% at 88% 16%, color-mix(in srgb, var(--camellia-pearl) 78%, transparent), transparent 62%);
+
+  /* 3. Hairline Warm Borders & Elevation */
+  --hairline-subtle: oklch(89.2% 0.012 75);
+  --hairline-strong: oklch(80.5% 0.014 74);
+  --shadow-xs: 0 1px 2px rgba(48, 22, 28, 0.04);
+  --shadow-sm: 0 2px 8px rgba(48, 22, 28, 0.06), 0 1px 2px rgba(48, 22, 28, 0.04);
+  --shadow-md: 0 10px 28px rgba(48, 22, 28, 0.08), 0 2px 6px rgba(48, 22, 28, 0.04);
+
+  /* 4. Brand & Tinted Interactive Surfaces */
+  --brand-fill: var(--camellia-wine);
+  --brand-fill-hover: #890b2d;
+  --brand-fill-ink: var(--camellia-porcelain);
+  --brand-accent: var(--camellia-red);
+  --brand-ink: var(--camellia-wine);
+  --brand-tint: color-mix(in srgb, var(--camellia-wine) 8%, transparent);
+  --brand-tint-strong: color-mix(in srgb, var(--camellia-wine) 14%, transparent);
+  --brand-wash: color-mix(in srgb, var(--camellia-shell) 34%, var(--camellia-porcelain));
+  --brand-border: color-mix(in srgb, var(--camellia-wine) 30%, var(--hairline-subtle));
+
+  /* 5. Warm Archival Ink Hierarchy */
+  --ink-primary: oklch(21.5% 0.012 56);
+  --ink-secondary: oklch(38.5% 0.012 60);
+  --ink-muted: oklch(50.5% 0.011 62);
+
+  /* 6. Semantic Status Accents (Paired with Text + Shape) */
   --track-compare: #355f85;
-  --status-warn: #a67213;
-  --status-danger: #b8293d;
+  --track-compare-bg: color-mix(in srgb, #355f85 10%, #ffffff);
   --status-ok: #2e7d46;
-  --ink-primary: #24181b;
-  --ink-muted: #6e5a5f;
+  --status-ok-bg: color-mix(in srgb, #2e7d46 10%, #ffffff);
+  --status-warn: #a67213;
+  --status-warn-bg: color-mix(in srgb, #a67213 11%, #ffffff);
+  --status-danger: #b8293d;
+  --status-danger-bg: color-mix(in srgb, #b8293d 10%, #ffffff);
+
+  /* 7. Typography */
+  --font-wordmark: 'TelystaWordmark', 'Baskerville', Georgia, serif;
+  --font-serif: 'Baskerville', 'Iowan Old Style', 'Songti SC', 'Noto Serif SC', Georgia, serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Noto Sans SC', sans-serif;
+  --font-ipa: 'Charis SIL', 'Gentium Plus', 'Doulos SIL', 'Noto Serif', Georgia, serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  /* 8. Layout & Motion */
+  --topbar-height: 52px;
+  --sidebar-width: 236px;
+  --inspector-width: 320px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-micro: 150ms;
+  --focus-ring: 0 0 0 2.5px color-mix(in srgb, var(--camellia-red) 32%, transparent);
 }
 
 *,
@@ -68,12 +93,14 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--surface-void);
+  height: 100%;
+  background: var(--surface-canvas);
   color: var(--ink-primary);
   font-family: var(--font-ui);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 :focus-visible {
@@ -89,4 +116,26 @@ pre {
 
 .ipa-text {
   font-family: var(--font-ipa);
+}
+
+.serif-title {
+  font-family: var(--font-serif);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 26%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand-ink) 38%, transparent);
 }

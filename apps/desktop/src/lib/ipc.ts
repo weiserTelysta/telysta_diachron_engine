@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { Diagnostic, EngineInfo } from './i18n';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import type { Diagnostic, EngineInfo, UiLocale } from './i18n';
 
 export type ReferentKind = 'person' | 'place' | 'polity' | 'era' | 'artifact' | 'other';
 export type BlockKind = 'paragraph' | 'gazetteer_row';
@@ -117,6 +118,73 @@ export interface CommitReceipt {
   replayed: boolean;
 }
 
+export type CorrespondenceKind =
+  | 'preserved'
+  | 'replaced'
+  | 'deleted'
+  | 'epenthetic'
+  | 'coalesced'
+  | 'duplicated';
+
+export type NonMatchReason =
+  | 'no_target_segment'
+  | 'context_unsatisfied'
+  | 'skipped_by_historical_anchor'
+  | 'skipped_by_rule_exception'
+  | 'paused_by_broken_draft'
+  | 'paused_by_conflicting_input_override';
+
+export interface StepCorrespondence {
+  kind: CorrespondenceKind;
+  inputPositions: number[];
+  outputPositions: number[];
+  inputSegments: string[];
+  outputSegments: string[];
+}
+
+export interface StepResult {
+  ruleId: string;
+  eventId: string;
+  input: string[];
+  output: string[];
+  changedInputIndices: number[];
+  correspondences: StepCorrespondence[];
+  nonMatchReason: NonMatchReason | null;
+}
+
+export type FormValue =
+  | { kind: 'spelling'; value: string }
+  | { kind: 'pronunciation'; value: string[] };
+
+export interface CanonCheckOutcome {
+  constraintId: string;
+  attribute: 'spelling' | 'pronunciation';
+  status: 'pass' | 'deviation' | 'unknown';
+  expected: FormValue;
+  actual: FormValue | null;
+}
+
+export interface ApaEntryComparison {
+  caseId: string;
+  anchorKind: string;
+  spelling: string;
+  underlyingIpa: string[];
+  formalAIpa: string[];
+  tempBIpa: string[];
+  changedIndicesA: number[];
+  differsBetweenAAndB: boolean;
+  stepA: StepResult | null;
+}
+
+export interface ApaSandboxReport {
+  ruleSource: string;
+  vowels: string[];
+  pauseInTempB: boolean;
+  entries: ApaEntryComparison[];
+  cityCanonChecks: CanonCheckOutcome[];
+  counterexamples: StepResult[];
+}
+
 export function generateId(prefix: string): string {
   const bytes = new Uint8Array(12);
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -144,10 +212,31 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export async function pickSaveProjectPath(defaultName: string, title: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const chosen = await save({
+    title,
+    defaultPath: defaultName.endsWith('.telysta') ? defaultName : `${defaultName}.telysta`,
+    filters: [{ name: 'Telysta Project', extensions: ['telysta'] }],
+  });
+  return typeof chosen === 'string' ? chosen : null;
+}
+
+export async function pickOpenProjectPath(title: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const chosen = await open({
+    title,
+    multiple: false,
+    filters: [{ name: 'Telysta Project', extensions: ['telysta'] }],
+  });
+  return typeof chosen === 'string' ? chosen : null;
+}
+
 export const ipc = {
   engineInfo: () => invoke<EngineInfo>('engine_info'),
   createProject: (path: string, name: string, defaultLang: string) =>
     invoke<ProjectSnapshot>('create_project', { path, name, defaultLang }),
+  seedApaDemo: (uiLocale: UiLocale) => invoke<ProjectSnapshot>('seed_apa_demo', { uiLocale }),
   openProject: (path: string) => invoke<ProjectSnapshot>('open_project', { path }),
   getSnapshot: () => invoke<ProjectSnapshot>('get_snapshot'),
   saveDraft: (key: string, content: string) =>
@@ -159,4 +248,18 @@ export const ipc = {
     invoke<PublishedEdition>('publish_edition', { editionId, label }),
   exportBackup: (dest: string) => invoke<ProjectSummary>('export_backup', { dest }),
   closeProject: () => invoke<void>('close_project'),
+  previewSoundChangeRule: (ruleSource: string, vowels: string[], sampleInputs: string[][]) =>
+    invoke<StepResult[]>('preview_sound_change_rule', { ruleSource, vowels, sampleInputs }),
+  evaluateApaSandbox: (
+    ruleSource: string,
+    vowels: string[],
+    pauseInTempB: boolean,
+    extraPronCanon: boolean,
+  ) =>
+    invoke<ApaSandboxReport>('evaluate_apa_sandbox', {
+      ruleSource,
+      vowels,
+      pauseInTempB,
+      extraPronCanon,
+    }),
 };

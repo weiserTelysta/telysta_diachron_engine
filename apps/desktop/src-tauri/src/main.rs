@@ -1,10 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::Mutex;
-use telysta_app::{AppSession, CommitReceipt, CommitRequest, EngineInfo, ProjectSnapshot};
+use telysta_app::{
+    ApaSandboxReport, AppSession, CommitReceipt, CommitRequest, EngineInfo, ProjectSnapshot,
+};
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
 use telysta_core::id::{EditionId, RevisionId};
+use telysta_core::sound_change::StepResult;
 
 struct AppState(Mutex<AppSession>);
 
@@ -30,6 +33,15 @@ fn create_project(
     default_lang: String,
 ) -> Result<ProjectSnapshot, Diagnostic> {
     lock_session(&state)?.create_project(path, name, default_lang)
+}
+
+#[tauri::command]
+fn seed_apa_demo(
+    state: tauri::State<'_, AppState>,
+    ui_locale: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let demo_path = std::env::temp_dir().join("telysta_apa_demo_studio.telysta");
+    lock_session(&state)?.seed_apa_demo(demo_path, &ui_locale)
 }
 
 #[tauri::command]
@@ -97,12 +109,33 @@ fn close_project(state: tauri::State<'_, AppState>) -> Result<(), Diagnostic> {
     lock_session(&state)?.close_project()
 }
 
+#[tauri::command]
+fn preview_sound_change_rule(
+    rule_source: String,
+    vowels: Vec<String>,
+    sample_inputs: Vec<Vec<String>>,
+) -> Result<Vec<StepResult>, Diagnostic> {
+    telysta_app::preview_sound_change_rule(&rule_source, &vowels, &sample_inputs)
+}
+
+#[tauri::command]
+fn evaluate_apa_sandbox(
+    rule_source: String,
+    vowels: Vec<String>,
+    pause_in_temp_b: bool,
+    extra_pron_canon: bool,
+) -> Result<ApaSandboxReport, Diagnostic> {
+    telysta_app::evaluate_apa_sandbox(&rule_source, &vowels, pause_in_temp_b, extra_pron_canon)
+}
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Mutex::new(AppSession::default())))
         .invoke_handler(tauri::generate_handler![
             engine_info,
             create_project,
+            seed_apa_demo,
             open_project,
             get_snapshot,
             save_draft,
@@ -111,7 +144,9 @@ fn main() {
             redo_formal,
             publish_edition,
             export_backup,
-            close_project
+            close_project,
+            preview_sound_change_rule,
+            evaluate_apa_sandbox
         ])
         .run(tauri::generate_context!())
         .expect("error while running Telysta desktop application");
