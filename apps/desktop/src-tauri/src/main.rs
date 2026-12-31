@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use telysta_app::{
     AdoptCandidateRequest, ApaSandboxReport, AppSession, CandidateRuleOverride, CommitReceipt,
@@ -190,6 +191,34 @@ fn retire_sense(
 }
 
 #[tauri::command]
+fn split_sense(
+    state: tauri::State<'_, AppState>,
+    sense_id: String,
+    first_glosses: BTreeMap<String, String>,
+    second_glosses: BTreeMap<String, String>,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = SenseId::new(sense_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.split_sense(&id, first_glosses, second_glosses)
+}
+
+#[tauri::command]
+fn merge_senses(
+    state: tauri::State<'_, AppState>,
+    source_sense_id: String,
+    target_sense_id: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let src = SenseId::new(source_sense_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    let dst = SenseId::new(target_sense_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.merge_senses(&src, &dst)
+}
+
+#[tauri::command]
 fn start_temp_candidate(
     state: tauri::State<'_, AppState>,
     label: String,
@@ -325,6 +354,8 @@ fn main() {
             move_block,
             update_block_text,
             retire_sense,
+            split_sense,
+            merge_senses,
             start_temp_candidate,
             discard_temp_candidate,
             adopt_temp_candidate,

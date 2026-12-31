@@ -469,6 +469,13 @@ export const ipc = {
   updateBlockText: (blockId: string, newText: string) =>
     invoke<ProjectSnapshot>('update_block_text', { blockId, newText }),
   retireSense: (senseId: string) => invoke<ProjectSnapshot>('retire_sense', { senseId }),
+  splitSense: (
+    senseId: string,
+    firstGlosses: Record<string, string>,
+    secondGlosses: Record<string, string>,
+  ) => invoke<ProjectSnapshot>('split_sense', { senseId, firstGlosses, secondGlosses }),
+  mergeSenses: (sourceSenseId: string, targetSenseId: string) =>
+    invoke<ProjectSnapshot>('merge_senses', { sourceSenseId, targetSenseId }),
   startTempCandidate: (label: string, ruleSource: string, vowels: string[], paused: boolean) =>
     invoke<ProjectSnapshot>('start_temp_candidate', { label, ruleSource, vowels, paused }),
   discardTempCandidate: () => invoke<ProjectSnapshot>('discard_temp_candidate'),

@@ -1004,4 +1004,233 @@ mod tests {
         store.close().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn step9_c03_c24_c26_split_and_merge_senses_never_reuse_ids_reject_cross_lexeme_undo_cleanly_and_keep_e1_frozen(
+    ) {
+        let dir = temp_dir("step9_split_merge_sense");
+        let path = dir.join("split_merge.telysta");
+        let mut store = ProjectStore::create(&path, "SplitMerge", "zh-CN").unwrap();
+        let rev0 = store.current_revision().unwrap();
+
+        let lex_a = LexemeId::generate();
+        let lex_b = LexemeId::generate();
+        let sense_orig = SenseId::generate();
+        let sense_other_lex = SenseId::generate();
+        let doc_id = DocumentId::generate();
+        let blk_id = BlockId::generate();
+        let occ_id = OccurrenceId::generate();
+
+        let mut titles = BTreeMap::new();
+        titles.insert("zh-CN".into(), "卷一".into());
+        let mut g_orig = BTreeMap::new();
+        g_orig.insert("zh-CN".into(), "守望/火塘".into());
+        g_orig.insert("en".into(), "watch / hearth".into());
+        let mut g_other = BTreeMap::new();
+        g_other.insert("zh-CN".into(), "同名异词".into());
+
+        store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev0,
+                summary: "seed two homonymous lexemes for split & merge test".into(),
+                mutations: vec![
+                    Mutation::UpsertDocument(Document {
+                        id: doc_id.clone(),
+                        titles,
+                        default_lang: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertBlock(DocumentBlock {
+                        id: blk_id.clone(),
+                        document_id: doc_id,
+                        position: 0,
+                        kind: BlockKind::Paragraph,
+                        raw_text: "守望火塘 apa。".into(),
+                        lang_tag: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_a.clone(),
+                        citation_spelling: "apa".into(),
+                        underlying_ipa: Some("a p a".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_b.clone(),
+                        citation_spelling: "apa".into(),
+                        underlying_ipa: Some("a p a".into()),
+                        pos: Some("verb".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertSense(Sense {
+                        id: sense_orig.clone(),
+                        lexeme_id: lex_a.clone(),
+                        glosses: g_orig,
+                        register: Some("archaic".into()),
+                        semantic_note: None,
+                        retired: false,
+                    }),
+                    Mutation::UpsertSense(Sense {
+                        id: sense_other_lex.clone(),
+                        lexeme_id: lex_b,
+                        glosses: g_other,
+                        register: None,
+                        semantic_note: None,
+                        retired: false,
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_id.clone(),
+                        block_id: blk_id,
+                        surface: "apa".into(),
+                        char_start: Some(5),
+                        char_end: Some(8),
+                        spelling_confirmed: true,
+                        lexeme_id: Some(lex_a.clone()),
+                        sense_id: Some(sense_orig.clone()),
+                        referent_id: None,
+                        needs_review: false,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        // Pin immutable E1 before any split or merge
+        let e1 = store
+            .publish_edition(EditionId::new("ed_e1_split_merge").unwrap(), "E1")
+            .unwrap();
+
+        // 1. Cross-lexeme merge MUST be rejected even when spellings match
+        let cross_err = store
+            .merge_senses(&sense_orig, &sense_other_lex)
+            .expect_err("cross-lexeme merge must fail");
+        assert_eq!(cross_err.code, DiagnosticCode::InvalidInput);
+        assert_eq!(
+            cross_err.params.get("detail").map(String::as_str),
+            Some("cross_lexeme_merge_forbidden")
+        );
+
+        // 2. Atomic split: retires sense_orig (never deletes/reuses ID), creates 2 new senses,
+        //    marks working occ_id as needs_review while preserving original sense_id evidence.
+        let mut g_part1 = BTreeMap::new();
+        g_part1.insert("zh-CN".into(), "部族盟约".into());
+        g_part1.insert("en".into(), "tribal covenant".into());
+        let mut g_part2 = BTreeMap::new();
+        g_part2.insert("zh-CN".into(), "灯塔关税".into());
+        g_part2.insert("en".into(), "lighthouse toll".into());
+
+        store
+            .split_sense(&sense_orig, g_part1, g_part2)
+            .expect("split sense should commit atomically");
+        let after_split = store.snapshot().unwrap();
+        let orig_after = after_split
+            .senses
+            .iter()
+            .find(|s| s.id == sense_orig)
+            .expect("original sense must remain preserved");
+        assert!(orig_after.retired);
+
+        let children: Vec<&Sense> = after_split
+            .senses
+            .iter()
+            .filter(|s| s.lexeme_id == lex_a && !s.retired)
+            .collect();
+        assert_eq!(children.len(), 2);
+        assert_ne!(children[0].id, sense_orig);
+        assert_ne!(children[1].id, sense_orig);
+        assert_ne!(children[0].id, children[1].id);
+        let expected_prov = format!("split_from:{}", sense_orig.as_str());
+        assert_eq!(
+            children[0].semantic_note.as_deref(),
+            Some(expected_prov.as_str())
+        );
+        assert_eq!(
+            children[1].semantic_note.as_deref(),
+            Some(expected_prov.as_str())
+        );
+
+        let occ_after_split = after_split
+            .occurrences
+            .iter()
+            .find(|o| o.id == occ_id)
+            .unwrap();
+        assert_eq!(occ_after_split.sense_id, Some(sense_orig.clone()));
+        assert!(occ_after_split.needs_review);
+
+        // E1 remains byte-for-byte identical after split (`C24`)
+        assert_eq!(after_split.editions[0].snapshot_json, e1.snapshot_json);
+
+        // 3. Atomic same-lexeme merge: merges child 1 into child 0, records provenance, preserves IDs
+        let merge_src = children[1].id.clone();
+        let merge_dst = children[0].id.clone();
+        store
+            .merge_senses(&merge_src, &merge_dst)
+            .expect("same-lexeme merge should succeed");
+        let after_merge = store.snapshot().unwrap();
+        assert!(
+            after_merge
+                .senses
+                .iter()
+                .find(|s| s.id == merge_src)
+                .unwrap()
+                .retired
+        );
+        let dst_after = after_merge
+            .senses
+            .iter()
+            .find(|s| s.id == merge_dst)
+            .unwrap();
+        assert!(!dst_after.retired);
+        assert!(dst_after
+            .semantic_note
+            .as_deref()
+            .unwrap_or("")
+            .contains(&format!("merged_from:{}", merge_src.as_str())));
+
+        // E1 remains byte-for-byte identical after merge too (`C24`)
+        assert_eq!(after_merge.editions[0].snapshot_json, e1.snapshot_json);
+
+        // 4. Formal Undo twice cleanly reverts merge, then reverts split
+        store.undo_formal().unwrap();
+        let after_undo_merge = store.snapshot().unwrap();
+        assert!(
+            !after_undo_merge
+                .senses
+                .iter()
+                .find(|s| s.id == merge_src)
+                .unwrap()
+                .retired
+        );
+
+        store.undo_formal().unwrap();
+        let after_undo_split = store.snapshot().unwrap();
+        assert!(
+            !after_undo_split
+                .senses
+                .iter()
+                .find(|s| s.id == sense_orig)
+                .unwrap()
+                .retired
+        );
+        assert!(
+            !after_undo_split
+                .occurrences
+                .iter()
+                .find(|o| o.id == occ_id)
+                .unwrap()
+                .needs_review
+        );
+        assert_eq!(
+            after_undo_split
+                .senses
+                .iter()
+                .filter(|s| s.lexeme_id == lex_a)
+                .count(),
+            1
+        );
+
+        store.close().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

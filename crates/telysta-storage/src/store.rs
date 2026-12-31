@@ -1146,6 +1146,166 @@ impl ProjectStore {
         })
     }
 
+    /// Atomically split an active sense into two brand-new `SenseId`s (`B02`, `C03`, `C26`).
+    ///
+    /// Retires the original `sense_id` (NEVER deletes or reuses its ID), creates two new active
+    /// senses on the same `lexeme_id`, and marks affected working occurrences `needs_review = true`
+    /// while preserving original evidence. Published `E1` snapshots remain untouched.
+    pub fn split_sense(
+        &mut self,
+        sense_id: &SenseId,
+        first_glosses: BTreeMap<String, String>,
+        second_glosses: BTreeMap<String, String>,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let has_non_empty =
+            |map: &BTreeMap<String, String>| map.values().any(|v| !v.trim().is_empty());
+        if !has_non_empty(&first_glosses) || !has_non_empty(&second_glosses) {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "split_sense_requires_non_empty_glosses"));
+        }
+
+        let snap = self.snapshot()?;
+        let original = snap
+            .senses
+            .iter()
+            .find(|s| &s.id == sense_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "sense_not_found")
+            })?;
+        if original.retired {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "sense_already_retired"));
+        }
+
+        let mut retired_original = original.clone();
+        retired_original.retired = true;
+
+        let provenance = format!("split_from:{}", original.id.as_str());
+        let first_sense = Sense {
+            id: SenseId::generate(),
+            lexeme_id: original.lexeme_id.clone(),
+            glosses: first_glosses,
+            register: original.register.clone(),
+            semantic_note: Some(provenance.clone()),
+            retired: false,
+        };
+        let second_sense = Sense {
+            id: SenseId::generate(),
+            lexeme_id: original.lexeme_id,
+            glosses: second_glosses,
+            register: original.register,
+            semantic_note: Some(provenance),
+            retired: false,
+        };
+
+        let mut mutations = vec![
+            Mutation::UpsertSense(retired_original),
+            Mutation::UpsertSense(first_sense),
+            Mutation::UpsertSense(second_sense),
+        ];
+
+        for occ in snap
+            .occurrences
+            .iter()
+            .filter(|o| o.sense_id.as_ref() == Some(sense_id))
+        {
+            let mut flagged = occ.clone();
+            flagged.needs_review = true;
+            mutations.push(Mutation::UpsertOccurrence(flagged));
+        }
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: format!("split sense {}", sense_id.as_str()),
+            mutations,
+        })
+    }
+
+    /// Atomically merge `source_sense_id` into `target_sense_id` within the SAME lexeme (`B02`, `C03`, `C26`).
+    ///
+    /// Strictly refuses cross-lexeme merges even when spellings match. Retires `source_sense_id`
+    /// (preserving its ID forever), appends provenance to `target_sense_id.semantic_note` without
+    /// clobbering existing target glosses, and marks source-bound working occurrences `needs_review = true`.
+    pub fn merge_senses(
+        &mut self,
+        source_sense_id: &SenseId,
+        target_sense_id: &SenseId,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        if source_sense_id == target_sense_id {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "cannot_merge_sense_into_itself"));
+        }
+
+        let snap = self.snapshot()?;
+        let source = snap
+            .senses
+            .iter()
+            .find(|s| &s.id == source_sense_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "sense_not_found")
+            })?;
+        let target = snap
+            .senses
+            .iter()
+            .find(|s| &s.id == target_sense_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "sense_not_found")
+            })?;
+        if source.retired || target.retired {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "sense_already_retired"));
+        }
+        if source.lexeme_id != target.lexeme_id {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "cross_lexeme_merge_forbidden"));
+        }
+
+        let mut retired_source = source;
+        retired_source.retired = true;
+
+        let mut updated_target = target;
+        let note_tag = format!("merged_from:{}", retired_source.id.as_str());
+        updated_target.semantic_note = match updated_target.semantic_note.take() {
+            Some(existing) if !existing.trim().is_empty() => {
+                Some(format!("{existing} | {note_tag}"))
+            }
+            _ => Some(note_tag),
+        };
+
+        let mut mutations = vec![
+            Mutation::UpsertSense(retired_source),
+            Mutation::UpsertSense(updated_target),
+        ];
+
+        for occ in snap
+            .occurrences
+            .iter()
+            .filter(|o| o.sense_id.as_ref() == Some(source_sense_id))
+        {
+            let mut flagged = occ.clone();
+            flagged.needs_review = true;
+            mutations.push(Mutation::UpsertOccurrence(flagged));
+        }
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: format!(
+                "merge sense {} into {}",
+                source_sense_id.as_str(),
+                target_sense_id.as_str()
+            ),
+            mutations,
+        })
+    }
+
     pub fn close(self) -> Result<(), Diagnostic> {
         // Attempt clean TRUNCATE checkpoint on explicit close when no other readers exist.
         let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");

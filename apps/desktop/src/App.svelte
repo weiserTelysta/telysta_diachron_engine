@@ -148,6 +148,13 @@
   let extraSenseEn = $state('');
   let extraSenseNote = $state('');
 
+  // Inline split / merge sense state (`Step 9`)
+  let splittingSenseId = $state<string | null>(null);
+  let splitFirstText = $state('');
+  let splitSecondText = $state('');
+  let mergingSenseId = $state<string | null>(null);
+  let mergeTargetSenseId = $state('');
+
   // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
   let lexiconQuery = $state('');
   let lexiconSearchMode = $state<LexiconSearchMode>('gloss_contains');
@@ -566,6 +573,57 @@
       notice = null;
       await applySnapshot(await ipc.retireSense(senseId));
       notice = { tone: 'ok', text: copy.senseRetiredNotice };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  function beginSplitSense(sense: Sense) {
+    mergingSenseId = null;
+    splittingSenseId = splittingSenseId === sense.id ? null : sense.id;
+    splitFirstText = sense.glosses[locale] ?? sense.glosses['zh-CN'] ?? sense.glosses.en ?? '';
+    splitSecondText = '';
+  }
+
+  async function confirmSplitSense(senseId: string) {
+    if (!splitFirstText.trim() || !splitSecondText.trim()) return;
+    try {
+      notice = null;
+      await applySnapshot(
+        await ipc.splitSense(
+          senseId,
+          { [locale]: splitFirstText.trim() },
+          { [locale]: splitSecondText.trim() },
+        ),
+      );
+      splittingSenseId = null;
+      splitFirstText = '';
+      splitSecondText = '';
+      notice = { tone: 'ok', text: copy.senseSplitNotice };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  function beginMergeSense(sense: Sense, siblings: Sense[]) {
+    splittingSenseId = null;
+    if (mergingSenseId === sense.id) {
+      mergingSenseId = null;
+      return;
+    }
+    mergingSenseId = sense.id;
+    const other = siblings.find((s) => s.id !== sense.id);
+    mergeTargetSenseId = other?.id ?? '';
+  }
+
+  async function confirmMergeSense(sourceId: string) {
+    if (!mergeTargetSenseId || mergeTargetSenseId === sourceId) return;
+    try {
+      notice = null;
+      await applySnapshot(await ipc.mergeSenses(sourceId, mergeTargetSenseId));
+      mergingSenseId = null;
+      mergeTargetSenseId = '';
+      notice = { tone: 'ok', text: copy.senseMergeNotice };
     } catch (err) {
       showError(err);
     }
@@ -1273,6 +1331,23 @@
                       {/if}
                       <button
                         type="button"
+                        class="sense-action-link"
+                        onclick={() => beginSplitSense(sense)}
+                      >
+                        {copy.senseSplitBtn}
+                      </button>
+                      {#if findSensesForLexeme(selectedLexeme.id).length > 1}
+                        <button
+                          type="button"
+                          class="sense-action-link"
+                          onclick={() =>
+                            beginMergeSense(sense, findSensesForLexeme(selectedLexeme.id))}
+                        >
+                          {copy.senseMergeBtn}
+                        </button>
+                      {/if}
+                      <button
+                        type="button"
                         class="retire-link"
                         onclick={() => void handleRetireSense(sense.id)}
                       >
@@ -1280,6 +1355,59 @@
                       </button>
                     </div>
                   </div>
+                  {#if splittingSenseId === sense.id}
+                    <div class="sense-inline-op">
+                      <span class="refs-title">{copy.senseSplitTitle}</span>
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={splitFirstText}
+                        placeholder={copy.senseSplitFirstPlaceholder}
+                      />
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={splitSecondText}
+                        placeholder={copy.senseSplitSecondPlaceholder}
+                      />
+                      <div class="sense-op-btns">
+                        <Button variant="ghost" size="sm" onclick={() => (splittingSenseId = null)}>
+                          {copy.blockCancelBtn}
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={!splitFirstText.trim() || !splitSecondText.trim()}
+                          onclick={() => void confirmSplitSense(sense.id)}
+                        >
+                          {copy.senseSplitConfirmBtn}
+                        </Button>
+                      </div>
+                    </div>
+                  {/if}
+                  {#if mergingSenseId === sense.id}
+                    <div class="sense-inline-op">
+                      <span class="refs-title">{copy.senseMergeTargetLabel}</span>
+                      <select class="insp-select" bind:value={mergeTargetSenseId}>
+                        {#each findSensesForLexeme(selectedLexeme.id).filter((s) => s.id !== sense.id) as sib}
+                          <option value={sib.id}>{formatSenseLabel(sib)}</option>
+                        {/each}
+                      </select>
+                      <div class="sense-op-btns">
+                        <Button variant="ghost" size="sm" onclick={() => (mergingSenseId = null)}>
+                          {copy.blockCancelBtn}
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={!mergeTargetSenseId}
+                          onclick={() => void confirmMergeSense(sense.id)}
+                        >
+                          {copy.senseMergeConfirmBtn}
+                        </Button>
+                      </div>
+                    </div>
+                  {/if}
                   <div class="insp-kv">
                     <span>{copy.langLabelZh}</span>
                     <span>{sense.glosses['zh-CN'] ?? copy.missingTranslation}</span>
@@ -1831,6 +1959,37 @@
   .sense-head-actions {
     display: inline-flex;
     align-items: center;
+    gap: 6px;
+  }
+
+  .sense-action-link {
+    border: none;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: var(--radius-sm);
+  }
+
+  .sense-action-link:hover {
+    color: var(--brand-ink);
+    background: var(--brand-wash);
+  }
+
+  .sense-inline-op {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    border: 1px solid var(--brand-border);
+  }
+
+  .sense-op-btns {
+    display: flex;
+    justify-content: flex-end;
     gap: 6px;
   }
 

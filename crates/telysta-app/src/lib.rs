@@ -1208,6 +1208,27 @@ impl AppSession {
         self.snapshot()
     }
 
+    pub fn split_sense(
+        &mut self,
+        sense_id: &SenseId,
+        first_glosses: BTreeMap<String, String>,
+        second_glosses: BTreeMap<String, String>,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?
+            .split_sense(sense_id, first_glosses, second_glosses)?;
+        self.snapshot()
+    }
+
+    pub fn merge_senses(
+        &mut self,
+        source_sense_id: &SenseId,
+        target_sense_id: &SenseId,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?
+            .merge_senses(source_sense_id, target_sense_id)?;
+        self.snapshot()
+    }
+
     pub fn start_temp_candidate(
         &mut self,
         label: String,
