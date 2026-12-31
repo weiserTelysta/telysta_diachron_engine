@@ -44,8 +44,9 @@ jobs:
           npm test
           npm run build
 
-      - name: Rust format, clippy, and workspace tests
+      - name: Rust format, clippy, desktop build, and workspace tests
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+          cargo build -p telysta-desktop

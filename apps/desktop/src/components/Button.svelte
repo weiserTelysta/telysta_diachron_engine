@@ -143,7 +143,7 @@
   }
 
   .btn-danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--status-danger) 16%, #ffffff);
+    background: color-mix(in srgb, var(--status-danger) 16%, var(--surface-elevated));
     border-color: var(--status-danger);
   }
 </style>

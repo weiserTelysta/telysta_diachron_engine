@@ -2753,7 +2753,7 @@
     position: fixed;
     inset: var(--topbar-height) 0 0 0;
     z-index: 44;
-    background: rgba(34, 18, 22, 0.28);
+    background: var(--surface-backdrop);
   }
 
   .inspector.drawer-mode {

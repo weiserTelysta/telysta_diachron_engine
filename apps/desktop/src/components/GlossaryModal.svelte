@@ -218,7 +218,7 @@
     position: fixed;
     inset: 0;
     z-index: 60;
-    background: rgba(34, 18, 22, 0.32);
+    background: var(--surface-backdrop);
     display: flex;
     align-items: center;
     justify-content: center;

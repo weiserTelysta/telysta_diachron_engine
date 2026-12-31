@@ -181,7 +181,7 @@
 | `3B11` | 3B | `3B08 3B10` | D | `800×600` 自然 DOM 首屏 3 行、覆盖抽屉、键盘展开、IME 与术语焦点陷阱 | 已实现（`[UI 模拟]` 通过；原生 `800×600` / IME 待实机走查） | `74a20cf` (`App.svelte`, `RuleBuilder.svelte`, `GlossaryModal.svelte`, `EvolutionDiffTable.svelte`, `phase3b10_11.test.ts`) |
 | `3B12` | 3B | `3B07 3B09` | V | 定义无递归 `EditionFolioV1`（`telysta-core` 纯构建）、双格式解析与旧写入器兼容实验 | 已实现（`[内核/服务/UI 模拟]` 通过，SQLite 保持 `v3`） | `92babb6` (`entity::EditionFolioV1`, `editionFolio.ts`, `phase3b12_13.test.ts`) |
 | `3B13` | 3B | `3B12` | V | 独立封卷事务（6 卷无嵌套/无草稿/冻结正式读音）与双格式阅览 | 已实现（`[服务/UI 模拟]` 通过） | `92babb6` (`telysta_storage::step3b12_3b13_*`, `aki_story_contract.rs`, `EditionsView.svelte`) |
-| `3B14` | 3B | `3B06 3B09 3B11 3B13` | Z | **复验甲**（`QA01–QA08` + 真实 Tauri 临时库关键链），提交报告后**暂停待批** | 待负责人书面裁定（自动化全绿，原生桌面走查待负责人实机复核） | `phase3b_gate_a.rs` + `phase3b_gate_a_report.md`（未自签 `A08` 与复验甲） |
+| `3B14` | 3B | `3B06 3B09 3B11 3B13` | Z | **复验甲**（`QA01–QA08` + 真实 Tauri 临时库关键链），提交报告后**暂停待批** | 负责人有条件通过（放行三端 CI 与 `1201` ADR；原生手测并入复验乙） | `phase3b_gate_a.rs` + `phase3b_gate_a_report.md` + 窗口策略 `867dec1`（`A08` 原生走查延至复验乙） |
 
 ### 远期提案登记（未经复验放行严禁启动）
 

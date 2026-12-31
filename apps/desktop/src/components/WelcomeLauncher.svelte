@@ -205,7 +205,7 @@
     height: 88px;
     flex-shrink: 0;
     display: block;
-    filter: drop-shadow(0 4px 12px rgba(112, 7, 36, 0.1));
+    filter: drop-shadow(var(--brand-shadow-soft));
   }
 
   .brand-titles {
