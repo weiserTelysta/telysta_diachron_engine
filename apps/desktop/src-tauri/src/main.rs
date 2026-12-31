@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use telysta_app::{
-    AdoptCandidateRequest, ApaSandboxReport, AppSession, CandidateRuleOverride, CommitReceipt,
-    CommitRequest, EngineInfo, ProjectEvolutionReport, ProjectSnapshot, ReferenceCatalog,
-    ScratchpadInputMode, ScratchpadPreviewReport, WatchedPassageEval,
+    AdoptCandidateRequest, ApaSandboxReport, AppSession, CandidateChainOverride,
+    CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, ProjectEvolutionReport,
+    ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode, ScratchpadPreviewReport,
+    WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
@@ -260,6 +261,14 @@ fn evaluate_project_evolution(
 }
 
 #[tauri::command]
+fn evaluate_project_chain_evolution(
+    state: tauri::State<'_, AppState>,
+    candidate_chain: Option<CandidateChainOverride>,
+) -> Result<ProjectEvolutionReport, Diagnostic> {
+    lock_session(&state)?.evaluate_project_chain_evolution(candidate_chain.as_ref())
+}
+
+#[tauri::command]
 fn preview_scratchpad_word(
     state: tauri::State<'_, AppState>,
     input: String,
@@ -361,6 +370,7 @@ fn main() {
             adopt_temp_candidate,
             evaluate_watched_passages,
             evaluate_project_evolution,
+            evaluate_project_chain_evolution,
             preview_scratchpad_word,
             update_phonology,
             generate_root_candidates,

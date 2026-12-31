@@ -373,3 +373,237 @@ fn step1_aki_story_session_persists_e1_and_watches_aki_independently() {
     session.close_project().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn step11_aki_story_four_step_chain_order_sensitivity_homophony_and_e1_freeze() {
+    use telysta_app::{CandidateChainOverride, CandidateChainStep, ProjectEvolutionEntryStatus};
+
+    let dir = unique_test_dir("step11_four_step_chain");
+    let path = dir.join("harbor_step11.telysta");
+    let mut session = AppSession::default();
+    let initial = session
+        .create_project(&path, "雾津港记（四步链验收）", "zh-CN")
+        .unwrap();
+
+    let lex_aki = LexemeId::generate();
+    let lex_aji = LexemeId::generate();
+    let lex_aki_person = LexemeId::generate();
+    let lex_neve = LexemeId::generate();
+
+    let mut g_aki = BTreeMap::new();
+    g_aki.insert("zh-CN".into(), "岬角".into());
+    g_aki.insert("en".into(), "headland".into());
+    let mut g_aji = BTreeMap::new();
+    g_aji.insert("zh-CN".into(), "渡船".into());
+    g_aji.insert("en".into(), "ferry".into());
+    let mut g_aki_p = BTreeMap::new();
+    g_aki_p.insert("zh-CN".into(), "阿基（晚借人名）".into());
+    g_aki_p.insert("en".into(), "Aki (late-borrowed name)".into());
+    let mut g_neve = BTreeMap::new();
+    g_neve.insert("zh-CN".into(), "内维港（读音待考）".into());
+    g_neve.insert("en".into(), "Neve (undecided pronunciation)".into());
+
+    let vowels: Vec<String> = ["a", "e", "i", "o", "u"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+
+    session
+        .commit(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: initial.current_revision,
+            summary: "seed aki/aji/Aki/Neve with parallel Formal A voicing".into(),
+            mutations: vec![
+                Mutation::UpsertLexeme(Lexeme {
+                    id: lex_aki.clone(),
+                    citation_spelling: "aki".into(),
+                    underlying_ipa: Some("a k i".into()),
+                    pos: Some("noun".into()),
+                    retired: false,
+                    private_note: None,
+                }),
+                Mutation::UpsertSense(Sense {
+                    id: SenseId::generate(),
+                    lexeme_id: lex_aki.clone(),
+                    glosses: g_aki,
+                    register: Some("archaic".into()),
+                    semantic_note: None,
+                    retired: false,
+                }),
+                Mutation::UpsertLexeme(Lexeme {
+                    id: lex_aji.clone(),
+                    citation_spelling: "aji".into(),
+                    underlying_ipa: Some("a d\u{0361}ʒ i".into()),
+                    pos: Some("noun".into()),
+                    retired: false,
+                    private_note: None,
+                }),
+                Mutation::UpsertSense(Sense {
+                    id: SenseId::generate(),
+                    lexeme_id: lex_aji.clone(),
+                    glosses: g_aji,
+                    register: None,
+                    semantic_note: None,
+                    retired: false,
+                }),
+                Mutation::UpsertLexeme(Lexeme {
+                    id: lex_aki_person.clone(),
+                    citation_spelling: "Aki".into(),
+                    underlying_ipa: Some("a k i".into()),
+                    pos: Some("proper_noun".into()),
+                    retired: false,
+                    private_note: None,
+                }),
+                Mutation::UpsertSense(Sense {
+                    id: SenseId::generate(),
+                    lexeme_id: lex_aki_person.clone(),
+                    glosses: g_aki_p,
+                    register: Some("loan".into()),
+                    semantic_note: None,
+                    retired: false,
+                }),
+                Mutation::UpsertLexeme(Lexeme {
+                    id: lex_neve.clone(),
+                    citation_spelling: "Neve".into(),
+                    underlying_ipa: None,
+                    pos: Some("proper_noun".into()),
+                    retired: false,
+                    private_note: None,
+                }),
+                Mutation::UpsertSense(Sense {
+                    id: SenseId::generate(),
+                    lexeme_id: lex_neve.clone(),
+                    glosses: g_neve,
+                    register: None,
+                    semantic_note: None,
+                    retired: false,
+                }),
+                Mutation::UpsertStageRule(PersistedRuleConfig {
+                    id: RuleId::new("rul_voicing").unwrap(),
+                    label: "Intervocalic stop voicing".into(),
+                    rule_source: "p,t,k -> b,d,g / V _ V".into(),
+                    vowels: vowels.clone(),
+                    active: true,
+                }),
+            ],
+        })
+        .unwrap();
+
+    // Pin immutable Edition E1 before multi-step Candidate B experiments.
+    let e1 = session
+        .publish_edition(EditionId::new("ed_e1_step11").unwrap(), "E1")
+        .unwrap();
+
+    let mut anchors = BTreeMap::new();
+    // Late-borrowed `Aki` enters after the ancient sound changes (`StageEnd`).
+    anchors.insert(lex_aki_person.clone(), FormationAnchor::StageEnd);
+
+    let step_voice = CandidateChainStep {
+        label: "Intervocalic stop voicing".into(),
+        rule_source: "p,t,k -> b,d,g / V _ V".into(),
+        vowels: vowels.clone(),
+        paused: false,
+        event_id: Some(EventId::new("evt_voice").unwrap()),
+    };
+    let step_pal = CandidateChainStep {
+        label: "Velar palatalization before front vowels".into(),
+        rule_source: "k,g -> t\u{0361}ʃ,d\u{0361}ʒ / * _ i,e".into(),
+        vowels,
+        paused: false,
+        event_id: Some(EventId::new("evt_pal").unwrap()),
+    };
+
+    // Order 1: Voicing -> Palatalization
+    // - `aki`: /a k i/ -> /a g i/ -> /a d͡ʒ i/ (collides with `aji` /a d͡ʒ i/!)
+    // - `Aki` (StageEnd): stays /a k i/
+    // - `Neve`: MissingIpa (never fabricated)
+    let order1 = session
+        .evaluate_project_chain_evolution(Some(&CandidateChainOverride {
+            steps: vec![step_voice.clone(), step_pal.clone()],
+            lexeme_anchors: anchors.clone(),
+        }))
+        .unwrap();
+    assert_eq!(order1.active_total, 4);
+    assert_eq!(order1.missing_ipa_count, 1);
+    assert_eq!(order1.eval_error_count, 0);
+    assert!(!order1.homophony_baseline_incomplete);
+    assert_eq!(order1.new_homophony_group_count, 1);
+    assert_eq!(order1.new_homophony_pair_count, 1);
+    assert_eq!(order1.homophony_groups[0].pronunciation, "a d\u{0361}ʒ i");
+    assert_eq!(order1.homophony_groups[0].members.len(), 2);
+
+    let aki_r1 = order1.rows.iter().find(|r| r.lexeme_id == lex_aki).unwrap();
+    assert_eq!(
+        aki_r1.formal_a_segments,
+        Some(vec!["a".into(), "g".into(), "i".into()])
+    );
+    assert_eq!(
+        aki_r1.candidate_b_segments,
+        Some(vec!["a".into(), "d\u{0361}ʒ".into(), "i".into()])
+    );
+    assert_eq!(aki_r1.steps_b.len(), 2);
+    assert!(aki_r1.in_new_homophony_group);
+
+    let aji_r1 = order1.rows.iter().find(|r| r.lexeme_id == lex_aji).unwrap();
+    assert!(aji_r1.in_new_homophony_group);
+
+    let aki_p_r1 = order1
+        .rows
+        .iter()
+        .find(|r| r.lexeme_id == lex_aki_person)
+        .unwrap();
+    assert_eq!(
+        aki_p_r1.formal_a_segments,
+        Some(vec!["a".into(), "k".into(), "i".into()])
+    );
+    assert_eq!(
+        aki_p_r1.candidate_b_segments,
+        Some(vec!["a".into(), "k".into(), "i".into()])
+    );
+    assert!(!aki_p_r1.differs_a_vs_b);
+
+    let neve_r1 = order1
+        .rows
+        .iter()
+        .find(|r| r.lexeme_id == lex_neve)
+        .unwrap();
+    assert_eq!(neve_r1.status, ProjectEvolutionEntryStatus::MissingIpa);
+
+    // Order 2 (Swapped): Palatalization -> Voicing
+    // - `aki`: /a k i/ -> /a t͡ʃ i/ -> /a t͡ʃ i/ (NO collision with `aji` /a d͡ʒ i/!)
+    // - `new_homophony_group_count` drops from 1 -> 0!
+    // - `Aki` stays /a k i/, `Neve` stays MissingIpa.
+    let order2 = session
+        .evaluate_project_chain_evolution(Some(&CandidateChainOverride {
+            steps: vec![step_pal, step_voice],
+            lexeme_anchors: anchors,
+        }))
+        .unwrap();
+    assert_eq!(order2.new_homophony_group_count, 0);
+    assert_eq!(order2.new_homophony_pair_count, 0);
+    assert!(!order2.homophony_baseline_incomplete);
+
+    let aki_r2 = order2.rows.iter().find(|r| r.lexeme_id == lex_aki).unwrap();
+    assert_eq!(
+        aki_r2.candidate_b_segments,
+        Some(vec!["a".into(), "t\u{0361}ʃ".into(), "i".into()])
+    );
+    assert!(!aki_r2.in_new_homophony_group);
+
+    let aki_p_r2 = order2
+        .rows
+        .iter()
+        .find(|r| r.lexeme_id == lex_aki_person)
+        .unwrap();
+    assert_eq!(
+        aki_p_r2.candidate_b_segments,
+        Some(vec!["a".into(), "k".into(), "i".into()])
+    );
+
+    // Published Edition E1 stays byte-for-byte identical throughout (`C24`).
+    let snap = session.snapshot().unwrap();
+    assert_eq!(snap.editions[0].snapshot_json, e1.snapshot_json);
+
+    session.close_project().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

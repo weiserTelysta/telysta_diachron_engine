@@ -326,6 +326,40 @@ export interface CandidateRuleOverride {
   paused: boolean;
 }
 
+export type FormationAnchor =
+  | { kind: 'stage_start' }
+  | { kind: 'before'; eventId: string }
+  | { kind: 'after'; eventId: string }
+  | { kind: 'stage_end' };
+
+export interface CandidateChainStep {
+  label: string;
+  ruleSource: string;
+  vowels: string[];
+  paused: boolean;
+  eventId?: string | null;
+}
+
+export interface CandidateChainOverride {
+  steps: CandidateChainStep[];
+  lexemeAnchors?: Record<string, FormationAnchor>;
+}
+
+export interface HomophonyMember {
+  lexemeId: string;
+  citationSpelling: string;
+  shortGlossZh: string | null;
+  shortGlossEn: string | null;
+  formalAPronunciation: string | null;
+}
+
+export interface HomophonyGroupDiff {
+  pronunciation: string;
+  members: HomophonyMember[];
+  newPairCount: number;
+  baselineIncomplete: boolean;
+}
+
 export type ProjectEvolutionEntryStatus = 'changed' | 'unchanged' | 'missing_ipa' | 'eval_error';
 
 export interface ProjectEvolutionRow {
@@ -341,6 +375,8 @@ export interface ProjectEvolutionRow {
   changedIndicesB: number[];
   nonMatchReasonB: NonMatchReason | null;
   occurrenceCount: number;
+  stepsB?: StepResult[];
+  inNewHomophonyGroup?: boolean;
 }
 
 export interface ProjectEvolutionReport {
@@ -358,6 +394,13 @@ export interface ProjectEvolutionReport {
   candidateBError: string | null;
   hasCandidateB: boolean;
   isApaDemo: boolean;
+  formalAChain?: string[];
+  candidateBChain?: string[];
+  newHomophonyGroupCount?: number;
+  newHomophonyPairCount?: number;
+  homophonyBaselineIncomplete?: boolean;
+  homophonyGroups?: HomophonyGroupDiff[];
+  watchedAlertCount?: number;
   rows: ProjectEvolutionRow[];
 }
 
@@ -484,6 +527,8 @@ export const ipc = {
   evaluateWatchedPassages: () => invoke<WatchedPassageEval[]>('evaluate_watched_passages'),
   evaluateProjectEvolution: (candidateOverride: CandidateRuleOverride | null = null) =>
     invoke<ProjectEvolutionReport>('evaluate_project_evolution', { candidateOverride }),
+  evaluateProjectChainEvolution: (candidateChain: CandidateChainOverride | null = null) =>
+    invoke<ProjectEvolutionReport>('evaluate_project_chain_evolution', { candidateChain }),
   previewScratchpadWord: (input: string, mode: ScratchpadInputMode) =>
     invoke<ScratchpadPreviewReport>('preview_scratchpad_word', { input, mode }),
   updatePhonology: (profile: PhonologyProfile) =>
