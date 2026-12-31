@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use telysta_app::{
-    AdoptCandidateRequest, ApaSandboxReport, AppSession, CandidateChainOverride,
+    AdoptCandidateRequest, ApaSandboxReport, AppSession, AutoSeedReport, CandidateChainOverride,
     CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, ProjectEvolutionReport,
     ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode, ScratchpadPreviewReport,
     WatchedPassageEval,
@@ -305,6 +305,17 @@ fn auto_seed_core_lexicon(
 }
 
 #[tauri::command]
+fn auto_seed_core_lexicon_detailed(
+    state: tauri::State<'_, AppState>,
+    seed: u64,
+    count: usize,
+    min_syllables: usize,
+    max_syllables: usize,
+) -> Result<AutoSeedReport, Diagnostic> {
+    lock_session(&state)?.auto_seed_core_lexicon_detailed(seed, count, min_syllables, max_syllables)
+}
+
+#[tauri::command]
 fn search_lexicon(
     state: tauri::State<'_, AppState>,
     mode: LexiconSearchMode,
@@ -375,6 +386,7 @@ fn main() {
             update_phonology,
             generate_root_candidates,
             auto_seed_core_lexicon,
+            auto_seed_core_lexicon_detailed,
             search_lexicon,
             guess_ipa_from_spelling,
             preview_sound_change_rule,

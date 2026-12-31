@@ -5,6 +5,12 @@
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
+  import {
+    buildScratchpadAdoptionPayload,
+    isConceptCovered,
+    isScratchpadReportCurrent,
+    parseSeedInput,
+  } from '../lib/forgeHelpers';
   import { t, type UiLocale } from '../lib/i18n';
   import {
     ipc,
@@ -25,7 +31,13 @@
     catalog: ReferenceCatalog;
     onSavePhonology: (profile: PhonologyProfile) => void;
     onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => void;
-    onAdoptGeneratedRoot: (spelling: string, ipa: string, zh: string, en: string, pos: string) => void;
+    onAdoptGeneratedRoot: (
+      spelling: string,
+      ipa: string | null,
+      zh: string,
+      en: string,
+      pos: string,
+    ) => Promise<boolean>;
   }
 
   let {
@@ -70,6 +82,7 @@
   let report = $state<RootGenerationReport | null>(null);
   let selectedCandidate = $state<GeneratedRootCandidate | null>(null);
   let selectedConceptId = $state<number>(1);
+  let forgeAdopting = $state(false);
 
   // Selected style preset in compact dropdown (applied explicitly on click)
   let selectedPresetId = $state<string>('');
@@ -82,10 +95,38 @@
     catalog.stylePresets.find((p) => p.id === selectedPresetId) ?? null,
   );
 
-  // Instant Scratchpad state (B03B — unified backend segmentation + explicit mode)
+  // Instant Scratchpad state (`B03B`, `3B05`: immediate stale-report invalidation + spelling-only opt-in)
   let scratchInput = $state('');
   let scratchMode = $state<ScratchpadInputMode>('spelling');
   let scratchReport = $state<ScratchpadPreviewReport | null>(null);
+  let scratchLoading = $state(false);
+  let scratchError = $state<string | null>(null);
+  let scratchAdopting = $state(false);
+
+  const scratchCurrentReport = $derived(
+    isScratchpadReportCurrent(scratchReport, scratchInput, scratchMode, snapshot.currentRevision)
+      ? scratchReport
+      : null,
+  );
+  const scratchPayloadWithIpa = $derived(
+    buildScratchpadAdoptionPayload(
+      scratchInput,
+      scratchMode,
+      snapshot.currentRevision,
+      scratchReport,
+      false,
+    ),
+  );
+  const scratchPayloadSpellingOnly = $derived(
+    buildScratchpadAdoptionPayload(
+      scratchInput,
+      scratchMode,
+      snapshot.currentRevision,
+      scratchReport,
+      true,
+    ),
+  );
+  const activeFormalRuleCount = $derived(snapshot.stageRules.filter((r) => r.active).length);
 
   const scratchModeOptions = $derived([
     { value: 'spelling', label: copy.scratchModeSpelling },
@@ -105,15 +146,9 @@
     { value: '2-3', label: '2–3' },
   ];
 
-  const uncoveredConcepts = $derived.by(() => {
-    const covered = new Set(
-      snapshot.senses
-        .filter((s) => !s.retired)
-        .map((s) => (s.glosses.en ?? '').trim().toLowerCase())
-        .filter(Boolean),
-    );
-    return catalog.swadesh100.filter((c) => !covered.has(c.en.toLowerCase()));
-  });
+  const uncoveredConcepts = $derived.by(() =>
+    catalog.swadesh100.filter((c) => !isConceptCovered(c, snapshot.senses)),
+  );
 
   $effect(() => {
     if (uncoveredConcepts.length > 0 && !uncoveredConcepts.some((c) => c.id === selectedConceptId)) {
@@ -167,7 +202,7 @@
   }
 
   async function runGenerateRoots() {
-    const seed = Number.parseInt(seedStr, 10) || 42;
+    const seed = parseSeedInput(seedStr, 42);
     const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
     const [minSyllables, maxSyllables] = parseSylBounds();
     report = await ipc.generateRootCandidates({
@@ -181,30 +216,49 @@
   }
 
   function runAutoSeed() {
-    const seed = Number.parseInt(seedStr, 10) || 42;
+    const seed = parseSeedInput(seedStr, 42);
     const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
     const [minSyl, maxSyl] = parseSylBounds();
     onAutoSeedCore(seed, count, minSyl, maxSyl);
   }
 
-  function adoptSelectedRoot() {
-    if (!selectedCandidate) return;
+  async function adoptSelectedRoot() {
+    if (!selectedCandidate || forgeAdopting) return;
+    const target = selectedCandidate;
     const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId);
-    onAdoptGeneratedRoot(
-      selectedCandidate.spelling,
-      selectedCandidate.ipaSpaced,
-      concept?.zh ?? '',
-      concept?.en ?? '',
-      concept?.pos ?? 'noun',
-    );
-    if (report) {
-      const remaining = report.candidates.filter((c) => c.spelling !== selectedCandidate?.spelling);
-      report = { ...report, candidates: remaining };
-      selectedCandidate = remaining[0] ?? null;
+    forgeAdopting = true;
+    try {
+      const ok = await onAdoptGeneratedRoot(
+        target.spelling,
+        target.ipaSpaced,
+        concept?.zh ?? '',
+        concept?.en ?? '',
+        concept?.pos ?? 'noun',
+      );
+      if (ok && report) {
+        const remaining = report.candidates.filter((c) => c.spelling !== target.spelling);
+        report = { ...report, candidates: remaining };
+        selectedCandidate = remaining[0] ?? null;
+      }
+    } finally {
+      forgeAdopting = false;
     }
   }
 
-  // Live Scratchpad preview via unified backend `preview_scratchpad_word` (Step 5 / B03B)
+  async function adoptScratchpad(spellingOnly: boolean) {
+    if (scratchAdopting) return;
+    const payload = spellingOnly ? scratchPayloadSpellingOnly : scratchPayloadWithIpa;
+    if (!payload) return;
+    scratchAdopting = true;
+    try {
+      await onAdoptGeneratedRoot(payload.spelling, payload.ipa, '', '', 'noun');
+    } finally {
+      scratchAdopting = false;
+    }
+  }
+
+  // Live Scratchpad preview via unified backend `preview_scratchpad_word` (`3B05` / `B03B`):
+  // immediately clears previous report on ANY input, mode, or revision change so stale IPA can never be adopted.
   let scratchSeq = 0;
   $effect(() => {
     const raw = scratchInput.trim();
@@ -212,19 +266,26 @@
     const _rev = snapshot.currentRevision;
     void _rev;
     const seq = ++scratchSeq;
+    scratchReport = null;
+    scratchError = null;
     if (!raw) {
-      scratchReport = null;
+      scratchLoading = false;
       return;
     }
+    scratchLoading = true;
     void (async () => {
       try {
         const rep = await ipc.previewScratchpadWord(raw, mode);
         if (seq === scratchSeq) {
           scratchReport = rep;
+          scratchError = null;
+          scratchLoading = false;
         }
       } catch {
         if (seq === scratchSeq) {
           scratchReport = null;
+          scratchError = copy.scratchpadPreviewFailed;
+          scratchLoading = false;
         }
       }
     })();
@@ -440,7 +501,12 @@
                 {/each}
               </select>
             </label>
-            <Button variant="primary" size="md" onclick={adoptSelectedRoot}>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={forgeAdopting}
+              onclick={() => void adoptSelectedRoot()}
+            >
               {copy.forgeAdoptRootBtn} ({selectedCandidate.spelling})
             </Button>
           </div>
@@ -460,7 +526,13 @@
       </div>
 
       <div class="scratch-rule-bar">
-        {#if snapshot.stageRules[0]}
+        {#if activeFormalRuleCount > 1}
+          <span class="rule-label">{copy.scratchpadActiveRule}:</span>
+          <StatusBadge
+            tone="brand"
+            label={copy.scratchpadActiveChainCount.replace('{n}', String(activeFormalRuleCount))}
+          />
+        {:else if snapshot.stageRules[0]}
           <span class="rule-label">{copy.scratchpadActiveRule}:</span>
           <code class="rule-code">{snapshot.stageRules[0].ruleSource}</code>
           {#if !snapshot.stageRules[0].active}
@@ -508,38 +580,63 @@
             ipa
           />
         </div>
+      </div>
+
+      <div class="scratch-actions">
         <Button
-          variant="tinted"
+          variant="primary"
           size="md"
-          disabled={!scratchInput.trim()}
-          onclick={() =>
-            onAdoptGeneratedRoot(
-              scratchInput.trim().replace(/\s+/g, ''),
-              scratchReport && scratchReport.inputSegments.length > 0
-                ? scratchReport.inputSegments.join(' ')
-                : scratchInput.trim(),
-              '',
-              '',
-              'noun',
-            )}
+          disabled={scratchLoading || scratchAdopting || !scratchPayloadWithIpa}
+          onclick={() => void adoptScratchpad(false)}
         >
           {copy.scratchpadAddBtn}
         </Button>
+        <Button
+          variant="secondary"
+          size="md"
+          disabled={scratchAdopting || !scratchPayloadSpellingOnly}
+          onclick={() => void adoptScratchpad(true)}
+        >
+          {copy.scratchpadAddSpellingOnlyBtn}
+        </Button>
       </div>
 
-      {#if scratchReport && scratchReport.inputSegments.length > 0}
+      {#if scratchLoading}
+        <div class="scratch-status-note">{copy.scratchpadPreviewLoading}</div>
+      {:else if scratchError}
+        <div class="scratch-status-note" role="alert">
+          <StatusBadge tone="danger" label={scratchError} />
+        </div>
+      {:else if scratchCurrentReport && scratchCurrentReport.inputSegments.length > 0}
         <div class="scratch-result ipa-text">
-          <span class="scratch-in">/{scratchReport.inputSegments.join('')}/</span>
-          {#if scratchReport.step}
+          <span class="scratch-tag">{copy.scratchpadUnderlyingLabel}</span>
+          <span class="scratch-in">/{scratchCurrentReport.inputSegments.join(' ')}/</span>
+          {#if scratchCurrentReport.predictedFormalSegments}
             <span class="scratch-arrow">→</span>
-            <strong class="scratch-out">/{scratchReport.step.output.join('')}/</strong>
-            {#if scratchReport.activeRuleSource}
-              <code class="scratch-rule">{scratchReport.activeRuleSource}</code>
+            <span class="scratch-tag">{copy.scratchpadFormalLabel}</span>
+            <strong class="scratch-out">/{scratchCurrentReport.predictedFormalSegments.join('')}/</strong>
+            {#if scratchCurrentReport.activeRuleChain.length === 1}
+              <code class="scratch-rule">{scratchCurrentReport.activeRuleChain[0]}</code>
+            {:else if scratchCurrentReport.activeRuleChain.length > 1}
+              <code class="scratch-rule">
+                {copy.scratchpadActiveChainCount.replace('{n}', String(scratchCurrentReport.activeRuleChain.length))}
+              </code>
             {/if}
-          {:else if scratchReport.ruleError}
-            <StatusBadge tone="danger" label={scratchReport.ruleError} />
+          {:else if scratchCurrentReport.ruleError}
+            <StatusBadge tone="danger" label={scratchCurrentReport.ruleError} />
           {/if}
         </div>
+        {#if scratchCurrentReport.unregisteredSegments.length > 0}
+          <div class="scratch-status-note">
+            <StatusBadge
+              tone="warn"
+              label={copy.scratchpadUnregisteredWarn.replace(
+                '{segs}',
+                scratchCurrentReport.unregisteredSegments.join(', '),
+              )}
+            />
+          </div>
+        {/if}
       {/if}
     </section>
   </div>
@@ -806,6 +903,24 @@
   .mini-sample:hover {
     background: var(--brand-wash);
     border-color: var(--brand-ink);
+  }
+
+  .scratch-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .scratch-status-note {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .scratch-tag {
+    font-family: var(--font-ui);
+    font-size: 11px;
+    color: var(--ink-muted);
   }
 
   .scratch-result {

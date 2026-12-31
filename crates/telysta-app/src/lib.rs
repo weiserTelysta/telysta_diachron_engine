@@ -21,7 +21,7 @@ use telysta_core::id::{
 };
 use telysta_core::phonology::{
     generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
-    RootGenerationRequest,
+    RootGenerationRequest, RootGenerationStatus,
 };
 use telysta_core::sound_change::{
     apply_diachronic_chain, NonMatchReason, SoundChangeRule, StepResult,
@@ -472,11 +472,34 @@ pub enum ScratchpadInputMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScratchpadPreviewReport {
+    pub input_raw: String,
+    pub input_mode: ScratchpadInputMode,
+    pub phonology_rev: RevisionId,
     pub input_segments: Vec<String>,
+    #[serde(default)]
+    pub unregistered_segments: Vec<String>,
     pub active_rule_source: Option<String>,
+    #[serde(default)]
+    pub active_rule_chain: Vec<String>,
     pub rule_active: bool,
     pub rule_error: Option<String>,
     pub step: Option<StepResult>,
+    #[serde(default)]
+    pub steps: Vec<StepResult>,
+    #[serde(default)]
+    pub predicted_formal_segments: Option<Vec<String>>,
+}
+
+/// Honest outcome of auto-seeding starter core concepts (`3B06`, `B01B`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoSeedReport {
+    pub snapshot: ProjectSnapshot,
+    pub requested: usize,
+    pub added: usize,
+    pub skipped_covered: usize,
+    pub ungenerated: usize,
+    pub status: RootGenerationStatus,
 }
 
 fn compile_optional_variant_rule(
@@ -1609,8 +1632,9 @@ impl AppSession {
         ))
     }
 
-    /// Unified scratchpad preview (`B03B`, `Step 5`): explicitly respects `ScratchpadInputMode`
-    /// (`Spelling` vs `Ipa`), project `PhonologyProfile::segment_ipa`, and active flag on Formal A.
+    /// Unified scratchpad preview (`B03B`, `Step 5`, `3B05`, `3B06`): explicitly respects
+    /// `ScratchpadInputMode` (`Spelling` vs `Ipa`), project `PhonologyProfile::segment_ipa`,
+    /// unregistered-segment warnings, and executes the FULL active Formal A multi-step rule chain!
     pub fn preview_scratchpad_word(
         &self,
         input: &str,
@@ -1626,35 +1650,102 @@ impl AppSession {
                 ScratchpadInputMode::Ipa => snap.phonology.segment_ipa(trimmed),
             }
         };
+        let unregistered_segments = snap.phonology.unregistered_segments(&input_segments);
 
-        let formal_cfg = snap.stage_rules.first();
-        let active_rule_source = formal_cfg.map(|r| r.rule_source.clone());
-        let rule_active = formal_cfg.map(|r| r.active).unwrap_or(false);
+        let active_rules: Vec<&PersistedRuleConfig> =
+            snap.stage_rules.iter().filter(|r| r.active).collect();
+        let active_rule_chain: Vec<String> =
+            active_rules.iter().map(|r| r.rule_source.clone()).collect();
+        let active_rule_source = snap.stage_rules.first().map(|r| r.rule_source.clone());
+        let rule_active = !active_rules.is_empty();
 
         if input_segments.is_empty() || !rule_active {
             return Ok(ScratchpadPreviewReport {
+                input_raw: trimmed.to_string(),
+                input_mode: mode,
+                phonology_rev: snap.current_revision,
+                predicted_formal_segments: (!input_segments.is_empty())
+                    .then(|| input_segments.clone()),
                 input_segments,
+                unregistered_segments,
                 active_rule_source,
+                active_rule_chain,
                 rule_active,
                 rule_error: None,
                 step: None,
+                steps: Vec::new(),
             });
         }
 
-        let (compiled, rule_error) = compile_optional_variant_rule(
-            "rul_scratchpad",
-            "evt_scratchpad",
-            active_rule_source.as_deref(),
-            formal_cfg.map(|r| r.vowels.as_slice()).unwrap_or(&[]),
-            rule_active,
-        );
-        let step = compiled.map(|rule| rule.apply(&input_segments));
+        let mut compiled = Vec::new();
+        let mut rule_error: Option<String> = None;
+        for (idx, cfg) in active_rules.iter().enumerate() {
+            let (maybe_rule, err) = compile_optional_variant_rule(
+                &format!("rul_scratch_{idx}"),
+                &format!("evt_scratch_{idx}"),
+                Some(&cfg.rule_source),
+                &cfg.vowels,
+                true,
+            );
+            if let Some(r) = maybe_rule {
+                compiled.push(r);
+            }
+            if let Some(e) = err {
+                if rule_error.is_none() {
+                    rule_error = Some(e);
+                }
+            }
+        }
+
+        if rule_error.is_some() {
+            return Ok(ScratchpadPreviewReport {
+                input_raw: trimmed.to_string(),
+                input_mode: mode,
+                phonology_rev: snap.current_revision,
+                input_segments,
+                unregistered_segments,
+                active_rule_source,
+                active_rule_chain,
+                rule_active,
+                rule_error,
+                step: None,
+                steps: Vec::new(),
+                predicted_formal_segments: None,
+            });
+        }
+
+        let deriv = apply_diachronic_chain(&compiled, &input_segments);
+        if deriv.truncated_by_budget {
+            return Ok(ScratchpadPreviewReport {
+                input_raw: trimmed.to_string(),
+                input_mode: mode,
+                phonology_rev: snap.current_revision,
+                input_segments,
+                unregistered_segments,
+                active_rule_source,
+                active_rule_chain,
+                rule_active,
+                rule_error: Some("execution_budget_exceeded".into()),
+                step: deriv.steps.last().cloned(),
+                steps: deriv.steps,
+                predicted_formal_segments: None,
+            });
+        }
+
+        let last_step = deriv.steps.last().cloned();
         Ok(ScratchpadPreviewReport {
+            input_raw: trimmed.to_string(),
+            input_mode: mode,
+            phonology_rev: snap.current_revision,
             input_segments,
+            unregistered_segments,
             active_rule_source,
+            active_rule_chain,
             rule_active,
-            rule_error,
-            step,
+            rule_error: None,
+            step: last_step,
+            steps: deriv.steps,
+            predicted_formal_segments: Some(deriv.final_output),
         })
     }
 
@@ -1686,18 +1777,18 @@ impl AppSession {
         Ok(generate_roots(&snap.phonology, &existing, req))
     }
 
-    /// One-click starter dictionary fill for missing Swadesh 100 core concepts (`B01B`).
-    /// Atomically commits all generated entries marked `register: "auto_generated"` so
-    /// Formal Undo reverts the entire batch in one step and authors can edit/lock any word later.
-    pub fn auto_seed_core_lexicon(
+    /// One-click starter dictionary fill returning honest requested/added/skipped/ungenerated
+    /// accounting (`3B06`, `B01B`) and matching BOTH Chinese and English glosses!
+    pub fn auto_seed_core_lexicon_detailed(
         &mut self,
         seed: u64,
         count: usize,
         min_syllables: usize,
         max_syllables: usize,
-    ) -> Result<ProjectSnapshot, Diagnostic> {
+    ) -> Result<AutoSeedReport, Diagnostic> {
         let snap = self.snapshot()?;
         let concepts = telysta_data::swadesh_100();
+        let requested = count.clamp(1, 100);
 
         let covered_en: BTreeSet<String> = snap
             .senses
@@ -1705,15 +1796,39 @@ impl AppSession {
             .filter(|s| !s.retired)
             .filter_map(|s| s.glosses.get("en"))
             .map(|g| g.trim().to_lowercase())
+            .filter(|g| !g.is_empty())
+            .collect();
+        let covered_zh: BTreeSet<String> = snap
+            .senses
+            .iter()
+            .filter(|s| !s.retired)
+            .filter_map(|s| s.glosses.get("zh-CN"))
+            .map(|g| g.trim().to_string())
+            .filter(|g| !g.is_empty())
             .collect();
 
-        let missing: Vec<&CoreConcept> = concepts
-            .iter()
-            .filter(|c| !covered_en.contains(&c.en.to_lowercase()))
-            .take(count.clamp(1, 100))
-            .collect();
+        let mut skipped_covered = 0usize;
+        let mut uncovered: Vec<&CoreConcept> = Vec::new();
+        for c in &concepts {
+            let en_hit = covered_en.contains(&c.en.trim().to_lowercase());
+            let zh_hit = covered_zh.contains(c.zh.trim());
+            if en_hit || zh_hit {
+                skipped_covered += 1;
+            } else {
+                uncovered.push(c);
+            }
+        }
+
+        let missing: Vec<&CoreConcept> = uncovered.into_iter().take(requested).collect();
         if missing.is_empty() {
-            return Ok(snap);
+            return Ok(AutoSeedReport {
+                snapshot: snap,
+                requested,
+                added: 0,
+                skipped_covered,
+                ungenerated: 0,
+                status: RootGenerationStatus::Completed,
+            });
         }
 
         let existing: BTreeSet<String> = snap
@@ -1733,6 +1848,7 @@ impl AppSession {
             },
         );
 
+        let target_count = missing.len();
         let mut mutations = Vec::new();
         for (concept, cand) in missing.into_iter().zip(report.candidates.into_iter()) {
             let lex_id = LexemeId::generate();
@@ -1758,15 +1874,38 @@ impl AppSession {
             }));
         }
 
+        let added = mutations.len() / 2;
+        let ungenerated = target_count.saturating_sub(added);
         if !mutations.is_empty() {
             self.store_mut()?.commit_operation(CommitRequest {
                 operation_id: OperationId::generate(),
                 expected_revision: snap.current_revision,
-                summary: format!("auto-seed {} core lexicon roots", mutations.len() / 2),
+                summary: format!("auto-seed {added} core lexicon roots"),
                 mutations,
             })?;
         }
-        self.snapshot()
+        let after = self.snapshot()?;
+        Ok(AutoSeedReport {
+            snapshot: after,
+            requested,
+            added,
+            skipped_covered,
+            ungenerated,
+            status: report.status,
+        })
+    }
+
+    /// Backward-compatible wrapper returning updated `ProjectSnapshot`.
+    pub fn auto_seed_core_lexicon(
+        &mut self,
+        seed: u64,
+        count: usize,
+        min_syllables: usize,
+        max_syllables: usize,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        Ok(self
+            .auto_seed_core_lexicon_detailed(seed, count, min_syllables, max_syllables)?
+            .snapshot)
     }
 
     pub fn search_lexicon(
@@ -2415,6 +2554,122 @@ mod tests {
         assert!(broken.candidate_b_error.is_some());
         assert!(broken.homophony_baseline_incomplete);
         assert_eq!(broken.eval_error_count, 3);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step3b05_3b06_scratchpad_multistep_unregistered_and_honest_auto_seed_zh() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_3b05_06_{}",
+            OperationId::generate().as_str()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("forge.telysta");
+        let mut session = AppSession::default();
+        let initial = session.create_project(&path, "Forge3B", "zh-CN").unwrap();
+
+        // 1. Seed two active formal rules (multi-step chain: k -> g / V _ V, then g -> d͡ʒ / _ i)
+        //    plus a Chinese-only lexeme for Swadesh #1 ("我") and restrict phonology to a tiny 2-root space.
+        let tiny_phon = PhonologyProfile {
+            consonants: vec!["p".into(), "t".into()],
+            vowels: vec!["a".into()],
+            syllable_templates: vec!["CV".into()],
+            forbidden_sequences: Vec::new(),
+            ..Default::default()
+        };
+
+        let lex_wo = LexemeId::generate();
+        let mut gloss_wo = BTreeMap::new();
+        gloss_wo.insert("zh-CN".into(), "我".into());
+
+        session
+            .commit(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: initial.current_revision,
+                summary: "setup multi-step rules + zh-only 我 + tiny 2-root phonology".into(),
+                mutations: vec![
+                    Mutation::UpsertPhonology(tiny_phon),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_step1_voice").unwrap(),
+                        label: "Voicing".into(),
+                        rule_source: "k -> g / V _ V".into(),
+                        vowels: vec!["a".into(), "i".into()],
+                        active: true,
+                    }),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_step2_pal").unwrap(),
+                        label: "Palatalize".into(),
+                        rule_source: "g -> d͡ʒ / _ i".into(),
+                        vowels: vec!["a".into(), "i".into()],
+                        active: true,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_wo.clone(),
+                        citation_spelling: "zz".into(),
+                        underlying_ipa: None,
+                        pos: Some("pronoun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertSense(Sense {
+                        id: SenseId::generate(),
+                        lexeme_id: lex_wo,
+                        glosses: gloss_wo,
+                        register: None,
+                        semantic_note: None,
+                        retired: false,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        // 2. Scratchpad MUST execute the FULL 2-step Formal A chain (/a k i/ -> /a g i/ -> /a d͡ʒ i/)
+        //    and flag unregistered segments (`k`, `i`) while preserving tie-bars in IPA mode (`t͡ʃi`).
+        let multi = session
+            .preview_scratchpad_word("a k i", ScratchpadInputMode::Ipa)
+            .unwrap();
+        assert_eq!(multi.input_raw, "a k i");
+        assert_eq!(multi.input_mode, ScratchpadInputMode::Ipa);
+        assert_eq!(multi.active_rule_chain.len(), 2);
+        assert_eq!(multi.steps.len(), 2);
+        assert_eq!(
+            multi.predicted_formal_segments,
+            Some(vec!["a".into(), "d͡ʒ".into(), "i".into()])
+        );
+        assert!(multi.unregistered_segments.contains(&"k".to_string()));
+        assert!(multi.unregistered_segments.contains(&"i".to_string()));
+
+        let affricate = session
+            .preview_scratchpad_word("t͡ʃa", ScratchpadInputMode::Ipa)
+            .unwrap();
+        assert_eq!(affricate.input_segments, vec!["t͡ʃ", "a"]);
+        assert_eq!(affricate.unregistered_segments, vec!["t͡ʃ"]);
+
+        // 3. Honest auto-seed in tiny 2-root space ({pa, ta}) with seed 0:
+        //    - Chinese-only "我" MUST be recognized as covered (skipped_covered >= 1, NOT duplicated!)
+        //    - First call adds exactly 2 roots ("pa", "ta") and honestly reports ungenerated == 3, SpaceExhausted.
+        //    - Second call adds 0 roots and honestly reports added == 0, SpaceExhausted.
+        let seed_first = session.auto_seed_core_lexicon_detailed(0, 5, 1, 1).unwrap();
+        assert_eq!(seed_first.requested, 5);
+        assert_eq!(seed_first.added, 2);
+        assert_eq!(seed_first.skipped_covered, 1);
+        assert_eq!(seed_first.ungenerated, 3);
+        assert_eq!(seed_first.status, RootGenerationStatus::SpaceExhausted);
+        let wo_count = seed_first
+            .snapshot
+            .senses
+            .iter()
+            .filter(|s| !s.retired && s.glosses.get("zh-CN").map(String::as_str) == Some("我"))
+            .count();
+        assert_eq!(wo_count, 1, "Chinese-only '我' must not be duplicated");
+
+        let seed_second = session.auto_seed_core_lexicon_detailed(0, 5, 1, 1).unwrap();
+        assert_eq!(seed_second.added, 0);
+        assert_eq!(seed_second.skipped_covered, 3);
+        assert_eq!(seed_second.ungenerated, 5);
+        assert_eq!(seed_second.status, RootGenerationStatus::SpaceExhausted);
 
         session.close_project().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

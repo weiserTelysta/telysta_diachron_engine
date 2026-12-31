@@ -57,6 +57,15 @@ impl Default for PhonologyProfile {
     }
 }
 
+fn is_ipa_continuing_modifier(ch: char) -> bool {
+    ch == '\u{0361}'
+        || ch == '\u{035C}'
+        || ch == 'ː'
+        || ch == 'ˑ'
+        || ('\u{0300}'..='\u{036F}').contains(&ch)
+        || matches!(ch, 'ʰ' | 'ʲ' | 'ʷ' | 'ˠ' | 'ˤ' | 'ⁿ' | 'ˡ' | 'ʼ')
+}
+
 impl PhonologyProfile {
     pub fn all_inventory_segments(&self) -> Vec<String> {
         let mut all: BTreeSet<String> = BTreeSet::new();
@@ -81,7 +90,33 @@ impl PhonologyProfile {
         sorted
     }
 
-    /// Segment a raw IPA string according to the project's `SegmentationMode` (`C25`).
+    /// Returns unique segments from `segments` that are NOT currently registered in this phonology's
+    /// consonant or vowel inventory (`3B06`). Never mutates the inventory.
+    pub fn unregistered_segments(&self, segments: &[String]) -> Vec<String> {
+        let known: BTreeSet<&str> = self
+            .consonants
+            .iter()
+            .chain(self.vowels.iter())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut seen = BTreeSet::new();
+        let mut missing = Vec::new();
+        for seg in segments {
+            let trimmed = seg.trim();
+            if !trimmed.is_empty() && !known.contains(trimmed) && seen.insert(trimmed) {
+                missing.push(trimmed.to_string());
+            }
+        }
+        missing
+    }
+
+    /// Segment a raw IPA string according to the project's `SegmentationMode` (`C25`, `3B06`).
+    ///
+    /// In `GreedyLongestFirst`, never amputates a base symbol (e.g. `t` or `a`) when immediately
+    /// followed by an attached tie-bar (`t͡ʃ`), combining diacritic, length mark (`aː`), or
+    /// superscript modifier (`tʲ`, `kʰ`) — keeps the atomic IPA unit intact and lets callers
+    /// inspect `unregistered_segments` for out-of-inventory warnings.
     pub fn segment_ipa(&self, raw: &str) -> Vec<String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -102,18 +137,21 @@ impl PhonologyProfile {
             let mut matched = false;
             for seg in &inventory {
                 let seg_chars: Vec<char> = seg.chars().collect();
-                if idx + seg_chars.len() <= chars.len()
-                    && chars[idx..idx + seg_chars.len()] == seg_chars[..]
-                {
+                let end = idx + seg_chars.len();
+                if end <= chars.len() && chars[idx..end] == seg_chars[..] {
+                    // Guard against slicing base symbol off an unregistered complex IPA unit (`t͡ʃ`, `tʲ`, `aː`).
+                    if end < chars.len() && is_ipa_continuing_modifier(chars[end]) {
+                        continue;
+                    }
                     out.push(seg.clone());
-                    idx += seg_chars.len();
+                    idx = end;
                     matched = true;
                     break;
                 }
             }
             if !matched {
-                // Keep combining tie-bar sequences like `t\u{0361}ʃ` or combining marks grouped
-                // if not explicitly listed in inventory.
+                // Keep combining tie-bar sequences (`t͡ʃ`), diacritics, length marks (`aː`),
+                // and superscript modifiers (`tʲ`, `kʰ`) grouped as one atomic segment.
                 let mut token = String::new();
                 token.push(chars[idx]);
                 idx += 1;
@@ -126,7 +164,7 @@ impl PhonologyProfile {
                             token.push(chars[idx]);
                             idx += 1;
                         }
-                    } else if ch == 'ː' || ('\u{0300}'..='\u{036F}').contains(&ch) {
+                    } else if is_ipa_continuing_modifier(ch) {
                         token.push(ch);
                         idx += 1;
                     } else {
@@ -267,6 +305,95 @@ fn estimate_upper_bound_space(
     Some(total)
 }
 
+fn count_exact_available_in_small_space(
+    profile: &PhonologyProfile,
+    existing_lower: &BTreeSet<String>,
+    min_syl: usize,
+    max_syl: usize,
+    cap: usize,
+) -> Option<usize> {
+    let mut single_syllables: Vec<Vec<String>> = Vec::new();
+    for tmpl in &profile.syllable_templates {
+        let mut partials: Vec<Vec<String>> = vec![Vec::new()];
+        for slot in tmpl.chars() {
+            let mut next = Vec::new();
+            match slot {
+                'C' => {
+                    if profile.consonants.is_empty() {
+                        partials.clear();
+                        break;
+                    }
+                    for p in &partials {
+                        for c in &profile.consonants {
+                            let mut extended = p.clone();
+                            extended.push(c.clone());
+                            next.push(extended);
+                            if next.len() > cap {
+                                return None;
+                            }
+                        }
+                    }
+                }
+                'V' => {
+                    if profile.vowels.is_empty() {
+                        partials.clear();
+                        break;
+                    }
+                    for p in &partials {
+                        for v in &profile.vowels {
+                            let mut extended = p.clone();
+                            extended.push(v.clone());
+                            next.push(extended);
+                            if next.len() > cap {
+                                return None;
+                            }
+                        }
+                    }
+                }
+                other => {
+                    for p in &partials {
+                        let mut extended = p.clone();
+                        extended.push(other.to_string());
+                        next.push(extended);
+                    }
+                }
+            }
+            partials = next;
+        }
+        single_syllables.extend(partials);
+        if single_syllables.len() > cap {
+            return None;
+        }
+    }
+
+    let mut available: BTreeSet<String> = BTreeSet::new();
+    for k in min_syl..=max_syl {
+        let mut words: Vec<Vec<String>> = vec![Vec::new()];
+        for _ in 0..k {
+            let mut next = Vec::new();
+            for w in &words {
+                for syl in &single_syllables {
+                    let mut combined = w.clone();
+                    combined.extend(syl.iter().cloned());
+                    next.push(combined);
+                    if next.len() > cap {
+                        return None;
+                    }
+                }
+            }
+            words = next;
+        }
+        for segs in words {
+            let spelling = profile.render_spelling_from_ipa(&segs);
+            let key = spelling.to_lowercase();
+            if !existing_lower.contains(&key) && is_valid_candidate(&segs, &spelling, profile) {
+                available.insert(key);
+            }
+        }
+    }
+    Some(available.len())
+}
+
 fn is_valid_candidate(segments: &[String], spelling: &str, profile: &PhonologyProfile) -> bool {
     if segments.is_empty() || spelling.is_empty() {
         return false;
@@ -386,15 +513,28 @@ pub fn generate_roots(
         }
     }
 
+    let existing_lower: BTreeSet<String> = existing_spellings
+        .iter()
+        .map(|s| s.to_lowercase())
+        .collect();
     let status = if candidates.len() >= requested {
         RootGenerationStatus::Completed
     } else if let Some(max_space) = estimated {
-        let already = existing_spellings.len() as u64;
-        let remaining_upper = max_space.saturating_sub(already);
-        if (requested as u64) > remaining_upper
-            || (max_space <= 256 && attempts_used >= max_space.saturating_mul(8).max(32))
-        {
-            RootGenerationStatus::SpaceExhausted
+        if max_space <= 4096 {
+            // Exact finite-space verification (`3B06`): NEVER subtract disjoint dictionary words
+            // like `zz` from a `{pa, ta}` space!
+            match count_exact_available_in_small_space(
+                profile,
+                &existing_lower,
+                min_syl,
+                max_syl,
+                4096,
+            ) {
+                Some(exact_available) if exact_available < requested => {
+                    RootGenerationStatus::SpaceExhausted
+                }
+                _ => RootGenerationStatus::BudgetExhausted,
+            }
         } else {
             RootGenerationStatus::BudgetExhausted
         }
@@ -603,5 +743,73 @@ mod tests {
             "cha",
         );
         assert_eq!(by_exact.len(), 1);
+    }
+
+    #[test]
+    fn step3b06_segment_ipa_preserves_affricates_modifiers_and_flags_unregistered() {
+        let default_profile = PhonologyProfile::default();
+        // Default profile contains `t` and `a`, NOT `t͡ʃ`, `tʲ`, or `aː`.
+        // MUST keep complex IPA units intact rather than chopping into orphan tie-bars/modifiers!
+        let seg_aff = default_profile.segment_ipa("t\u{0361}ʃi");
+        assert_eq!(seg_aff, vec!["t\u{0361}ʃ", "i"]);
+        assert_eq!(
+            default_profile.unregistered_segments(&seg_aff),
+            vec!["t\u{0361}ʃ"]
+        );
+
+        let seg_pal = default_profile.segment_ipa("tʲi");
+        assert_eq!(seg_pal, vec!["tʲ", "i"]);
+        assert_eq!(default_profile.unregistered_segments(&seg_pal), vec!["tʲ"]);
+
+        let seg_long = default_profile.segment_ipa("aː");
+        assert_eq!(seg_long, vec!["aː"]);
+        assert_eq!(default_profile.unregistered_segments(&seg_long), vec!["aː"]);
+    }
+
+    #[test]
+    fn step3b06_root_generator_never_subtracts_disjoint_existing_words_from_space() {
+        let two_word_space = PhonologyProfile {
+            consonants: vec!["p".into(), "t".into()],
+            vowels: vec!["a".into()],
+            syllable_templates: vec!["CV".into()],
+            forbidden_sequences: vec![],
+            forbid_identical_adjacent: false,
+            orthography_map: BTreeMap::new(),
+            segmentation_mode: SegmentationMode::GreedyLongestFirst,
+        };
+        let disjoint_existing: BTreeSet<String> = ["zz".into(), "yy".into()].into_iter().collect();
+        // Space has {pa, ta} = 2 available words; existing has {zz, yy} (0 overlap).
+        // With max_attempts = 1 we can draw at most 1 word -> MUST report BudgetExhausted, NOT SpaceExhausted!
+        let rep = generate_roots(
+            &two_word_space,
+            &disjoint_existing,
+            &RootGenerationRequest {
+                seed: 0,
+                count: 2,
+                min_syllables: 1,
+                max_syllables: 1,
+                max_attempts: 1,
+            },
+        );
+        assert_eq!(rep.seed, 0);
+        assert_eq!(rep.candidates.len(), 1);
+        assert_eq!(rep.status, RootGenerationStatus::BudgetExhausted);
+
+        // When BOTH {pa, ta} actually exist, space truly has 0 remaining -> SpaceExhausted!
+        let overlapping_existing: BTreeSet<String> =
+            ["pa".into(), "ta".into()].into_iter().collect();
+        let rep_full = generate_roots(
+            &two_word_space,
+            &overlapping_existing,
+            &RootGenerationRequest {
+                seed: 0,
+                count: 2,
+                min_syllables: 1,
+                max_syllables: 1,
+                max_attempts: 10,
+            },
+        );
+        assert_eq!(rep_full.candidates.len(), 0);
+        assert_eq!(rep_full.status, RootGenerationStatus::SpaceExhausted);
     }
 }

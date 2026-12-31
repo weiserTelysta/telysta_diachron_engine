@@ -407,11 +407,27 @@ export interface ProjectEvolutionReport {
 export type ScratchpadInputMode = 'spelling' | 'ipa';
 
 export interface ScratchpadPreviewReport {
+  inputRaw: string;
+  inputMode: ScratchpadInputMode;
+  phonologyRev: string;
   inputSegments: string[];
+  unregisteredSegments: string[];
   activeRuleSource: string | null;
+  activeRuleChain: string[];
   ruleActive: boolean;
   ruleError: string | null;
   step: StepResult | null;
+  steps: StepResult[];
+  predictedFormalSegments: string[] | null;
+}
+
+export interface AutoSeedReport {
+  snapshot: ProjectSnapshot;
+  requested: number;
+  added: number;
+  skippedCovered: number;
+  ungenerated: number;
+  status: RootGenerationStatus;
 }
 
 export interface ApaEntryComparison {
@@ -542,6 +558,18 @@ export const ipc = {
     maxSyllables: number,
   ) =>
     invoke<ProjectSnapshot>('auto_seed_core_lexicon', {
+      seed,
+      count,
+      minSyllables,
+      maxSyllables,
+    }),
+  autoSeedCoreLexiconDetailed: (
+    seed: number,
+    count: number,
+    minSyllables: number,
+    maxSyllables: number,
+  ) =>
+    invoke<AutoSeedReport>('auto_seed_core_lexicon_detailed', {
       seed,
       count,
       minSyllables,

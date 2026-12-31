@@ -267,6 +267,7 @@
   let editBlockLockedRev = $state<string | null>(null);
   let editBlockOutcomeUncertain = $state(false);
   const editBlockCommitGuard = createFrozenCommitGuard<{ blockId: string; newText: string }>();
+  const forgeAdoptCommitGuard = createFrozenCommitGuard<CommitRequest>();
 
   function isDeterministicDomainRejection(err: unknown): boolean {
     if (!isDiagnostic(err)) return false;
@@ -297,6 +298,7 @@
     editBlockLockedRev = null;
     editBlockOutcomeUncertain = false;
     editBlockCommitGuard.reset();
+    forgeAdoptCommitGuard.reset();
   }
 
   // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
@@ -1129,8 +1131,25 @@
   async function handleAutoSeedCore(seed: number, count: number, minSyl: number, maxSyl: number) {
     try {
       notice = null;
-      await applySnapshot(await ipc.autoSeedCoreLexicon(seed, count, minSyl, maxSyl));
-      notice = { tone: 'ok', text: copy.forgeAutoSeededNotice };
+      const res = await ipc.autoSeedCoreLexiconDetailed(seed, count, minSyl, maxSyl);
+      await applySnapshot(res.snapshot);
+      if (res.added > 0) {
+        notice = {
+          tone: res.ungenerated > 0 ? 'warn' : 'ok',
+          text: copy.forgeAutoSeedDetailAdded
+            .replace('{req}', String(res.requested))
+            .replace('{added}', String(res.added))
+            .replace('{skipped}', String(res.skippedCovered))
+            .replace('{ungenerated}', String(res.ungenerated)),
+        };
+      } else {
+        notice = {
+          tone: 'warn',
+          text: copy.forgeAutoSeedDetailZero
+            .replace('{skipped}', String(res.skippedCovered))
+            .replace('{ungenerated}', String(res.ungenerated)),
+        };
+      }
     } catch (err) {
       showError(err);
     }
@@ -1138,51 +1157,88 @@
 
   async function handleAdoptGeneratedRoot(
     spelling: string,
-    ipa: string,
+    ipa: string | null,
     zh: string,
     en: string,
     pos: string,
-  ) {
-    if (!snapshot) return;
-    try {
-      notice = null;
-      const lexId = generateId('lex');
-      const glosses: Record<string, string> = {};
-      if (zh.trim()) glosses['zh-CN'] = zh.trim();
-      if (en.trim()) glosses.en = en.trim();
-      await ipc.commitOperation({
-        operationId: generateId('op'),
-        expectedRevision: snapshot.currentRevision,
-        summary: `adopt root ${spelling}`,
-        mutations: [
-          {
-            op: 'upsert_lexeme',
-            data: {
-              id: lexId,
-              citationSpelling: spelling,
-              underlyingIpa: ipa.trim() ? ipa.trim() : null,
-              pos,
-              retired: false,
-              privateNote: null,
+  ): Promise<boolean> {
+    if (!snapshot) return false;
+    const snap = snapshot;
+    const cleanSpelling = spelling.trim();
+    if (!cleanSpelling) return false;
+    const cleanIpa = ipa && ipa.trim() ? ipa.trim() : null;
+    const cleanZh = zh.trim();
+    const cleanEn = en.trim();
+    const fingerprint = `${snap.projectId}|${cleanSpelling}|${cleanIpa ?? ''}|${cleanZh}|${cleanEn}|${pos}`;
+
+    const outcome = await forgeAdoptCommitGuard.submit(
+      fingerprint,
+      () => {
+        const lexId = generateId('lex');
+        const glosses: Record<string, string> = {};
+        if (cleanZh) glosses['zh-CN'] = cleanZh;
+        if (cleanEn) glosses.en = cleanEn;
+        return {
+          operationId: generateId('op'),
+          expectedRevision: snap.currentRevision,
+          summary: `adopt root ${cleanSpelling}`,
+          mutations: [
+            {
+              op: 'upsert_lexeme',
+              data: {
+                id: lexId,
+                citationSpelling: cleanSpelling,
+                underlyingIpa: cleanIpa,
+                pos,
+                retired: false,
+                privateNote: null,
+              },
             },
-          },
-          {
-            op: 'upsert_sense',
-            data: {
-              id: generateId('sns'),
-              lexemeId: lexId,
-              glosses,
-              register: null,
-              semanticNote: null,
-              retired: false,
+            {
+              op: 'upsert_sense',
+              data: {
+                id: generateId('sns'),
+                lexemeId: lexId,
+                glosses,
+                register: null,
+                semanticNote: null,
+                retired: false,
+              },
             },
-          },
-        ],
-      });
-      await refreshSnapshot();
-    } catch (err) {
-      showError(err);
+          ],
+        };
+      },
+      async (req) => {
+        let committedRevision: string;
+        try {
+          notice = null;
+          const receipt = await ipc.commitOperation(req);
+          committedRevision = receipt.revisionId;
+        } catch (err) {
+          showError(err);
+          return {
+            status: 'commit_failed',
+            error: err,
+            outcomeUncertain: !isDeterministicDomainRejection(err),
+          };
+        }
+        try {
+          await refreshSnapshot();
+          return { status: 'committed', revisionId: committedRevision };
+        } catch (err) {
+          showError(err);
+          return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+        }
+      },
+    );
+
+    if (outcome.status === 'committed') {
+      return true;
     }
+    if (outcome.status === 'committed_refresh_failed') {
+      forgeAdoptCommitGuard.markRefreshRecovered();
+    }
+    return false;
   }
 
   async function handleSaveRuleDraft(req: DraftSaveRequest, silent = false) {
