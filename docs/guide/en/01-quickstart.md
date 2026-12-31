@@ -4,26 +4,28 @@ This guide matches the implemented M0 foundation and pure-Rust `Apa` domain kern
 
 ## 1. Create an Offline `.telysta` Project
 
-1. Launch the desktop app (100% offline, zero outbound network requests).
-2. In the right inspector, enter a local file path (for example `/tmp/telysta_apa_demo.telysta`) and project name, then click **Create Project**.
+1. Launch the desktop app (100% offline, zero outbound network requests; supports both Route A pure conlanging with zero prose and Route B worldbuilding prose/gazetteers).
+2. Click **Choose Path & Create** to create a local `.telysta` file via your native file dialog (or launch the **Apa Bilingual Demo**).
 3. The topbar status badge displays `● Disk Confirmed` only after SQLite confirms the write on disk.
 
 > **Single-writer lock**: Only one writer instance may hold a `.telysta` file at a time; a second instance receives `project_locked_read_only` to prevent data corruption.
 
-## 2. Writer View: Paragraphs, Gazetteers & Undecided Names
+## 2. Texts Workspace: Paragraphs, Gazetteers & Undecided Names
 
-Stay in **Writer View (`¶`)** from the right icon rail, and toggle between **Dark Graphite Canvas** and **Camellia Ivory Canvas** for long-form reading:
+Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain workspace, adaptive down to `800×600`):
 
 - Enter mixed prose (Chinese, NFC/NFD combining marks, and IPA are stored byte-exact without silent normalization):
   `从 Apa 出发，Apa 遇见了守门人。石碑上的 apa 意为渡口。`
 - Record undecided place name `Apa`: Telysta marks **Spelling Confirmed** while keeping **IPA Unknown** instead of fabricating pronunciation or etymology.
+- Failed writes preserve your text and retry the exact frozen request/entity IDs so duplicates never occur.
 
-## 3. Linguist View: Lexicon, Working Drafts & the `Apa` Rule
+## 3. Forge, Lexicon & Evolve: Roots, Scratchpad, Session Drafts & the `Apa` Rule
 
-Switch to **Linguist View (`æ`)**:
+Use **Forge**, **Lexicon**, and **Evolve** from the left navigation rail:
 
-- Add the ancient lexeme `apa` (underlying `/a p a/`, `zh-CN`: `渡口`, `en`: `ford`).
-- Keep exploratory edits in the **Working Draft Pad** (isolated from formal revisions and formal undo).
+- In **Forge**, configure open phonology, deterministic root generation (preserving seed `0`), and the live scratchpad (stale previews clear immediately on edit, explicit spelling-only saves leave IPA empty, and unregistered segments are flagged).
+- In **Lexicon**, add the ancient lexeme `apa` (underlying `/a p a/`, `zh-CN`: `渡口`, `en`: `ford`) with three search modes and bidirectional sense-to-text jump/return.
+- In **Evolve**, keep exploratory edits in the session-lived working draft (survives tab switches, auto-saves after 2s, isolated from formal undo) while the top Review Bar shows synchronized impact denominators, watched alerts, and homophony counts.
 
 The rule and test cases below are verified verbatim by the Rust test suite:
 
@@ -47,6 +49,6 @@ a p => a p
 
 - **Inline Click-to-Bind & Block Editing**: Bound surface tokens appear directly inside prose with a subtle Camellia dashed underline; click any token to edit its lexeme or referent in the Context Inspector. Splitting preserves `OccurrenceId`s, duplicating allocates fresh IDs, and ambiguous edits mark `Needs Review` instead of guessing nearest matches.
 - **Guided Rule Builder, Temp `B` & Watched Passages**: Compose sound changes with one-click bilingual presets, IPA chips, environment selectors, and vowel checkboxes (working drafts auto-save after 2s). Stage changes as **Temp Candidate B** to inspect exact monitored-attribute deltas in **Watched Passages**, then either **Discard Temp B** or **Adopt B into Formal A**.
-- **Immutable Edition `E1` Book Reader**: Click **Publish E1** to pin the current snapshot, then open **Editions E1 & Backup → Open Immutable Snapshot** to view frozen prose and lexicon data completely isolated from later edits; formal undo across `E1` is rejected (`cannot_erase_published_revision`).
+- **Immutable Edition `E1` Book Reader (Non-Recursive `EditionFolioV1`)**: Click **Versions → Publish E1** to pin an atomic, non-recursive folio excluding drafts and candidates, storing underlying IPA and frozen formal pronunciation side by side. Legacy pre-3B editions remain read-only with an explicit note and are never backfilled with live rules; formal undo across `E1` is rejected (`cannot_erase_published_revision`).
 - **Standalone Backup**: Use **Backup** via the native file dialog to run `VACUUM INTO` temp verification and save a self-contained `.telysta` file.
 - **Second Independent Corpus (*Kalen*)**: In addition to `Apa`, `second_corpus_gate1.rs` verifies multi-step ordered rules (`a i -> eː` coalescence + `p -> 0 / * _ #` final stop loss) across `StageStart`, `After(R1)`, and `After(R2)` anchors.
