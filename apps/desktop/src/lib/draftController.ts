@@ -101,11 +101,18 @@ export interface DraftControllerOptions {
 }
 
 export interface DraftController {
-  bindSession: (projectId: string, sessionToken: number, initialContent: string) => void;
+  bindSession: (
+    projectId: string,
+    sessionToken: number,
+    initialContent: string,
+    initialServerSeq?: number,
+  ) => void;
   markDirty: (content: string) => void;
   flush: () => Promise<DraftFlushResult>;
   isDirtyOrFailed: () => boolean;
   getStatus: () => DraftControllerStatus;
+  getLatestContent: () => string;
+  getBoundSessionKey: () => string | null;
   discardDirty: () => void;
   dispose: () => void;
 }
@@ -118,8 +125,10 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   let boundSessionToken = 0;
   let latestContent = '';
   let lastSavedContent = '';
-  let editSeq = 0;
-  let savedSeq = 0;
+  // Local edit version is strictly separated from monotonic wire clientSeq (`3B01` / §4.1).
+  let editVersion = 0;
+  let savedEditVersion = 0;
+  let wireSeq = 0;
   let saveState: DraftSaveState = 'synced';
   let lastError: unknown | null = null;
 
@@ -166,8 +175,12 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
   async function flush(): Promise<DraftFlushResult> {
     if (inFlightPromise) {
       const first = await inFlightPromise;
-      // If more edits arrived while saving, flush the latest snapshot now.
-      if (first.ok && editSeq > savedSeq && boundProjectId && boundSessionToken > 0) {
+      // Keep flushing until the latest local edit version has received confirmation (`3B01`).
+      if (
+        boundProjectId &&
+        boundSessionToken > 0 &&
+        (editVersion > savedEditVersion || (!first.ok && saveState === 'dirty'))
+      ) {
         return flush();
       }
       return first;
@@ -178,7 +191,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       return { ok: true, skipped: true };
     }
 
-    if (saveState === 'synced' && editSeq === savedSeq && latestContent === lastSavedContent) {
+    if (
+      saveState === 'synced' &&
+      editVersion === savedEditVersion &&
+      latestContent === lastSavedContent
+    ) {
       clearTimers();
       return { ok: true, skipped: true };
     }
@@ -187,7 +204,10 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     const targetProjectId = boundProjectId;
     const targetSessionToken = boundSessionToken;
     const targetContent = latestContent;
-    const targetSeq = editSeq === savedSeq ? ++editSeq : editSeq;
+    const targetEditVersion = editVersion;
+    // Always allocate a strictly monotonic server clientSeq across retries and tab switches.
+    wireSeq += 1;
+    const targetWireSeq = wireSeq;
 
     saveState = 'saving';
     lastError = null;
@@ -198,7 +218,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
         await options.saveFn({
           projectId: targetProjectId,
           sessionToken: targetSessionToken,
-          clientSeq: targetSeq,
+          clientSeq: targetWireSeq,
           key: options.draftKey,
           content: targetContent,
         });
@@ -208,10 +228,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
           return { ok: true };
         }
 
-        savedSeq = Math.max(savedSeq, targetSeq);
+        savedEditVersion = Math.max(savedEditVersion, targetEditVersion);
         lastSavedContent = targetContent;
 
-        if (editSeq > savedSeq) {
+        // If newer edits arrived while this slow request was in flight, NEVER mark 'synced'!
+        if (editVersion > savedEditVersion) {
           saveState = 'dirty';
           emit();
           scheduleTimers();
@@ -223,9 +244,11 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
         return { ok: true };
       } catch (err) {
         if (boundProjectId === targetProjectId && boundSessionToken === targetSessionToken) {
+          // If newer edits arrived while v1 failed, keep latest content pending in error/dirty state.
           saveState = 'error';
           lastError = err;
           emit();
+          return { ok: false, error: err, pendingContent: latestContent };
         }
         return { ok: false, error: err, pendingContent: targetContent };
       } finally {
@@ -234,18 +257,40 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     })();
 
     inFlightPromise = run;
-    return run;
+    const res = await run;
+    // If newer edits arrived while `run` was awaiting, drain immediately so callers
+    // (manual save / project switch / window close) always await the newest edit version!
+    if (
+      res.ok &&
+      boundProjectId === targetProjectId &&
+      boundSessionToken === targetSessionToken &&
+      editVersion > savedEditVersion
+    ) {
+      return flush();
+    }
+    return res;
   }
 
   return {
-    bindSession(projectId: string, sessionToken: number, initialContent: string) {
+    bindSession(
+      projectId: string,
+      sessionToken: number,
+      initialContent: string,
+      initialServerSeq = 0,
+    ) {
+      // Idempotent guard: re-binding the SAME project session (e.g. tab switch) MUST NOT
+      // reset monotonic wireSeq, drop unsaved edits, or cancel timers (`3B01`).
+      if (boundProjectId === projectId && boundSessionToken === sessionToken) {
+        return;
+      }
       clearTimers();
       boundProjectId = projectId;
       boundSessionToken = sessionToken;
       latestContent = initialContent;
       lastSavedContent = initialContent;
-      editSeq = 0;
-      savedSeq = 0;
+      editVersion = 0;
+      savedEditVersion = 0;
+      wireSeq = Math.max(0, Math.floor(initialServerSeq));
       saveState = 'synced';
       lastError = null;
       emit();
@@ -254,7 +299,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     markDirty(content: string) {
       if (!boundProjectId || boundSessionToken <= 0) return;
       latestContent = content;
-      editSeq += 1;
+      editVersion += 1;
       saveState = 'dirty';
       lastError = null;
       emit();
@@ -264,7 +309,7 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
     flush,
 
     isDirtyOrFailed() {
-      return saveState !== 'synced' || editSeq > savedSeq;
+      return saveState !== 'synced' || editVersion > savedEditVersion;
     },
 
     getStatus() {
@@ -275,10 +320,20 @@ export function createDraftController(options: DraftControllerOptions): DraftCon
       };
     },
 
+    getLatestContent() {
+      return latestContent;
+    },
+
+    getBoundSessionKey() {
+      return boundProjectId && boundSessionToken > 0
+        ? `${boundProjectId}:${boundSessionToken}`
+        : null;
+    },
+
     discardDirty() {
       clearTimers();
       latestContent = lastSavedContent;
-      savedSeq = editSeq;
+      savedEditVersion = editVersion;
       saveState = 'synced';
       lastError = null;
       emit();

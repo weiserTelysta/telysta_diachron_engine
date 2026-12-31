@@ -6,14 +6,7 @@
   import SegmentedControl from './SegmentedControl.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import TextInput from './TextInput.svelte';
-  import {
-    createDraftController,
-    decodeRuleDraft,
-    encodeRuleDraft,
-    type DraftControllerStatus,
-    type DraftFlushResult,
-    type DraftSaveRequest,
-  } from '../lib/draftController';
+  import type { DraftControllerStatus } from '../lib/draftController';
   import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
   import {
     ipc,
@@ -27,6 +20,9 @@
     buildDslFromVisual,
     COMMON_CONSONANTS,
     COMMON_VOWELS,
+    describeRulePlain,
+    isDraftAlignedWithCandidate,
+    parseVisualFromDsl,
     RULE_PRESETS,
     type ContextKind,
     type RuleAction,
@@ -34,25 +30,25 @@
     type VisualRuleConfig,
   } from '../lib/ruleBuilder';
 
-  interface DraftFlusherHandle {
-    flush: () => Promise<DraftFlushResult>;
-    isDirtyOrFailed: () => boolean;
-    discardDirty: () => void;
-  }
-
   interface Props {
     locale: UiLocale;
     projectId: string;
-    sessionToken: number;
     currentRevision: string;
-    initialDraft: string;
+    ruleDsl: string;
+    ruleVowels: string[];
+    rulePaused: boolean;
+    draftStatus: DraftControllerStatus;
+    hasRecoverableDraft?: boolean;
     tempCandidate: PersistedTempCandidate | null;
     adoptedRefreshLockRev?: string | null;
-    onSaveDraft: (req: DraftSaveRequest, silent?: boolean) => Promise<void>;
-    onRegisterDraftFlusher?: (handle: DraftFlusherHandle | null) => void;
+    onDraftChange: (next: { ruleSource: string; vowels: string[]; paused: boolean }) => void;
+    onSaveDraftNow: () => void;
+    onRetryDraftSave: () => void;
+    onRevertToStagedB: () => void;
+    onRecoverPreRevertDraft: () => void;
     onStartTempB: (label: string, ruleSource: string, vowels: string[], paused: boolean) => void;
     onDiscardTempB: () => void;
-    onAdoptTempB: () => void;
+    onAdoptTempB: (expectedCandidateId: string, expectedCandidateDigest: string) => void;
     onRetryAdoptRefresh?: () => void;
     onJumpToLexeme?: (lexemeId: string) => void;
     onGoToForge?: () => void;
@@ -62,13 +58,19 @@
   let {
     locale,
     projectId,
-    sessionToken,
     currentRevision,
-    initialDraft,
+    ruleDsl,
+    ruleVowels,
+    rulePaused,
+    draftStatus,
+    hasRecoverableDraft = false,
     tempCandidate,
     adoptedRefreshLockRev = null,
-    onSaveDraft,
-    onRegisterDraftFlusher,
+    onDraftChange,
+    onSaveDraftNow,
+    onRetryDraftSave,
+    onRevertToStagedB,
+    onRecoverPreRevertDraft,
     onStartTempB,
     onDiscardTempB,
     onAdoptTempB,
@@ -80,16 +82,18 @@
 
   const copy = $derived(t(locale));
 
+  // Visual state synchronized losslessly from session-lived `ruleDsl` + `ruleVowels` (`3B02`).
   let config = $state<VisualRuleConfig>({
     ...RULE_PRESETS[0].config,
     vowels: [...RULE_PRESETS[0].config.vowels],
   });
-  let activePresetId = $state<RulePreset['id'] | null>('intervocalic_voicing');
-  let rawDsl = $state(buildDslFromVisual(RULE_PRESETS[0].config));
+  let activePresetId = $state<RulePreset['id'] | null>(null);
+  let rawDslInput = $state('');
+  let visualExact = $state(true);
   let showAdvancedDsl = $state(false);
+  let showTechDetails = $state(false);
   let activeField = $state<'target' | 'replacement'>('target');
 
-  let pauseInTempB = $state(false);
   let extraPronCanon = $state(false);
   let showApaTutorial = $state(false);
 
@@ -97,52 +101,48 @@
   let evalLoading = $state(false);
   let apaReport = $state<ApaSandboxReport | null>(null);
   let ruleError = $state<string | null>(null);
-  let draftStatus = $state<DraftControllerStatus>({
-    state: 'synced',
-    lastError: null,
-    pendingContent: null,
-  });
 
-  const draftController = createDraftController({
-    draftKey: 'rule_draft',
-    debounceMs: 2000,
-    maxWaitMs: 15000,
-    saveFn: (req) => onSaveDraft(req, true),
-    onStatusChange: (status) => {
-      draftStatus = status;
-    },
-  });
-
-  function serializeCurrentDraft(): string {
-    return encodeRuleDraft({
-      ruleSource: rawDsl,
-      vowels: config.vowels,
-      paused: pauseInTempB,
-      order: 0,
-    });
-  }
-
-  function scheduleDraftAutosave() {
-    draftController.markDirty(serializeCurrentDraft());
-  }
-
-  async function saveDraftNow() {
-    draftController.markDirty(serializeCurrentDraft());
-    const res = await draftController.flush();
-    if (res.ok && !res.skipped) {
-      // Trigger non-silent feedback via explicit save path
-      await onSaveDraft(
-        {
-          projectId,
-          sessionToken,
-          clientSeq: 0,
-          key: 'rule_draft',
-          content: serializeCurrentDraft(),
-        },
-        false,
-      );
+  // Sync visual controls whenever session rule draft changes (including tab re-entry!).
+  // Parallel or incomplete syntax sets `visualExact = false` and NEVER clobbers `ruleDsl`.
+  $effect(() => {
+    rawDslInput = ruleDsl;
+    const parsed = parseVisualFromDsl(ruleDsl, ruleVowels);
+    visualExact = parsed.exactVisual;
+    activePresetId = parsed.matchedPresetId;
+    if (parsed.exactVisual) {
+      config = {
+        ...parsed.config,
+        vowels: [...ruleVowels],
+      };
+    } else {
+      config.vowels = [...ruleVowels];
+      showAdvancedDsl = true;
     }
-  }
+  });
+
+  const candidateAligned = $derived(
+    isDraftAlignedWithCandidate(
+      { ruleSource: ruleDsl, vowels: ruleVowels, paused: rulePaused },
+      tempCandidate,
+    ),
+  );
+  const candidateDiverged = $derived(Boolean(tempCandidate && !candidateAligned));
+  const plainRuleSummary = $derived(
+    describeRulePlain(locale, ruleDsl, ruleVowels, rulePaused),
+  );
+  const canAdoptReviewedCandidate = $derived(
+    Boolean(
+      tempCandidate &&
+        candidateAligned &&
+        !evalLoading &&
+        !ruleError &&
+        projectReport &&
+        !projectReport.candidateBError &&
+        !projectReport.formalAError &&
+        !projectReport.homophonyBaselineIncomplete &&
+        projectReport.evalErrorCount === 0,
+    ),
+  );
 
   const actionOptions = $derived([
     { value: 'replace', label: copy.actions.replace },
@@ -166,36 +166,17 @@
     { value: 'literal', label: copy.contexts.literal },
   ]);
 
-  // Bind session strictly to (projectId, sessionToken) and dispose cleanly on unmount
-  let boundSessionKey = '';
-  $effect(() => {
-    const key = `${projectId}:${sessionToken}`;
-    const incoming = initialDraft;
-    if (key !== boundSessionKey) {
-      boundSessionKey = key;
-      const decoded = decodeRuleDraft(incoming, RULE_PRESETS[0].config.vowels);
-      rawDsl = decoded.ruleSource;
-      config.vowels = [...decoded.vowels];
-      pauseInTempB = decoded.paused;
-      draftController.bindSession(projectId, sessionToken, serializeCurrentDraft());
-    }
-  });
-
-  $effect(() => {
-    onRegisterDraftFlusher?.({
-      flush: () => draftController.flush(),
-      isDirtyOrFailed: () => draftController.isDirtyOrFailed(),
-      discardDirty: () => draftController.discardDirty(),
+  function emitDraft(nextDsl: string, nextVowels: string[], nextPaused: boolean) {
+    onDraftChange({
+      ruleSource: nextDsl,
+      vowels: [...nextVowels],
+      paused: nextPaused,
     });
-    return () => {
-      onRegisterDraftFlusher?.(null);
-      draftController.dispose();
-    };
-  });
+  }
 
   function syncDslFromControls() {
-    rawDsl = buildDslFromVisual(config);
-    scheduleDraftAutosave();
+    const built = buildDslFromVisual(config);
+    emitDraft(built, config.vowels, rulePaused);
   }
 
   function applyPreset(preset: RulePreset) {
@@ -204,7 +185,7 @@
       ...preset.config,
       vowels: [...preset.config.vowels],
     };
-    syncDslFromControls();
+    emitDraft(buildDslFromVisual(config), config.vowels, rulePaused);
   }
 
   function setAction(next: string) {
@@ -223,14 +204,15 @@
 
   function toggleVowel(v: string) {
     activePresetId = null;
-    if (config.vowels.includes(v)) {
-      if (config.vowels.length > 1) {
-        config.vowels = config.vowels.filter((x) => x !== v);
-      }
+    let nextVowels: string[];
+    if (ruleVowels.includes(v)) {
+      if (ruleVowels.length <= 1) return;
+      nextVowels = ruleVowels.filter((x) => x !== v);
     } else {
-      config.vowels = [...config.vowels, v];
+      nextVowels = [...ruleVowels, v];
     }
-    scheduleDraftAutosave();
+    config.vowels = nextVowels;
+    emitDraft(ruleDsl, nextVowels, rulePaused);
   }
 
   function insertSegmentChip(seg: string) {
@@ -265,12 +247,12 @@
     return copy.sandboxUnchanged;
   }
 
-  // Live pure zero-IO project Formal A vs Candidate B evaluation (Step 6: zero Apa requests on real projects!)
+  // Live pure zero-IO project Formal A vs Candidate B evaluation (Step 6 / 3B01-02)
   let evalCounter = 0;
   $effect(() => {
-    const currentDsl = rawDsl;
-    const currentVowels = [...config.vowels];
-    const currentPauseB = pauseInTempB;
+    const currentDsl = ruleDsl;
+    const currentVowels = [...ruleVowels];
+    const currentPauseB = rulePaused;
     const currentExtraPron = extraPronCanon;
     const wantApaTutorial = showApaTutorial;
     const currentLocale = locale;
@@ -292,7 +274,6 @@
         projectReport = nextProject;
         ruleError = nextProject.candidateBError ?? null;
 
-        // Only evaluate Apa sandbox if this project is explicitly the Apa demo AND the author opens the tutorial drawer
         if (nextProject.isApaDemo && wantApaTutorial) {
           try {
             const sandbox = await ipc.evaluateApaSandbox(
@@ -488,7 +469,7 @@
     <div class="dsl-footer">
       <div class="dsl-preview-bar">
         <div class="dsl-left">
-          <code class="dsl-code">{rawDsl}</code>
+          <code class="dsl-code">{ruleDsl}</code>
           <span
             class={[
               'autosave-hint',
@@ -509,21 +490,65 @@
         </div>
         <div class="dsl-actions">
           {#if draftStatus.state === 'error'}
-            <Button variant="danger" size="sm" onclick={() => void draftController.flush()}>
+            <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
               {copy.autosaveRetryBtn}
+            </Button>
+          {/if}
+          {#if hasRecoverableDraft}
+            <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
+              {copy.candidateRecoverDraftBtn}
             </Button>
           {/if}
           <Button variant="ghost" size="sm" onclick={() => (showAdvancedDsl = !showAdvancedDsl)}>
             <Icons name="code" size={14} />
             <span>{showAdvancedDsl ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}</span>
           </Button>
-          <Button variant="primary" size="sm" onclick={() => void saveDraftNow()}>
+          <Button variant="primary" size="sm" onclick={onSaveDraftNow}>
             {copy.wizardSaveDraftBtn}
           </Button>
         </div>
       </div>
 
-      <!-- Persisted Formal A vs Temp Candidate B Workflow (A06 / C04 / C12) -->
+      {#if !visualExact}
+        <p class="advanced-limit-note">{copy.draftAdvancedOnlyNote}</p>
+      {/if}
+
+      {#if showAdvancedDsl}
+        <div class="advanced-box">
+          <TextInput
+            id="raw-dsl-input"
+            label={copy.wizardRawDslLabel}
+            bind:value={rawDslInput}
+            mono
+            oninput={() => emitDraft(rawDslInput, ruleVowels, rulePaused)}
+          />
+          <div class="advanced-actions">
+            <Button variant="tinted" size="sm" onclick={syncDslFromControls}>
+              {copy.wizardApplyVisualBtn}
+            </Button>
+          </div>
+        </div>
+      {/if}
+
+      <div class="pause-toggle-row">
+        <ChipToggle
+          label={copy.sandboxTempBToggle}
+          checked={rulePaused}
+          onclick={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)}
+        />
+      </div>
+
+      {#if ruleError}
+        <div class="error-strip" role="alert">
+          <StatusBadge tone="danger" label={ruleError} />
+        </div>
+      {/if}
+    </div>
+  </section>
+
+  <!-- Right Column: Human-First Candidate Review Bar + Project Diff Table -->
+  <div class="right-diff-col">
+    <section class={['review-card', candidateDiverged && 'review-diverged']} aria-label={copy.candidateReviewTitle}>
       {#if adoptedRefreshLockRev}
         <div class="candidate-bar">
           <StatusBadge
@@ -537,72 +562,101 @@
           </Button>
         </div>
       {:else}
-        <div class="candidate-bar">
-          {#if tempCandidate}
-            <StatusBadge
-              tone="compare"
-              label={interpolate(copy.candidateActiveBanner, {
-                rev: tempCandidate.baseRevision.slice(0, 10),
-              })}
-            />
-            <div class="candidate-actions">
+        <div class="review-head">
+          <div class="review-title-block">
+            <div class="review-title-row">
+              <strong>
+                {tempCandidate
+                  ? candidateDiverged
+                    ? copy.candidateStale
+                    : copy.candidateReviewTitle
+                  : copy.candidateDraftOnlyTitle}
+              </strong>
+              {#if evalLoading}
+                <StatusBadge tone="compare" label={copy.candidateComputing} />
+              {:else if ruleError || projectReport?.homophonyBaselineIncomplete}
+                <StatusBadge tone="danger" label={copy.candidateBlockedError} />
+              {:else if candidateDiverged}
+                <StatusBadge tone="warn" label={copy.candidateStale} />
+              {:else if tempCandidate}
+                <StatusBadge tone="ok" label={copy.autosaveIdle} />
+              {/if}
+            </div>
+            <p class="review-plain-line">{plainRuleSummary}</p>
+            {#if candidateDiverged && tempCandidate}
+              <p class="review-diverge-note">
+                {interpolate(copy.candidateDivergedBanner, {
+                  rule: ruleDsl,
+                  staged: tempCandidate.ruleSource,
+                })}
+              </p>
+            {/if}
+          </div>
+
+          <div class="candidate-actions">
+            {#if !tempCandidate}
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={evalLoading || Boolean(ruleError)}
+                onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
+              >
+                {copy.candidateStartBtn}
+              </Button>
+            {:else if candidateDiverged}
+              <Button variant="ghost" size="sm" onclick={onRevertToStagedB}>
+                {copy.candidateRevertToStagedBtn}
+              </Button>
               <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
                 {copy.candidateDiscardBtn}
               </Button>
-              <Button variant="primary" size="sm" onclick={onAdoptTempB}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={evalLoading || Boolean(ruleError)}
+                onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
+              >
+                {copy.candidateUpdateAndReviewBtn}
+              </Button>
+            {:else}
+              <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
+                {copy.candidateDiscardBtn}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!canAdoptReviewedCandidate}
+                onclick={() =>
+                  tempCandidate && onAdoptTempB(tempCandidate.id, tempCandidate.digest)}
+              >
                 {copy.candidateAdoptBtn}
               </Button>
+            {/if}
+          </div>
+        </div>
+
+        <div class="review-tech-row">
+          <button
+            type="button"
+            class="tech-toggle-btn"
+            onclick={() => (showTechDetails = !showTechDetails)}
+          >
+            {showTechDetails ? copy.candidateTechDetailsHide : copy.candidateTechDetailsToggle}
+          </button>
+          {#if showTechDetails}
+            <div class="tech-meta">
+              <code>DSL: {ruleDsl}</code>
+              <code>V: {ruleVowels.join(', ')}</code>
+              {#if tempCandidate}
+                <code>B: {tempCandidate.id.slice(0, 12)} · {tempCandidate.digest.slice(0, 10)}</code>
+                <code>Base: {tempCandidate.baseRevision.slice(0, 12)}</code>
+              {/if}
             </div>
-          {:else}
-            <Button
-              variant="tinted"
-              size="sm"
-              onclick={() => onStartTempB(rawDsl, rawDsl, [...config.vowels], pauseInTempB)}
-            >
-              {copy.candidateStartBtn}
-            </Button>
           {/if}
         </div>
       {/if}
+    </section>
 
-      {#if showAdvancedDsl}
-        <div class="advanced-box">
-          <TextInput
-            id="raw-dsl-input"
-            label={copy.wizardRawDslLabel}
-            bind:value={rawDsl}
-            mono
-            oninput={() => scheduleDraftAutosave()}
-          />
-          <div class="advanced-actions">
-            <Button variant="tinted" size="sm" onclick={syncDslFromControls}>
-              {copy.wizardApplyVisualBtn}
-            </Button>
-          </div>
-        </div>
-      {/if}
-
-      <div class="pause-toggle-row">
-        <ChipToggle
-          label={copy.sandboxTempBToggle}
-          checked={pauseInTempB}
-          onclick={() => {
-            pauseInTempB = !pauseInTempB;
-            scheduleDraftAutosave();
-          }}
-        />
-      </div>
-
-      {#if ruleError}
-        <div class="error-strip" role="alert">
-          <StatusBadge tone="danger" label={ruleError} />
-        </div>
-      {/if}
-    </div>
-  </section>
-
-  <!-- Right Column: Decoupled Project Formal A vs Candidate B Comparison (Step 6) -->
-  <div class="right-diff-col">
     <EvolutionDiffTable
       {locale}
       report={projectReport}
@@ -1175,6 +1229,100 @@
 
   .autosave-saving {
     color: var(--brand-ink);
+  }
+
+  .advanced-limit-note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-secondary);
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 35%, transparent);
+  }
+
+  .review-card {
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-lg);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .review-card.review-diverged {
+    border-color: var(--status-warn);
+    background: color-mix(in srgb, var(--status-warn-bg) 42%, var(--surface-elevated));
+  }
+
+  .review-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .review-title-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .review-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    color: var(--ink-primary);
+  }
+
+  .review-plain-line {
+    margin: 0;
+    font-size: 13px;
+    color: var(--brand-ink);
+    font-weight: 500;
+  }
+
+  .review-diverge-note {
+    margin: 0;
+    font-size: 12px;
+    color: var(--status-warn);
+  }
+
+  .review-tech-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border-top: 1px solid var(--hairline-subtle);
+    padding-top: 8px;
+  }
+
+  .tech-toggle-btn {
+    align-self: flex-start;
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    cursor: pointer;
+  }
+
+  .tech-toggle-btn:hover {
+    color: var(--brand-ink);
+  }
+
+  .tech-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--ink-secondary);
   }
 
   @container canvas (max-width: 920px) {

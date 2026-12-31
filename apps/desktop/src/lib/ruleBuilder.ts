@@ -138,3 +138,276 @@ export function tokenizeIpaWord(raw: string): string[] {
   }
   return Array.from(trimmed);
 }
+
+export interface VisualParseResult {
+  config: VisualRuleConfig;
+  exactVisual: boolean;
+  limitation: 'parallel_or_class_syntax' | 'incomplete_or_custom_syntax' | null;
+  matchedPresetId: RulePreset['id'] | null;
+}
+
+function normalizeWhitespace(s: string): string {
+  return s.trim().replace(/\s+/g, ' ');
+}
+
+function normalizeDslForCompare(dsl: string): string {
+  const trimmed = dsl.trim();
+  const slashIdx = trimmed.indexOf('/');
+  if (slashIdx < 0) return normalizeWhitespace(trimmed);
+  const core = trimmed.slice(0, slashIdx);
+  const env = trimmed.slice(slashIdx + 1);
+  const arrowIdx = core.indexOf('->');
+  const underIdx = env.indexOf('_');
+  if (arrowIdx < 0 || underIdx < 0) return normalizeWhitespace(trimmed);
+  let lhs = normalizeWhitespace(core.slice(0, arrowIdx));
+  let rhs = normalizeWhitespace(core.slice(arrowIdx + 2));
+  if (lhs === '∅') lhs = '0';
+  if (rhs === '∅') rhs = '0';
+  const left = normalizeWhitespace(env.slice(0, underIdx)) || '*';
+  const right = normalizeWhitespace(env.slice(underIdx + 1)) || '*';
+  return `${lhs} -> ${rhs} / ${left} _ ${right}`;
+}
+
+function parseContextSide(
+  raw: string,
+  side: 'left' | 'right',
+): { kind: ContextKind; literal: string } | null {
+  const t = raw.trim();
+  if (!t || t === '*') return { kind: 'any', literal: '' };
+  if (t.includes(',') || /\s/.test(t)) return null;
+  if (t === '#') {
+    return { kind: side === 'left' ? 'word_start' : 'word_end', literal: '' };
+  }
+  if (t === 'V') return { kind: 'vowel', literal: '' };
+  return { kind: 'literal', literal: t };
+}
+
+/**
+ * Lossless visual roundtrip parser (`3B02`).
+ *
+ * ONLY returns `exactVisual: true` when re-encoding the parsed `VisualRuleConfig` via
+ * `buildDslFromVisual` produces a canonical string identical to `dsl`. Parallel natural-class
+ * rules (`p,t,k -> b,d,g / V _ V`), comma contexts (`* _ i,e`), and incomplete drafts ALWAYS
+ * return `exactVisual: false` so raw DSL text is preserved verbatim without silent clobbering.
+ */
+export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseResult {
+  const fallback: VisualRuleConfig = {
+    ...RULE_PRESETS[0].config,
+    vowels: [...vowels],
+  };
+  const trimmed = dsl.trim();
+  if (!trimmed) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+  if (trimmed.includes(',')) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'parallel_or_class_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  const slashParts = trimmed.split('/');
+  if (slashParts.length !== 2) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+  const arrowParts = slashParts[0].split('->');
+  const envParts = slashParts[1].split('_');
+  if (arrowParts.length !== 2 || envParts.length !== 2) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  const lhs = normalizeWhitespace(arrowParts[0]);
+  const rhs = normalizeWhitespace(arrowParts[1]);
+  if (!lhs || !rhs) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  const leftParsed = parseContextSide(envParts[0], 'left');
+  const rightParsed = parseContextSide(envParts[1], 'right');
+  if (!leftParsed || !rightParsed) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  const lhsTokens = lhs.split(' ').filter(Boolean);
+  const rhsTokens = rhs.split(' ').filter(Boolean);
+  let action: RuleAction = 'replace';
+  let target = lhs;
+  let replacement = rhs;
+
+  if (lhs === '0' || lhs === '∅') {
+    if (rhs === '0' || rhs === '∅') {
+      return {
+        config: fallback,
+        exactVisual: false,
+        limitation: 'incomplete_or_custom_syntax',
+        matchedPresetId: null,
+      };
+    }
+    action = 'insert';
+    target = '';
+    replacement = rhs;
+  } else if (rhs === '0' || rhs === '∅') {
+    action = 'delete';
+    target = lhs;
+    replacement = '';
+  } else if (lhsTokens.length > 1 && rhsTokens.length === 1) {
+    action = 'coalesce';
+  } else if (lhsTokens.length === 1 && rhsTokens.length === 2 && rhsTokens[0] === lhsTokens[0] && rhsTokens[1] === lhsTokens[0]) {
+    action = 'duplicate';
+  }
+
+  const parsedConfig: VisualRuleConfig = {
+    action,
+    target,
+    replacement,
+    leftKind: leftParsed.kind,
+    leftLiteral: leftParsed.literal,
+    rightKind: rightParsed.kind,
+    rightLiteral: rightParsed.literal,
+    vowels: [...vowels],
+  };
+
+  // Strict lossless roundtrip proof: never claim exact visual match unless re-encoding matches!
+  const rebuilt = buildDslFromVisual(parsedConfig);
+  if (normalizeDslForCompare(rebuilt) !== normalizeDslForCompare(trimmed)) {
+    return {
+      config: fallback,
+      exactVisual: false,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  const matchedPreset =
+    RULE_PRESETS.find(
+      (p) =>
+        normalizeDslForCompare(buildDslFromVisual(p.config)) === normalizeDslForCompare(trimmed) &&
+        canonicalVowelsKey(p.config.vowels) === canonicalVowelsKey(vowels),
+    )?.id ?? null;
+
+  return {
+    config: parsedConfig,
+    exactVisual: true,
+    limitation: null,
+    matchedPresetId: matchedPreset,
+  };
+}
+
+export function canonicalVowelsKey(vowels: string[]): string {
+  return Array.from(new Set(vowels.map((v) => v.trim()).filter(Boolean)))
+    .sort()
+    .join(',');
+}
+
+/**
+ * Checks whether the current live editor draft matches a persisted Candidate B (`3B02`/`3B08`).
+ * Used to detect divergence immediately when rule text, vowel class V, or pause state changes.
+ */
+export function isDraftAlignedWithCandidate(
+  draft: { ruleSource: string; vowels: string[]; paused: boolean },
+  candidate: { ruleSource: string; vowels: string[]; paused: boolean } | null | undefined,
+): boolean {
+  if (!candidate) return false;
+  return (
+    draft.ruleSource.trim() === candidate.ruleSource.trim() &&
+    draft.paused === candidate.paused &&
+    canonicalVowelsKey(draft.vowels) === canonicalVowelsKey(candidate.vowels)
+  );
+}
+
+/**
+ * Human-first summary of a sound-change rule + explicit active vowel class `V` (`3B02`/`3B08`).
+ */
+export function describeRulePlain(
+  locale: 'zh-CN' | 'en',
+  ruleSource: string,
+  vowels: string[],
+  paused: boolean,
+): string {
+  const cleanVowels = Array.from(new Set(vowels.map((v) => v.trim()).filter(Boolean)));
+  const usesV = /\/\s*[^_]*\bV\b|_\s*[^/]*\bV\b/.test(ruleSource);
+  const vSuffix = usesV
+    ? locale === 'zh-CN'
+      ? `（元音类 V = ${cleanVowels.length > 0 ? cleanVowels.join(', ') : '空'}）`
+      : ` (V = ${cleanVowels.length > 0 ? cleanVowels.join(', ') : 'empty'})`
+    : '';
+  const pausePrefix = paused ? (locale === 'zh-CN' ? '【已暂停】' : '[Paused] ') : '';
+
+  const parsed = parseVisualFromDsl(ruleSource, cleanVowels);
+  if (!parsed.exactVisual) {
+    return `${pausePrefix}${ruleSource.trim() || '—'}${vSuffix}`;
+  }
+  const c = parsed.config;
+  const envDesc = (() => {
+    if (c.leftKind === 'vowel' && c.rightKind === 'vowel') {
+      return locale === 'zh-CN' ? '在元音之间' : 'between vowels';
+    }
+    if (c.leftKind === 'any' && c.rightKind === 'word_end') {
+      return locale === 'zh-CN' ? '在词尾' : 'word-finally';
+    }
+    if (c.leftKind === 'word_start' && c.rightKind === 'any') {
+      return locale === 'zh-CN' ? '在词首' : 'word-initially';
+    }
+    if (c.leftKind === 'any' && c.rightKind === 'any') {
+      return locale === 'zh-CN' ? '无条件' : 'unconditionally';
+    }
+    const leftTxt =
+      c.leftKind === 'any'
+        ? '*'
+        : c.leftKind === 'word_start'
+          ? '#'
+          : c.leftKind === 'vowel'
+            ? 'V'
+            : c.leftLiteral;
+    const rightTxt =
+      c.rightKind === 'any'
+        ? '*'
+        : c.rightKind === 'word_end'
+          ? '#'
+          : c.rightKind === 'vowel'
+            ? 'V'
+            : c.rightLiteral;
+    return locale === 'zh-CN' ? `在 ${leftTxt} _ ${rightTxt} 环境下` : `in ${leftTxt} _ ${rightTxt}`;
+  })();
+
+  if (c.action === 'delete') {
+    return locale === 'zh-CN'
+      ? `${pausePrefix}${envDesc}删除 /${c.target}/${vSuffix}`
+      : `${pausePrefix}Delete /${c.target}/ ${envDesc}${vSuffix}`;
+  }
+  if (c.action === 'insert') {
+    return locale === 'zh-CN'
+      ? `${pausePrefix}${envDesc}插入 /${c.replacement}/${vSuffix}`
+      : `${pausePrefix}Insert /${c.replacement}/ ${envDesc}${vSuffix}`;
+  }
+  return locale === 'zh-CN'
+    ? `${pausePrefix}${envDesc}将 /${c.target}/ 变为 /${c.replacement}/${vSuffix}`
+    : `${pausePrefix}Change /${c.target}/ to /${c.replacement}/ ${envDesc}${vSuffix}`;
+}

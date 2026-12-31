@@ -16,7 +16,14 @@
     createCandidateAdoptGuard,
     type CandidateAdoptOutcome,
   } from './lib/candidateAdopt';
-  import type { DraftFlushResult, DraftSaveRequest } from './lib/draftController';
+  import {
+    createDraftController,
+    decodeRuleDraft,
+    encodeRuleDraft,
+    type DraftControllerStatus,
+    type DraftSaveRequest,
+  } from './lib/draftController';
+  import { RULE_PRESETS } from './lib/ruleBuilder';
   import type { LexemeCommitOutcome, LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
   import {
@@ -73,34 +80,101 @@
   let diskConfirmed = $state(false);
   let notice = $state<{ tone: 'ok' | 'danger' | 'warn'; text: string } | null>(null);
 
-  // Explicit draft flush guard before switching projects or closing window (Step 2 / C17)
-  let activeDraftFlusher: {
-    flush: () => Promise<DraftFlushResult>;
-    isDirtyOrFailed: () => boolean;
-    discardDirty: () => void;
-  } | null = null;
+  // Session-lived rule draft state & controller (`3B01` / `3B02`): survives tab switches,
+  // preserves monotonic clientSeq, and drains latest edits before switching projects or closing window.
+  let ruleDraftDsl = $state('p -> b / V _ V');
+  let ruleDraftVowels = $state<string[]>([...RULE_PRESETS[0].config.vowels]);
+  let ruleDraftPaused = $state(false);
+  let recoverableRuleDraft = $state<{
+    ruleSource: string;
+    vowels: string[];
+    paused: boolean;
+  } | null>(null);
+  let ruleDraftStatus = $state<DraftControllerStatus>({
+    state: 'synced',
+    lastError: null,
+    pendingContent: null,
+  });
+
+  const ruleDraftController = createDraftController({
+    draftKey: 'rule_draft',
+    debounceMs: 2000,
+    maxWaitMs: 15000,
+    saveFn: (req) => handleSaveRuleDraft(req, true),
+    onStatusChange: (status) => {
+      ruleDraftStatus = status;
+    },
+  });
+
+  function updateSessionRuleDraft(next: {
+    ruleSource: string;
+    vowels: string[];
+    paused: boolean;
+  }) {
+    ruleDraftDsl = next.ruleSource;
+    ruleDraftVowels = [...next.vowels];
+    ruleDraftPaused = next.paused;
+    ruleDraftController.markDirty(
+      encodeRuleDraft({
+        ruleSource: ruleDraftDsl,
+        vowels: ruleDraftVowels,
+        paused: ruleDraftPaused,
+        order: 0,
+      }),
+    );
+  }
+
+  function handleRevertEditorToStagedB() {
+    const cand = snapshot?.tempCandidate;
+    if (!cand) return;
+    recoverableRuleDraft = {
+      ruleSource: ruleDraftDsl,
+      vowels: [...ruleDraftVowels],
+      paused: ruleDraftPaused,
+    };
+    updateSessionRuleDraft({
+      ruleSource: cand.ruleSource,
+      vowels: [...cand.vowels],
+      paused: cand.paused,
+    });
+  }
+
+  function handleRecoverPreRevertDraft() {
+    if (!recoverableRuleDraft) return;
+    const saved = recoverableRuleDraft;
+    recoverableRuleDraft = null;
+    updateSessionRuleDraft(saved);
+  }
+
+  async function handleManualSaveRuleDraft() {
+    if (!snapshot) return;
+    const encoded = encodeRuleDraft({
+      ruleSource: ruleDraftDsl,
+      vowels: ruleDraftVowels,
+      paused: ruleDraftPaused,
+      order: 0,
+    });
+    if (ruleDraftController.getLatestContent() !== encoded) {
+      ruleDraftController.markDirty(encoded);
+    }
+    const res = await ruleDraftController.flush();
+    if (res.ok) {
+      notice = { tone: 'ok', text: copy.noticeDraftSaved };
+    }
+  }
+
   let blockedTransition = $state<{
     pendingContent: string;
     proceed: () => Promise<void>;
   } | null>(null);
 
-  function registerDraftFlusher(
-    handle: {
-      flush: () => Promise<DraftFlushResult>;
-      isDirtyOrFailed: () => boolean;
-      discardDirty: () => void;
-    } | null,
-  ) {
-    activeDraftFlusher = handle;
-  }
-
   async function runAfterDraftFlush(proceed: () => Promise<void>): Promise<boolean> {
-    if (!activeDraftFlusher || !activeDraftFlusher.isDirtyOrFailed()) {
+    if (!ruleDraftController.isDirtyOrFailed()) {
       blockedTransition = null;
       await proceed();
       return true;
     }
-    const res = await activeDraftFlusher.flush();
+    const res = await ruleDraftController.flush();
     if (res.ok) {
       blockedTransition = null;
       await proceed();
@@ -133,7 +207,7 @@
   async function handleDiscardBlockedTransition() {
     if (!blockedTransition) return;
     const next = blockedTransition.proceed;
-    activeDraftFlusher?.discardDirty();
+    ruleDraftController.discardDirty();
     blockedTransition = null;
     await next();
   }
@@ -185,10 +259,6 @@
     { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
     { id: 'editions', label: copy.navEditions, icon: 'bookmark', count: snapshot?.editions.length },
   ]);
-
-  const activeDraftContent = $derived(
-    snapshot?.drafts.find((d) => d.key === 'rule_draft')?.content ?? 'p -> b / V _ V',
-  );
 
   function selectSection(next: SectionId) {
     activeSection = next;
@@ -313,9 +383,51 @@
     }
   }
 
+  function bindSessionRuleDraft(next: ProjectSnapshot) {
+    const token = next.sessionToken ?? 0;
+    const nextKey = `${next.projectId}:${token}`;
+    if (ruleDraftController.getBoundSessionKey() === nextKey) {
+      return;
+    }
+    const existing = next.drafts.find((d) => d.key === 'rule_draft');
+    const fallbackVowels =
+      next.stageRules[0]?.vowels.length
+        ? next.stageRules[0].vowels
+        : next.phonology.vowels.length
+          ? next.phonology.vowels
+          : [...RULE_PRESETS[0].config.vowels];
+    const initialRaw =
+      existing?.content ??
+      (next.stageRules[0]
+        ? encodeRuleDraft({
+            ruleSource: next.stageRules[0].ruleSource,
+            vowels: next.stageRules[0].vowels,
+            paused: !next.stageRules[0].active,
+            order: 0,
+          })
+        : null);
+    const decoded = decodeRuleDraft(initialRaw, fallbackVowels);
+    ruleDraftDsl = decoded.ruleSource;
+    ruleDraftVowels = [...decoded.vowels];
+    ruleDraftPaused = decoded.paused;
+    recoverableRuleDraft = null;
+    ruleDraftController.bindSession(
+      next.projectId,
+      token,
+      encodeRuleDraft({
+        ruleSource: ruleDraftDsl,
+        vowels: ruleDraftVowels,
+        paused: ruleDraftPaused,
+        order: 0,
+      }),
+      existing?.updatedAtSeq ?? 0,
+    );
+  }
+
   async function applySnapshot(next: ProjectSnapshot) {
     snapshot = next;
     diskConfirmed = true;
+    bindSessionRuleDraft(next);
     await syncWatched();
   }
 
@@ -411,6 +523,8 @@
       try {
         notice = null;
         await ipc.closeProject();
+        ruleDraftController.dispose();
+        recoverableRuleDraft = null;
         snapshot = null;
         watchedEvals = [];
         watchedEvalError = null;
@@ -809,10 +923,23 @@
     }
     try {
       if (!silent) notice = null;
-      await ipc.saveDraft(req.projectId, req.sessionToken, req.clientSeq, req.key, req.content);
-      // Only refresh snapshot if the same project session is still active
-      if (snapshot && snapshot.projectId === req.projectId && (snapshot.sessionToken ?? 0) === req.sessionToken) {
-        await refreshSnapshot();
+      const saved = await ipc.saveDraft(
+        req.projectId,
+        req.sessionToken,
+        req.clientSeq,
+        req.key,
+        req.content,
+      );
+      // Update only the persisted draft slot in place when the same session is still open;
+      // NEVER clobber newer local edits or trigger redundant full snapshot resets (`3B01`).
+      if (
+        snapshot &&
+        snapshot.projectId === req.projectId &&
+        (snapshot.sessionToken ?? 0) === req.sessionToken
+      ) {
+        const rest = snapshot.drafts.filter((d) => d.key !== saved.key);
+        snapshot = { ...snapshot, drafts: [...rest, saved] };
+        diskConfirmed = true;
       }
       if (!silent) notice = { tone: 'ok', text: copy.noticeDraftSaved };
     } catch (err) {
@@ -846,9 +973,19 @@
     }
   }
 
-  async function handleAdoptTempB(): Promise<CandidateAdoptOutcome | null> {
+  async function handleAdoptTempB(
+    expectedCandidateId?: string,
+    expectedCandidateDigest?: string,
+  ): Promise<CandidateAdoptOutcome | null> {
     if (!snapshot?.tempCandidate) return null;
     const cand = snapshot.tempCandidate;
+    if (
+      (expectedCandidateId && cand.id !== expectedCandidateId) ||
+      (expectedCandidateDigest && cand.digest !== expectedCandidateDigest)
+    ) {
+      notice = { tone: 'warn', text: copy.candidateStale };
+      return null;
+    }
     notice = null;
     const result = await candidateAdoptGuard.adopt(
       {
@@ -969,7 +1106,7 @@
         try {
           const win = getCurrentWindow();
           unlistenClose = await win.onCloseRequested(async (event) => {
-            if (!activeDraftFlusher || !activeDraftFlusher.isDirtyOrFailed()) {
+            if (!ruleDraftController.isDirtyOrFailed()) {
               return;
             }
             event.preventDefault();
@@ -985,6 +1122,7 @@
 
     return () => {
       unlistenClose?.();
+      ruleDraftController.dispose();
     };
   });
 </script>
@@ -1195,16 +1333,22 @@
           <RuleBuilder
             {locale}
             projectId={snapshot.projectId}
-            sessionToken={snapshot.sessionToken ?? 0}
             currentRevision={snapshot.currentRevision}
-            initialDraft={activeDraftContent}
+            ruleDsl={ruleDraftDsl}
+            ruleVowels={ruleDraftVowels}
+            rulePaused={ruleDraftPaused}
+            draftStatus={ruleDraftStatus}
+            hasRecoverableDraft={Boolean(recoverableRuleDraft)}
             tempCandidate={snapshot.tempCandidate}
             {adoptedRefreshLockRev}
-            onSaveDraft={handleSaveRuleDraft}
-            onRegisterDraftFlusher={registerDraftFlusher}
+            onDraftChange={updateSessionRuleDraft}
+            onSaveDraftNow={() => void handleManualSaveRuleDraft()}
+            onRetryDraftSave={() => void ruleDraftController.flush()}
+            onRevertToStagedB={handleRevertEditorToStagedB}
+            onRecoverPreRevertDraft={handleRecoverPreRevertDraft}
             onStartTempB={handleStartTempB}
             onDiscardTempB={handleDiscardTempB}
-            onAdoptTempB={() => void handleAdoptTempB()}
+            onAdoptTempB={(candId, candDigest) => void handleAdoptTempB(candId, candDigest)}
             onRetryAdoptRefresh={() => void handleRetryAdoptRefresh()}
             onJumpToLexeme={(id) => {
               const found = snapshot?.lexemes.find((l) => l.id === id);
