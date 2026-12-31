@@ -183,6 +183,7 @@ export interface WatchedPassageEval {
   watchSpelling: boolean;
   watchPronunciation: boolean;
   watchReferent: boolean;
+  missingOccurrence?: boolean;
   needsReview: boolean;
   currentSpelling: string;
   formalAPronunciation: string | null;
@@ -360,7 +361,22 @@ export interface HomophonyGroupDiff {
   baselineIncomplete: boolean;
 }
 
-export type ProjectEvolutionEntryStatus = 'changed' | 'unchanged' | 'missing_ipa' | 'eval_error';
+export type ProjectEvolutionEntryStatus =
+  | 'changed'
+  | 'unchanged'
+  | 'missing_ipa'
+  | 'needs_anchor_review'
+  | 'eval_error';
+
+export type AnchorResolutionNote =
+  | 'default_stage_start'
+  | 'explicit_stage_start'
+  | 'explicit_stage_end'
+  | 'aligned_event_anchor'
+  | 'paused_anchor_event'
+  | 'anchor_event_only_in_candidate_b'
+  | 'anchor_event_only_in_formal_a'
+  | 'anchor_event_deleted_in_both';
 
 export interface ProjectEvolutionRow {
   lexemeId: string;
@@ -377,6 +393,8 @@ export interface ProjectEvolutionRow {
   occurrenceCount: number;
   stepsB?: StepResult[];
   inNewHomophonyGroup?: boolean;
+  anchorResolution?: AnchorResolutionNote;
+  secondaryReasons?: string[];
 }
 
 export interface ProjectEvolutionReport {
@@ -384,6 +402,8 @@ export interface ProjectEvolutionReport {
   changedAVsB: number;
   unchangedAVsB: number;
   missingIpaCount: number;
+  needsAnchorReviewCount?: number;
+  missingIpaAnyCount?: number;
   evalErrorCount: number;
   retiredExcluded: number;
   formalARule: string | null;
@@ -394,13 +414,22 @@ export interface ProjectEvolutionReport {
   candidateBError: string | null;
   hasCandidateB: boolean;
   isApaDemo: boolean;
+  evaluatedFormalRevision?: string | null;
+  evaluatedCandidateId?: string | null;
+  evaluatedCandidateDigest?: string | null;
+  evaluatedVowels?: string[];
   formalAChain?: string[];
   candidateBChain?: string[];
   newHomophonyGroupCount?: number;
   newHomophonyPairCount?: number;
+  homophonyEvaluatedCount?: number;
   homophonyBaselineIncomplete?: boolean;
   homophonyGroups?: HomophonyGroupDiff[];
   watchedAlertCount?: number;
+  watchedEvals?: WatchedPassageEval[];
+  canonChecks?: CanonCheckOutcome[];
+  canonDeviationCount?: number;
+  canonUnknownCount?: number;
   rows: ProjectEvolutionRow[];
 }
 

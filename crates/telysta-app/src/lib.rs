@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use telysta_core::choices::{
     check_canon_constraints, evaluate_entry_in_stage, AuthorChoices, CanonCheckOutcome,
-    CanonConstraint, FormAttribute, FormValue,
+    CanonCheckStatus, CanonConstraint, FormAttribute, FormValue,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
@@ -16,8 +16,9 @@ use telysta_core::entity::{
 };
 use telysta_core::history::{FormationAnchor, HistoricalStage};
 use telysta_core::id::{
-    BlockId, ConstraintId, DocumentId, EditionId, EventId, LectId, LexemeId, OccurrenceId,
-    OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, StageId, WatchId,
+    BlockId, CandidateId, ConstraintId, DocumentId, EditionId, EventId, LectId, LexemeId,
+    OccurrenceId, OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, StageId,
+    WatchId,
 };
 use telysta_core::phonology::{
     generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
@@ -265,6 +266,8 @@ pub struct WatchedPassageEval {
     pub watch_spelling: bool,
     pub watch_pronunciation: bool,
     pub watch_referent: bool,
+    #[serde(default)]
+    pub missing_occurrence: bool,
     pub needs_review: bool,
     pub current_spelling: String,
     pub formal_a_pronunciation: Option<String>,
@@ -303,44 +306,40 @@ fn find_char_span(haystack: &str, needle: &str, nth: usize) -> (Option<u32>, Opt
     (None, None)
 }
 
-fn eval_ipa_with_rule(
-    phonology: &PhonologyProfile,
-    underlying: Option<&str>,
-    rule_source: Option<&str>,
-    vowels: &[String],
-    active: bool,
-) -> Result<Option<String>, String> {
-    let Some(raw) = underlying.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let tokens = phonology.segment_ipa(raw);
-    if tokens.is_empty() {
-        return Ok(None);
-    }
-    if !active {
-        return Ok(Some(tokens.join(" ")));
-    }
-    let Some(src) = rule_source else {
-        return Ok(Some(tokens.join(" ")));
-    };
-    let vowel_set: BTreeSet<String> = vowels
+fn canonical_vowels(vowels: &[String]) -> Vec<String> {
+    let set: BTreeSet<String> = vowels
         .iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    match SoundChangeRule::parse_minimal(
-        RuleId::new("rul_watch").unwrap(),
-        EventId::new("evt_watch").unwrap(),
-        src,
-        &vowel_set,
-    ) {
-        Ok(rule) => Ok(Some(rule.apply(&tokens).output.join(" "))),
-        Err(diag) => Err(diag
-            .params
-            .get("detail")
-            .cloned()
-            .unwrap_or_else(|| "rule_parse_error".into())),
+    set.into_iter().collect()
+}
+
+fn fnv1a_64_hex(bytes: &[u8]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
     }
+    format!("live:{hash:016x}")
+}
+
+fn compute_live_chain_digest(rev: &RevisionId, chain: &CandidateChainOverride) -> String {
+    let payload = serde_json::json!({
+        "rev": rev.as_str(),
+        "steps": chain.steps.iter().map(|s| {
+            serde_json::json!({
+                "label": s.label,
+                "ruleSource": s.rule_source.trim(),
+                "vowels": canonical_vowels(&s.vowels),
+                "paused": s.paused,
+                "eventId": s.event_id.as_ref().map(|e| e.as_str()),
+            })
+        }).collect::<Vec<_>>(),
+        "anchors": chain.lexeme_anchors,
+    });
+    let serialized = serde_json::to_vec(&payload).unwrap_or_default();
+    fnv1a_64_hex(&serialized)
 }
 
 /// Optional live candidate override supplied by the Evolution workspace before staging B.
@@ -402,7 +401,23 @@ pub enum ProjectEvolutionEntryStatus {
     Changed,
     Unchanged,
     MissingIpa,
+    NeedsAnchorReview,
     EvalError,
+}
+
+/// Exact bilateral anchor resolution classification across Formal A and Candidate B (`3B09`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorResolutionNote {
+    #[default]
+    DefaultStageStart,
+    ExplicitStageStart,
+    ExplicitStageEnd,
+    AlignedEventAnchor,
+    PausedAnchorEvent,
+    AnchorEventOnlyInCandidateB,
+    AnchorEventOnlyInFormalA,
+    AnchorEventDeletedInBoth,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +441,12 @@ pub struct ProjectEvolutionRow {
     /// True when this lexeme participates in at least one strictly new A -> B homophony pair.
     #[serde(default)]
     pub in_new_homophony_group: bool,
+    /// Exact bilateral anchor classification for this lexeme (`3B09`).
+    #[serde(default)]
+    pub anchor_resolution: AnchorResolutionNote,
+    /// Secondary reasons preserved when a higher-priority status (e.g. `NeedsAnchorReview`) takes precedence.
+    #[serde(default)]
+    pub secondary_reasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -435,6 +456,10 @@ pub struct ProjectEvolutionReport {
     pub changed_a_vs_b: usize,
     pub unchanged_a_vs_b: usize,
     pub missing_ipa_count: usize,
+    #[serde(default)]
+    pub needs_anchor_review_count: usize,
+    #[serde(default)]
+    pub missing_ipa_any_count: usize,
     pub eval_error_count: usize,
     pub retired_excluded: usize,
     pub formal_a_rule: Option<String>,
@@ -446,6 +471,14 @@ pub struct ProjectEvolutionReport {
     pub has_candidate_b: bool,
     pub is_apa_demo: bool,
     #[serde(default)]
+    pub evaluated_formal_revision: Option<RevisionId>,
+    #[serde(default)]
+    pub evaluated_candidate_id: Option<CandidateId>,
+    #[serde(default)]
+    pub evaluated_candidate_digest: Option<String>,
+    #[serde(default)]
+    pub evaluated_vowels: Vec<String>,
+    #[serde(default)]
     pub formal_a_chain: Vec<String>,
     #[serde(default)]
     pub candidate_b_chain: Vec<String>,
@@ -454,11 +487,21 @@ pub struct ProjectEvolutionReport {
     #[serde(default)]
     pub new_homophony_pair_count: usize,
     #[serde(default)]
+    pub homophony_evaluated_count: usize,
+    #[serde(default)]
     pub homophony_baseline_incomplete: bool,
     #[serde(default)]
     pub homophony_groups: Vec<HomophonyGroupDiff>,
     #[serde(default)]
     pub watched_alert_count: usize,
+    #[serde(default)]
+    pub watched_evals: Vec<WatchedPassageEval>,
+    #[serde(default)]
+    pub canon_checks: Vec<CanonCheckOutcome>,
+    #[serde(default)]
+    pub canon_deviation_count: usize,
+    #[serde(default)]
+    pub canon_unknown_count: usize,
     pub rows: Vec<ProjectEvolutionRow>,
 }
 
@@ -571,12 +614,32 @@ pub fn evaluate_project_evolution_on_snapshot(
     evaluate_project_chain_evolution_on_snapshot(snap, chain.as_ref())
 }
 
-/// Unified, zero-IO multi-step project-scoped Formal A vs Candidate B chain evaluator with
-/// strictly new-pair homophony detection (`Step 11`, `A06`, `C07`, `C15`, `C21`).
-pub fn evaluate_project_chain_evolution_on_snapshot(
+/// Compiled single-context pair of Formal A and Candidate B stages (`3B07`, `3B09`).
+/// Shared across lexicon row evaluation, watched passages, homophony diff, and Canon checks
+/// so every surface observes the EXACT same rules, anchors, and error states.
+struct CompiledEvolutionContext {
+    stage_a: HistoricalStage,
+    variant_a: VariantRuleSet,
+    formal_a_rule: Option<String>,
+    formal_a_active: bool,
+    formal_a_chain: Vec<String>,
+    formal_a_error: Option<String>,
+    stage_b: HistoricalStage,
+    variant_b: VariantRuleSet,
+    candidate_b_rule: Option<String>,
+    candidate_b_active: bool,
+    candidate_b_chain: Vec<String>,
+    candidate_b_error: Option<String>,
+    has_candidate_b: bool,
+    evaluated_candidate_id: Option<CandidateId>,
+    evaluated_candidate_digest: Option<String>,
+    evaluated_vowels: Vec<String>,
+}
+
+fn compile_evolution_context(
     snap: &ProjectSnapshot,
     candidate_chain: Option<&CandidateChainOverride>,
-) -> ProjectEvolutionReport {
+) -> CompiledEvolutionContext {
     let lect = LectId::new("lct_project_main").unwrap();
 
     // 1. Compile Formal A chain from ALL `snap.stage_rules` in order.
@@ -622,19 +685,48 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
     let formal_a_rule = formal_cfg.map(|r| r.rule_source.clone());
     let formal_a_active = snap.stage_rules.iter().any(|r| r.active);
 
-    // 2. Compile Candidate B chain from explicit override OR persisted `snap.temp_candidate`.
-    let owned_steps: Option<Vec<CandidateChainStep>> = if let Some(chain) = candidate_chain {
-        Some(chain.steps.clone())
-    } else {
-        snap.temp_candidate.as_ref().map(|temp| {
-            vec![CandidateChainStep {
+    // 2. Compile Candidate B chain from explicit override OR persisted `snap.temp_candidate`,
+    //    and bind exact `(evaluated_candidate_id, evaluated_candidate_digest)` identity (`3B07`/`3B08`).
+    let (owned_steps, evaluated_candidate_id, evaluated_candidate_digest): (
+        Option<Vec<CandidateChainStep>>,
+        Option<CandidateId>,
+        Option<String>,
+    ) = if let Some(chain) = candidate_chain {
+        let matched_staged = snap.temp_candidate.as_ref().and_then(|temp| {
+            if chain.steps.len() == 1 && chain.lexeme_anchors.is_empty() {
+                let s0 = &chain.steps[0];
+                if s0.event_id.is_none()
+                    && s0.rule_source.trim() == temp.rule_source.trim()
+                    && s0.paused == temp.paused
+                    && canonical_vowels(&s0.vowels) == canonical_vowels(&temp.vowels)
+                {
+                    return Some((temp.id.clone(), temp.digest.clone()));
+                }
+            }
+            None
+        });
+        match matched_staged {
+            Some((cid, dig)) => (Some(chain.steps.clone()), Some(cid), Some(dig)),
+            None => (
+                Some(chain.steps.clone()),
+                None,
+                Some(compute_live_chain_digest(&snap.current_revision, chain)),
+            ),
+        }
+    } else if let Some(temp) = snap.temp_candidate.as_ref() {
+        (
+            Some(vec![CandidateChainStep {
                 label: temp.label.clone(),
                 rule_source: temp.rule_source.clone(),
                 vowels: temp.vowels.clone(),
                 paused: temp.paused,
                 event_id: None,
-            }]
-        })
+            }]),
+            Some(temp.id.clone()),
+            Some(temp.digest.clone()),
+        )
+    } else {
+        (None, None, None)
     };
     let has_candidate_b = owned_steps.is_some();
 
@@ -646,11 +738,15 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
     let mut candidate_b_error: Option<String> = None;
     let mut candidate_b_rule: Option<String> = None;
     let mut candidate_b_active = false;
+    let mut evaluated_vowels_set: BTreeSet<String> = BTreeSet::new();
 
     if let Some(steps) = owned_steps.as_ref() {
         candidate_b_rule = steps.first().map(|s| s.rule_source.clone());
         candidate_b_active = steps.iter().any(|s| !s.paused);
         for (idx, step) in steps.iter().enumerate() {
+            for v in canonical_vowels(&step.vowels) {
+                evaluated_vowels_set.insert(v);
+            }
             let evt = step
                 .event_id
                 .clone()
@@ -677,12 +773,360 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                 }
             }
         }
+    } else if let Some(first_a) = snap.stage_rules.first() {
+        for v in canonical_vowels(&first_a.vowels) {
+            evaluated_vowels_set.insert(v);
+        }
     }
     let variant_b = VariantRuleSet {
         rules: variant_b_rules,
         paused_events: variant_b_paused,
     };
 
+    CompiledEvolutionContext {
+        stage_a,
+        variant_a,
+        formal_a_rule,
+        formal_a_active,
+        formal_a_chain,
+        formal_a_error,
+        stage_b,
+        variant_b,
+        candidate_b_rule,
+        candidate_b_active,
+        candidate_b_chain,
+        candidate_b_error,
+        has_candidate_b,
+        evaluated_candidate_id,
+        evaluated_candidate_digest,
+        evaluated_vowels: evaluated_vowels_set.into_iter().collect(),
+    }
+}
+
+fn classify_bilateral_anchor(
+    raw_anchor: Option<&FormationAnchor>,
+    ctx: &CompiledEvolutionContext,
+) -> AnchorResolutionNote {
+    match raw_anchor {
+        None => AnchorResolutionNote::DefaultStageStart,
+        Some(FormationAnchor::StageStart) => AnchorResolutionNote::ExplicitStageStart,
+        Some(FormationAnchor::StageEnd) => AnchorResolutionNote::ExplicitStageEnd,
+        Some(FormationAnchor::Before(evt)) | Some(FormationAnchor::After(evt)) => {
+            let in_a = ctx.stage_a.event_order.contains(evt);
+            let in_b = if ctx.has_candidate_b {
+                ctx.stage_b.event_order.contains(evt)
+            } else {
+                in_a
+            };
+            match (in_a, in_b) {
+                (true, true) => {
+                    let paused_a = ctx.variant_a.paused_events.contains(evt);
+                    let paused_b = ctx.has_candidate_b && ctx.variant_b.paused_events.contains(evt);
+                    if paused_a || paused_b {
+                        AnchorResolutionNote::PausedAnchorEvent
+                    } else {
+                        AnchorResolutionNote::AlignedEventAnchor
+                    }
+                }
+                (false, true) => AnchorResolutionNote::AnchorEventOnlyInCandidateB,
+                (true, false) => AnchorResolutionNote::AnchorEventOnlyInFormalA,
+                (false, false) => AnchorResolutionNote::AnchorEventDeletedInBoth,
+            }
+        }
+    }
+}
+
+fn is_anchor_broken(note: AnchorResolutionNote) -> bool {
+    matches!(
+        note,
+        AnchorResolutionNote::AnchorEventOnlyInCandidateB
+            | AnchorResolutionNote::AnchorEventOnlyInFormalA
+            | AnchorResolutionNote::AnchorEventDeletedInBoth
+    )
+}
+
+#[derive(Debug, Clone)]
+struct LexemeContextPron {
+    formal_a_segs: Option<Vec<String>>,
+    formal_a_err: Option<String>,
+    cand_b_segs: Option<Vec<String>>,
+    cand_b_err: Option<String>,
+}
+
+fn eval_single_lexeme_pron_in_context(
+    snap: &ProjectSnapshot,
+    lex: &Lexeme,
+    raw_anchor: Option<&FormationAnchor>,
+    ctx: &CompiledEvolutionContext,
+    choices: &AuthorChoices,
+) -> LexemeContextPron {
+    let underlying = lex
+        .underlying_ipa
+        .as_deref()
+        .map(|raw| snap.phonology.segment_ipa(raw))
+        .unwrap_or_default();
+    let anchor_note = classify_bilateral_anchor(raw_anchor, ctx);
+    let anchor = raw_anchor.cloned().unwrap_or(FormationAnchor::StageStart);
+
+    if underlying.is_empty() {
+        return LexemeContextPron {
+            formal_a_segs: None,
+            formal_a_err: is_anchor_broken(anchor_note).then(|| "anchor_needs_reanchor".into()),
+            cand_b_segs: None,
+            cand_b_err: (ctx.has_candidate_b && is_anchor_broken(anchor_note))
+                .then(|| "anchor_needs_reanchor".into()),
+        };
+    }
+
+    let (formal_a_segs, formal_a_err) = if let Some(err) = ctx.formal_a_error.as_ref() {
+        (None, Some(err.clone()))
+    } else if matches!(
+        anchor_note,
+        AnchorResolutionNote::AnchorEventOnlyInCandidateB
+            | AnchorResolutionNote::AnchorEventDeletedInBoth
+    ) {
+        (None, Some("anchor_needs_reanchor".into()))
+    } else {
+        match evaluate_entry_in_stage(
+            &lex.id,
+            &lex.citation_spelling,
+            Some(&underlying),
+            &anchor,
+            &ctx.stage_a,
+            &ctx.variant_a,
+            choices,
+        ) {
+            Ok(res) => (res.predicted_pronunciation, None),
+            Err(diag) => (
+                None,
+                Some(
+                    diag.params
+                        .get("detail")
+                        .cloned()
+                        .unwrap_or_else(|| "eval_error".into()),
+                ),
+            ),
+        }
+    };
+
+    let (cand_b_segs, cand_b_err) = if !ctx.has_candidate_b {
+        (None, None)
+    } else if let Some(err) = ctx.candidate_b_error.as_ref() {
+        (None, Some(err.clone()))
+    } else if matches!(
+        anchor_note,
+        AnchorResolutionNote::AnchorEventOnlyInFormalA
+            | AnchorResolutionNote::AnchorEventDeletedInBoth
+    ) {
+        (None, Some("anchor_needs_reanchor".into()))
+    } else {
+        match evaluate_entry_in_stage(
+            &lex.id,
+            &lex.citation_spelling,
+            Some(&underlying),
+            &anchor,
+            &ctx.stage_b,
+            &ctx.variant_b,
+            choices,
+        ) {
+            Ok(res) => (res.predicted_pronunciation, None),
+            Err(diag) => (
+                None,
+                Some(
+                    diag.params
+                        .get("detail")
+                        .cloned()
+                        .unwrap_or_else(|| "eval_error".into()),
+                ),
+            ),
+        }
+    };
+
+    LexemeContextPron {
+        formal_a_segs,
+        formal_a_err,
+        cand_b_segs,
+        cand_b_err,
+    }
+}
+
+fn evaluate_watched_passages_in_context(
+    snap: &ProjectSnapshot,
+    ctx: &CompiledEvolutionContext,
+    lexeme_anchors: &BTreeMap<LexemeId, FormationAnchor>,
+    precomputed: &BTreeMap<LexemeId, LexemeContextPron>,
+    choices: &AuthorChoices,
+) -> Vec<WatchedPassageEval> {
+    snap.watched_passages
+        .iter()
+        .map(|w| {
+            let Some(occ) = snap.occurrences.iter().find(|o| o.id == w.occurrence_id) else {
+                // `3B07`: NEVER silently drop a watched passage whose occurrence was deleted!
+                return WatchedPassageEval {
+                    watch_id: w.id.clone(),
+                    occurrence_id: w.occurrence_id.clone(),
+                    label: w.label.clone(),
+                    watch_spelling: w.watch_spelling,
+                    watch_pronunciation: w.watch_pronunciation,
+                    watch_referent: w.watch_referent,
+                    missing_occurrence: true,
+                    needs_review: true,
+                    current_spelling: String::new(),
+                    formal_a_pronunciation: None,
+                    temp_b_pronunciation: None,
+                    formal_a_eval_error: None,
+                    temp_b_eval_error: None,
+                    current_referent_id: None,
+                    spelling_changed: w.watch_spelling,
+                    pronunciation_changed_vs_baseline: w.watch_pronunciation,
+                    pronunciation_differs_a_vs_b: false,
+                    referent_changed: w.watch_referent,
+                    any_watched_alert: true,
+                };
+            };
+
+            let pron = match occ.lexeme_id.as_ref() {
+                None => LexemeContextPron {
+                    formal_a_segs: None,
+                    formal_a_err: None,
+                    cand_b_segs: None,
+                    cand_b_err: None,
+                },
+                Some(lid) => {
+                    if let Some(hit) = precomputed.get(lid) {
+                        hit.clone()
+                    } else if let Some(lex) = snap.lexemes.iter().find(|l| &l.id == lid) {
+                        eval_single_lexeme_pron_in_context(
+                            snap,
+                            lex,
+                            lexeme_anchors.get(lid),
+                            ctx,
+                            choices,
+                        )
+                    } else {
+                        LexemeContextPron {
+                            formal_a_segs: None,
+                            formal_a_err: None,
+                            cand_b_segs: None,
+                            cand_b_err: None,
+                        }
+                    }
+                }
+            };
+
+            let formal_a_pron = pron
+                .formal_a_segs
+                .as_ref()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.join(" "));
+            let temp_b_pron = pron
+                .cand_b_segs
+                .as_ref()
+                .filter(|s| !s.is_empty())
+                .map(|s| s.join(" "));
+
+            let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
+            let pron_eval_failed =
+                w.watch_pronunciation && (pron.formal_a_err.is_some() || pron.cand_b_err.is_some());
+            let pronunciation_changed_vs_baseline = w.watch_pronunciation
+                && pron.formal_a_err.is_none()
+                && formal_a_pron != w.baseline_pronunciation;
+            let pronunciation_differs_a_vs_b = w.watch_pronunciation
+                && pron.formal_a_err.is_none()
+                && pron.cand_b_err.is_none()
+                && temp_b_pron.is_some()
+                && temp_b_pron != formal_a_pron;
+            let referent_changed = w.watch_referent && occ.referent_id != w.baseline_referent_id;
+            let any_watched_alert = occ.needs_review
+                || spelling_changed
+                || pron_eval_failed
+                || pronunciation_changed_vs_baseline
+                || pronunciation_differs_a_vs_b
+                || referent_changed;
+
+            WatchedPassageEval {
+                watch_id: w.id.clone(),
+                occurrence_id: w.occurrence_id.clone(),
+                label: w.label.clone(),
+                watch_spelling: w.watch_spelling,
+                watch_pronunciation: w.watch_pronunciation,
+                watch_referent: w.watch_referent,
+                missing_occurrence: false,
+                needs_review: occ.needs_review,
+                current_spelling: occ.surface.clone(),
+                formal_a_pronunciation: formal_a_pron,
+                temp_b_pronunciation: temp_b_pron,
+                formal_a_eval_error: pron.formal_a_err,
+                temp_b_eval_error: pron.cand_b_err,
+                current_referent_id: occ.referent_id.clone(),
+                spelling_changed,
+                pronunciation_changed_vs_baseline,
+                pronunciation_differs_a_vs_b,
+                referent_changed,
+                any_watched_alert,
+            }
+        })
+        .collect()
+}
+
+fn evaluate_canon_checks_in_context(
+    snap: &ProjectSnapshot,
+    ctx: &CompiledEvolutionContext,
+    lexeme_anchors: &BTreeMap<LexemeId, FormationAnchor>,
+    precomputed: &BTreeMap<LexemeId, LexemeContextPron>,
+    choices: &AuthorChoices,
+) -> Vec<CanonCheckOutcome> {
+    let mut out = Vec::new();
+    for rule in &snap.canon_rules {
+        let occ = snap.occurrences.iter().find(|o| o.id == rule.occurrence_id);
+        let actual_spelling = occ.map(|o| o.surface.as_str());
+        let actual_pron: Option<Vec<String>> = occ.and_then(|o| {
+            let lid = o.lexeme_id.as_ref()?;
+            let pron = if let Some(hit) = precomputed.get(lid) {
+                hit.clone()
+            } else {
+                let lex = snap.lexemes.iter().find(|l| &l.id == lid)?;
+                eval_single_lexeme_pron_in_context(snap, lex, lexeme_anchors.get(lid), ctx, choices)
+            };
+            if ctx.has_candidate_b {
+                if pron.cand_b_err.is_some() {
+                    None
+                } else {
+                    pron.cand_b_segs
+                }
+            } else if pron.formal_a_err.is_some() {
+                None
+            } else {
+                pron.formal_a_segs
+            }
+        });
+
+        let expected = match rule.attribute {
+            FormAttribute::Spelling => FormValue::Spelling(rule.expected_text.clone()),
+            FormAttribute::Pronunciation => {
+                FormValue::Pronunciation(snap.phonology.segment_ipa(&rule.expected_text))
+            }
+        };
+        let constraint = CanonConstraint {
+            id: rule.id.clone(),
+            target_label: actual_spelling.unwrap_or("").to_string(),
+            expected,
+        };
+        let outcomes =
+            check_canon_constraints(&[constraint], actual_spelling, actual_pron.as_deref());
+        out.extend(outcomes);
+    }
+    out
+}
+
+/// Unified, zero-IO multi-step project-scoped Formal A vs Candidate B chain evaluator with
+/// strictly new-pair homophony detection, single-context watched passages & Canon checks,
+/// and strict 8-case bilateral anchor semantics (`Step 11`, `3B07`, `3B08`, `3B09`).
+pub fn evaluate_project_chain_evolution_on_snapshot(
+    snap: &ProjectSnapshot,
+    candidate_chain: Option<&CandidateChainOverride>,
+) -> ProjectEvolutionReport {
+    let ctx = compile_evolution_context(snap, candidate_chain);
     let empty_anchors: BTreeMap<LexemeId, FormationAnchor> = BTreeMap::new();
     let lexeme_anchors = candidate_chain
         .map(|c| &c.lexeme_anchors)
@@ -722,9 +1166,12 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
 
     let choices = AuthorChoices::default();
     let mut rows = Vec::new();
+    let mut precomputed_prons: BTreeMap<LexemeId, LexemeContextPron> = BTreeMap::new();
     let mut changed_a_vs_b = 0usize;
     let mut unchanged_a_vs_b = 0usize;
     let mut missing_ipa_count = 0usize;
+    let mut needs_anchor_review_count = 0usize;
+    let mut missing_ipa_any_count = 0usize;
     let mut eval_error_count = 0usize;
     let mut retired_excluded = 0usize;
 
@@ -744,8 +1191,117 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
             .map(|raw| snap.phonology.segment_ipa(raw))
             .unwrap_or_default();
 
+        let raw_anchor = lexeme_anchors.get(&lex.id);
+        let anchor_note = classify_bilateral_anchor(raw_anchor, &ctx);
+        let anchor_broken = is_anchor_broken(anchor_note);
+        let anchor = raw_anchor.cloned().unwrap_or(FormationAnchor::StageStart);
+
+        // `3B09` Case 5/6/7/8: Bilateral anchor anomaly ALWAYS takes precedence over `MissingIpa`
+        // (and NEVER falls back silently to `StageStart` on the missing side!).
+        if anchor_broken {
+            needs_anchor_review_count += 1;
+            let mut secondary_reasons = Vec::new();
+            let (formal_a_segments, formal_a_err, candidate_b_segments, cand_b_err, steps_b) =
+                if underlying_segments.is_empty() {
+                    missing_ipa_any_count += 1;
+                    secondary_reasons.push("missing_ipa".into());
+                    (
+                        None,
+                        Some("anchor_needs_reanchor".into()),
+                        None,
+                        ctx.has_candidate_b.then(|| "anchor_needs_reanchor".into()),
+                        Vec::new(),
+                    )
+                } else {
+                    let (a_segs, a_err) = if let Some(err) = ctx.formal_a_error.as_ref() {
+                        (None, Some(err.clone()))
+                    } else if matches!(anchor_note, AnchorResolutionNote::AnchorEventOnlyInFormalA)
+                    {
+                        match evaluate_entry_in_stage(
+                            &lex.id,
+                            &lex.citation_spelling,
+                            Some(&underlying_segments),
+                            &anchor,
+                            &ctx.stage_a,
+                            &ctx.variant_a,
+                            &choices,
+                        ) {
+                            Ok(res) => (res.predicted_pronunciation, None),
+                            Err(_) => (None, Some("eval_error".into())),
+                        }
+                    } else {
+                        (None, Some("anchor_needs_reanchor".into()))
+                    };
+
+                    let (b_segs, b_err, b_steps) = if !ctx.has_candidate_b {
+                        (None, None, Vec::new())
+                    } else if let Some(err) = ctx.candidate_b_error.as_ref() {
+                        (None, Some(err.clone()), Vec::new())
+                    } else if matches!(
+                        anchor_note,
+                        AnchorResolutionNote::AnchorEventOnlyInCandidateB
+                    ) {
+                        match evaluate_entry_in_stage(
+                            &lex.id,
+                            &lex.citation_spelling,
+                            Some(&underlying_segments),
+                            &anchor,
+                            &ctx.stage_b,
+                            &ctx.variant_b,
+                            &choices,
+                        ) {
+                            Ok(res) => (res.predicted_pronunciation, None, res.steps),
+                            Err(_) => (None, Some("eval_error".into()), Vec::new()),
+                        }
+                    } else {
+                        (None, Some("anchor_needs_reanchor".into()), Vec::new())
+                    };
+                    (a_segs, a_err, b_segs, b_err, b_steps)
+                };
+
+            precomputed_prons.insert(
+                lex.id.clone(),
+                LexemeContextPron {
+                    formal_a_segs: formal_a_segments.clone(),
+                    formal_a_err,
+                    cand_b_segs: candidate_b_segments.clone(),
+                    cand_b_err,
+                },
+            );
+
+            rows.push(ProjectEvolutionRow {
+                lexeme_id: lex.id.clone(),
+                citation_spelling: lex.citation_spelling.clone(),
+                short_gloss_zh,
+                short_gloss_en,
+                underlying_segments,
+                formal_a_segments,
+                candidate_b_segments,
+                differs_a_vs_b: false,
+                status: ProjectEvolutionEntryStatus::NeedsAnchorReview,
+                changed_indices_b: Vec::new(),
+                non_match_reason_b: None,
+                occurrence_count,
+                steps_b,
+                in_new_homophony_group: false,
+                anchor_resolution: anchor_note,
+                secondary_reasons,
+            });
+            continue;
+        }
+
         if underlying_segments.is_empty() {
             missing_ipa_count += 1;
+            missing_ipa_any_count += 1;
+            precomputed_prons.insert(
+                lex.id.clone(),
+                LexemeContextPron {
+                    formal_a_segs: None,
+                    formal_a_err: None,
+                    cand_b_segs: None,
+                    cand_b_err: None,
+                },
+            );
             rows.push(ProjectEvolutionRow {
                 lexeme_id: lex.id.clone(),
                 citation_spelling: lex.citation_spelling.clone(),
@@ -761,40 +1317,36 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                 occurrence_count,
                 steps_b: Vec::new(),
                 in_new_homophony_group: false,
+                anchor_resolution: anchor_note,
+                secondary_reasons: Vec::new(),
             });
             continue;
         }
 
-        let anchor = lexeme_anchors
-            .get(&lex.id)
-            .cloned()
-            .unwrap_or(FormationAnchor::StageStart);
-
-        // Formal A evaluation (honoring FormationAnchor and execution budget).
-        let (formal_a_segments, formal_a_entry_err) = if formal_a_error.is_some() {
-            (None, true)
+        // Formal A evaluation using the exact resolved bilateral anchor.
+        let (formal_a_segments, formal_a_entry_err) = if let Some(err) = ctx.formal_a_error.as_ref()
+        {
+            (None, Some(err.clone()))
         } else {
-            let anchor_a = match &anchor {
-                FormationAnchor::StageStart | FormationAnchor::StageEnd => anchor.clone(),
-                FormationAnchor::Before(evt) | FormationAnchor::After(evt) => {
-                    if stage_a.event_order.contains(evt) {
-                        anchor.clone()
-                    } else {
-                        FormationAnchor::StageStart
-                    }
-                }
-            };
             match evaluate_entry_in_stage(
                 &lex.id,
                 &lex.citation_spelling,
                 Some(&underlying_segments),
-                &anchor_a,
-                &stage_a,
-                &variant_a,
+                &anchor,
+                &ctx.stage_a,
+                &ctx.variant_a,
                 &choices,
             ) {
-                Ok(res) => (res.predicted_pronunciation, false),
-                Err(_) => (None, true),
+                Ok(res) => (res.predicted_pronunciation, None),
+                Err(diag) => (
+                    None,
+                    Some(
+                        diag.params
+                            .get("detail")
+                            .cloned()
+                            .unwrap_or_else(|| "eval_error".into()),
+                    ),
+                ),
             }
         };
 
@@ -805,21 +1357,27 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
             non_match_reason_b,
             steps_b,
             cand_b_entry_err,
-        ) = if !has_candidate_b {
+            watch_cand_b_segs,
+            watch_cand_b_err,
+        ) = if !ctx.has_candidate_b {
             (
                 formal_a_segments.clone(),
                 Vec::new(),
                 None,
                 Vec::new(),
-                formal_a_entry_err,
+                formal_a_entry_err.clone(),
+                None,
+                None,
             )
-        } else if candidate_b_error.is_some() {
+        } else if let Some(err) = ctx.candidate_b_error.as_ref() {
             (
                 None,
                 Vec::new(),
                 Some(NonMatchReason::PausedByBrokenDraft),
                 Vec::new(),
-                true,
+                Some(err.clone()),
+                None,
+                Some(err.clone()),
             )
         } else {
             match evaluate_entry_in_stage(
@@ -827,8 +1385,8 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                 &lex.citation_spelling,
                 Some(&underlying_segments),
                 &anchor,
-                &stage_b,
-                &variant_b,
+                &ctx.stage_b,
+                &ctx.variant_b,
                 &choices,
             ) {
                 Ok(res) => {
@@ -837,31 +1395,54 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                         .iter()
                         .rev()
                         .find_map(|s| s.non_match_reason.clone());
+                    let b_pron = res.predicted_pronunciation.clone();
                     (
                         res.predicted_pronunciation,
                         res.changed_indices_summary,
                         reason,
                         res.steps,
-                        false,
+                        None,
+                        b_pron,
+                        None,
                     )
                 }
-                Err(_) => (
-                    None,
-                    Vec::new(),
-                    Some(NonMatchReason::PausedByBrokenDraft),
-                    Vec::new(),
-                    true,
-                ),
+                Err(diag) => {
+                    let detail = diag
+                        .params
+                        .get("detail")
+                        .cloned()
+                        .unwrap_or_else(|| "eval_error".into());
+                    (
+                        None,
+                        Vec::new(),
+                        Some(NonMatchReason::PausedByBrokenDraft),
+                        Vec::new(),
+                        Some(detail.clone()),
+                        None,
+                        Some(detail),
+                    )
+                }
             }
         };
 
-        let (status, differs_a_vs_b) = if formal_a_error.is_some()
-            || formal_a_entry_err
-            || (has_candidate_b && (candidate_b_error.is_some() || cand_b_entry_err))
+        precomputed_prons.insert(
+            lex.id.clone(),
+            LexemeContextPron {
+                formal_a_segs: formal_a_segments.clone(),
+                formal_a_err: formal_a_entry_err.clone(),
+                cand_b_segs: watch_cand_b_segs,
+                cand_b_err: watch_cand_b_err,
+            },
+        );
+
+        let (status, differs_a_vs_b) = if ctx.formal_a_error.is_some()
+            || formal_a_entry_err.is_some()
+            || (ctx.has_candidate_b
+                && (ctx.candidate_b_error.is_some() || cand_b_entry_err.is_some()))
         {
             eval_error_count += 1;
             (ProjectEvolutionEntryStatus::EvalError, false)
-        } else if has_candidate_b && formal_a_segments != candidate_b_segments {
+        } else if ctx.has_candidate_b && formal_a_segments != candidate_b_segments {
             changed_a_vs_b += 1;
             (ProjectEvolutionEntryStatus::Changed, true)
         } else {
@@ -884,24 +1465,54 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
             occurrence_count,
             steps_b,
             in_new_homophony_group: false,
+            anchor_resolution: anchor_note,
+            secondary_reasons: Vec::new(),
         });
     }
 
     // 3. Strictly new-pair homophony calculation (A -> B).
     //    - Counts each active non-retired LexemeId ONCE (polysemy never self-collides).
-    //    - Excludes MissingIpa and EvalError entries from homophony buckets.
-    //    - Never claims "0 conflicts" silently when formal_a_error / candidate_b_error / eval_error > 0.
-    let mut homophony_baseline_incomplete =
-        formal_a_error.is_some() || candidate_b_error.is_some() || eval_error_count > 0;
+    //    - Excludes MissingIpa, NeedsAnchorReview, and EvalError from homophony buckets.
+    //    - Intentional MissingIpa is disclosed via `homophony_evaluated_count / active_total`
+    //      (never forces fabricating IPA); broken rules or broken anchors flag
+    //      `homophony_baseline_incomplete = true` to block adoption.
+    let mut homophony_baseline_incomplete = ctx.formal_a_error.is_some()
+        || ctx.candidate_b_error.is_some()
+        || eval_error_count > 0
+        || needs_anchor_review_count > 0;
     let mut homophony_groups: Vec<HomophonyGroupDiff> = Vec::new();
     let mut new_homophony_lexemes: BTreeSet<LexemeId> = BTreeSet::new();
+    let mut homophony_evaluated_count = 0usize;
 
-    if has_candidate_b && candidate_b_error.is_none() {
+    for row in &rows {
+        if matches!(
+            row.status,
+            ProjectEvolutionEntryStatus::Changed | ProjectEvolutionEntryStatus::Unchanged
+        ) {
+            let has_a = row
+                .formal_a_segments
+                .as_ref()
+                .is_some_and(|s| !s.is_empty());
+            let has_b = !ctx.has_candidate_b
+                || row
+                    .candidate_b_segments
+                    .as_ref()
+                    .is_some_and(|s| !s.is_empty());
+            if has_a && has_b {
+                homophony_evaluated_count += 1;
+            }
+        }
+    }
+
+    if ctx.has_candidate_b && ctx.candidate_b_error.is_none() {
         let mut by_b_pron: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (idx, row) in rows.iter().enumerate() {
-            if row.status == ProjectEvolutionEntryStatus::MissingIpa
-                || row.status == ProjectEvolutionEntryStatus::EvalError
-            {
+            if matches!(
+                row.status,
+                ProjectEvolutionEntryStatus::MissingIpa
+                    | ProjectEvolutionEntryStatus::NeedsAnchorReview
+                    | ProjectEvolutionEntryStatus::EvalError
+            ) {
                 continue;
             }
             if let Some(b_segs) = row.candidate_b_segments.as_ref().filter(|s| !s.is_empty()) {
@@ -987,9 +1598,26 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         .filter(|g| g.new_pair_count > 0)
         .count();
     let new_homophony_pair_count: usize = homophony_groups.iter().map(|g| g.new_pair_count).sum();
-    let watched_alert_count = evaluate_watched_passages_on_snapshot(snap)
+
+    // 4. Single-context watched passages & Canon constraint checks (`3B07`):
+    //    guaranteed to evaluate the EXACT SAME Candidate B override / staged candidate!
+    let watched_evals = evaluate_watched_passages_in_context(
+        snap,
+        &ctx,
+        lexeme_anchors,
+        &precomputed_prons,
+        &choices,
+    );
+    let watched_alert_count = watched_evals.iter().filter(|w| w.any_watched_alert).count();
+    let canon_checks =
+        evaluate_canon_checks_in_context(snap, &ctx, lexeme_anchors, &precomputed_prons, &choices);
+    let canon_deviation_count = canon_checks
         .iter()
-        .filter(|w| w.any_watched_alert)
+        .filter(|c| c.status == CanonCheckStatus::Deviation)
+        .count();
+    let canon_unknown_count = canon_checks
+        .iter()
+        .filter(|c| c.status == CanonCheckStatus::Unknown)
         .count();
 
     let active_total = rows.len();
@@ -998,149 +1626,46 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         changed_a_vs_b,
         unchanged_a_vs_b,
         missing_ipa_count,
+        needs_anchor_review_count,
+        missing_ipa_any_count,
         eval_error_count,
         retired_excluded,
-        formal_a_rule,
-        formal_a_active,
-        formal_a_error,
-        candidate_b_rule,
-        candidate_b_active,
-        candidate_b_error,
-        has_candidate_b,
+        formal_a_rule: ctx.formal_a_rule,
+        formal_a_active: ctx.formal_a_active,
+        formal_a_error: ctx.formal_a_error,
+        candidate_b_rule: ctx.candidate_b_rule,
+        candidate_b_active: ctx.candidate_b_active,
+        candidate_b_error: ctx.candidate_b_error,
+        has_candidate_b: ctx.has_candidate_b,
         is_apa_demo: detect_apa_demo_structure(snap),
-        formal_a_chain,
-        candidate_b_chain,
+        evaluated_formal_revision: Some(snap.current_revision.clone()),
+        evaluated_candidate_id: ctx.evaluated_candidate_id,
+        evaluated_candidate_digest: ctx.evaluated_candidate_digest,
+        evaluated_vowels: ctx.evaluated_vowels,
+        formal_a_chain: ctx.formal_a_chain,
+        candidate_b_chain: ctx.candidate_b_chain,
         new_homophony_group_count,
         new_homophony_pair_count,
+        homophony_evaluated_count,
         homophony_baseline_incomplete,
         homophony_groups,
         watched_alert_count,
+        watched_evals,
+        canon_checks,
+        canon_deviation_count,
+        canon_unknown_count,
         rows,
     }
 }
 
-fn eval_ipa_with_rule_chain(
-    phonology: &PhonologyProfile,
-    underlying: Option<&str>,
-    rules: &[PersistedRuleConfig],
-) -> Result<Option<String>, String> {
-    let Some(raw) = underlying.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(None);
-    };
-    let tokens = phonology.segment_ipa(raw);
-    if tokens.is_empty() {
-        return Ok(None);
-    }
-    let mut compiled = Vec::new();
-    for (idx, cfg) in rules.iter().enumerate() {
-        if !cfg.active {
-            continue;
-        }
-        let vowel_set: BTreeSet<String> = cfg
-            .vowels
-            .iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let rule = SoundChangeRule::parse_minimal(
-            RuleId::new(format!("rul_watch_{idx}")).unwrap(),
-            EventId::new(format!("evt_watch_{idx}")).unwrap(),
-            &cfg.rule_source,
-            &vowel_set,
-        )
-        .map_err(|diag| {
-            diag.params
-                .get("detail")
-                .cloned()
-                .unwrap_or_else(|| "rule_parse_error".into())
-        })?;
-        compiled.push(rule);
-    }
-    if compiled.is_empty() {
-        return Ok(Some(tokens.join(" ")));
-    }
-    let deriv = apply_diachronic_chain(&compiled, &tokens);
-    if deriv.truncated_by_budget {
-        return Err("execution_budget_exceeded".into());
-    }
-    Ok(Some(deriv.final_output.join(" ")))
-}
-
-/// Evaluate all `WatchedPassage` entries strictly against their checked attributes (`A06`, `C23`).
-/// Parse errors on active Formal A or Temp B rules are surfaced explicitly (NEVER silently masked as original IPA).
+/// Evaluate all `WatchedPassage` entries strictly against their checked attributes (`A06`, `C23`, `3B07`).
+/// Delegates to the exact same single-context compiler as `evaluate_project_chain_evolution_on_snapshot`.
 pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<WatchedPassageEval> {
-    let temp_b = snap.temp_candidate.as_ref();
-
-    snap.watched_passages
-        .iter()
-        .filter_map(|w| {
-            let occ = snap.occurrences.iter().find(|o| o.id == w.occurrence_id)?;
-            let lex = occ
-                .lexeme_id
-                .as_ref()
-                .and_then(|lid| snap.lexemes.iter().find(|l| &l.id == lid));
-            let underlying = lex.and_then(|l| l.underlying_ipa.as_deref());
-
-            let (formal_a_pron, formal_a_eval_error) =
-                match eval_ipa_with_rule_chain(&snap.phonology, underlying, &snap.stage_rules) {
-                    Ok(val) => (val, None),
-                    Err(reason) => (None, Some(reason)),
-                };
-            let (temp_b_pron, temp_b_eval_error) = match temp_b {
-                None => (None, None),
-                Some(b) => match eval_ipa_with_rule(
-                    &snap.phonology,
-                    underlying,
-                    Some(&b.rule_source),
-                    &b.vowels,
-                    !b.paused,
-                ) {
-                    Ok(val) => (val, None),
-                    Err(reason) => (None, Some(reason)),
-                },
-            };
-
-            let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
-            let pron_eval_failed = w.watch_pronunciation
-                && (formal_a_eval_error.is_some() || temp_b_eval_error.is_some());
-            let pronunciation_changed_vs_baseline = w.watch_pronunciation
-                && formal_a_eval_error.is_none()
-                && formal_a_pron != w.baseline_pronunciation;
-            let pronunciation_differs_a_vs_b = w.watch_pronunciation
-                && formal_a_eval_error.is_none()
-                && temp_b_eval_error.is_none()
-                && temp_b_pron.is_some()
-                && temp_b_pron != formal_a_pron;
-            let referent_changed = w.watch_referent && occ.referent_id != w.baseline_referent_id;
-            let any_watched_alert = occ.needs_review
-                || spelling_changed
-                || pron_eval_failed
-                || pronunciation_changed_vs_baseline
-                || pronunciation_differs_a_vs_b
-                || referent_changed;
-
-            Some(WatchedPassageEval {
-                watch_id: w.id.clone(),
-                occurrence_id: w.occurrence_id.clone(),
-                label: w.label.clone(),
-                watch_spelling: w.watch_spelling,
-                watch_pronunciation: w.watch_pronunciation,
-                watch_referent: w.watch_referent,
-                needs_review: occ.needs_review,
-                current_spelling: occ.surface.clone(),
-                formal_a_pronunciation: formal_a_pron,
-                temp_b_pronunciation: temp_b_pron,
-                formal_a_eval_error,
-                temp_b_eval_error,
-                current_referent_id: occ.referent_id.clone(),
-                spelling_changed,
-                pronunciation_changed_vs_baseline,
-                pronunciation_differs_a_vs_b,
-                referent_changed,
-                any_watched_alert,
-            })
-        })
-        .collect()
+    let ctx = compile_evolution_context(snap, None);
+    let empty_anchors = BTreeMap::new();
+    let empty_precomputed = BTreeMap::new();
+    let choices = AuthorChoices::default();
+    evaluate_watched_passages_in_context(snap, &ctx, &empty_anchors, &empty_precomputed, &choices)
 }
 
 #[derive(Default)]
@@ -2670,6 +3195,471 @@ mod tests {
         assert_eq!(seed_second.skipped_covered, 3);
         assert_eq!(seed_second.ungenerated, 5);
         assert_eq!(seed_second.status, RootGenerationStatus::SpaceExhausted);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step3b07_3b08_single_context_watched_eval_missing_occ_and_v_swap_adopt_guard() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_3b07_08_{}",
+            OperationId::generate().as_str()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("single_ctx.telysta");
+        let mut session = AppSession::default();
+        let initial = session.create_project(&path, "SingleCtx", "zh-CN").unwrap();
+
+        let doc_id = DocumentId::generate();
+        let blk_id = BlockId::generate();
+        let lex_aki = LexemeId::generate();
+        let occ_aki = OccurrenceId::generate();
+        let occ_deleted = OccurrenceId::generate();
+
+        session
+            .commit(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: initial.current_revision,
+                summary: "seed aki + watched passage + orphan watch + voicing A".into(),
+                mutations: vec![
+                    Mutation::UpsertDocument(Document {
+                        id: doc_id.clone(),
+                        titles: BTreeMap::from([("zh-CN".into(), "卷一".into())]),
+                        default_lang: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertBlock(DocumentBlock {
+                        id: blk_id.clone(),
+                        document_id: doc_id,
+                        position: 0,
+                        kind: BlockKind::Paragraph,
+                        raw_text: "薄雾漫过 aki。".into(),
+                        lang_tag: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_aki.clone(),
+                        citation_spelling: "aki".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_aki.clone(),
+                        block_id: blk_id,
+                        surface: "aki".into(),
+                        char_start: Some(5),
+                        char_end: Some(8),
+                        spelling_confirmed: true,
+                        lexeme_id: Some(lex_aki),
+                        sense_id: None,
+                        referent_id: None,
+                        needs_review: false,
+                    }),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_primary").unwrap(),
+                        label: "Voicing".into(),
+                        rule_source: "k -> g / V _ V".into(),
+                        vowels: vec!["a".into(), "u".into(), "i".into()],
+                        active: true,
+                    }),
+                    Mutation::UpsertWatchedPassage(WatchedPassage {
+                        id: WatchId::generate(),
+                        occurrence_id: occ_aki,
+                        label: "aki 读音".into(),
+                        watch_spelling: false,
+                        watch_pronunciation: true,
+                        watch_referent: false,
+                        baseline_spelling: "aki".into(),
+                        baseline_pronunciation: Some("a g i".into()),
+                        baseline_referent_id: None,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        // 1. Live preview `k -> d / V _ V` BEFORE staging B:
+        //    - MUST alert on `aki` immediately (1) without needing B to be staged!
+        //    - `evaluated_candidate_id` is None (not staged yet).
+        let live_ov = CandidateRuleOverride {
+            rule_source: "k -> d / V _ V".into(),
+            vowels: vec!["a".into(), "u".into(), "i".into()],
+            paused: false,
+        };
+        let live_rep = session.evaluate_project_evolution(Some(&live_ov)).unwrap();
+        assert_eq!(live_rep.watched_evals.len(), 1);
+        assert_eq!(live_rep.watched_alert_count, 1);
+        assert!(live_rep.evaluated_candidate_id.is_none());
+        let aki_live_w = &live_rep.watched_evals[0];
+        assert_eq!(aki_live_w.formal_a_pronunciation.as_deref(), Some("a g i"));
+        assert_eq!(aki_live_w.temp_b_pronunciation.as_deref(), Some("a d i"));
+        assert!(aki_live_w.pronunciation_differs_a_vs_b);
+        assert!(!aki_live_w.missing_occurrence);
+
+        // 1b. Pure snapshot with a watch referencing a missing/deleted occurrence MUST surface
+        //     `missing_occurrence: true` + `any_watched_alert: true` instead of vanishing!
+        let mut orphan_snap = session.snapshot().unwrap();
+        orphan_snap.watched_passages.push(WatchedPassage {
+            id: WatchId::generate(),
+            occurrence_id: occ_deleted,
+            label: "已删除句子的关注".into(),
+            watch_spelling: true,
+            watch_pronunciation: false,
+            watch_referent: false,
+            baseline_spelling: "old".into(),
+            baseline_pronunciation: None,
+            baseline_referent_id: None,
+        });
+        let orphan_rep = evaluate_project_evolution_on_snapshot(&orphan_snap, Some(&live_ov));
+        assert_eq!(orphan_rep.watched_evals.len(), 2);
+        assert_eq!(orphan_rep.watched_alert_count, 2);
+        let orphan_w = orphan_rep
+            .watched_evals
+            .iter()
+            .find(|w| w.missing_occurrence)
+            .unwrap();
+        assert!(orphan_w.needs_review);
+        assert!(orphan_w.any_watched_alert);
+
+        // 2. Stage EXACT same rule (`k -> d / V _ V`, V={a,u,i}) as Temp B:
+        //    - Watched alert count MUST stay IDENTICAL (1 == 1, NEVER jumping 0 -> 1!)
+        //    - `evaluated_candidate_id` & `evaluated_candidate_digest` MUST match staged B!
+        let staged_snap = session
+            .start_temp_candidate(
+                "k -> d".into(),
+                "k -> d / V _ V".into(),
+                vec!["a".into(), "u".into(), "i".into()],
+                false,
+            )
+            .unwrap();
+        let cand_b1 = staged_snap.temp_candidate.clone().unwrap();
+        let staged_rep = session.evaluate_project_evolution(Some(&live_ov)).unwrap();
+        assert_eq!(staged_rep.watched_alert_count, live_rep.watched_alert_count);
+        assert_eq!(staged_rep.evaluated_candidate_id, Some(cand_b1.id.clone()));
+        assert_eq!(
+            staged_rep.evaluated_candidate_digest,
+            Some(cand_b1.digest.clone())
+        );
+        assert_eq!(staged_rep.evaluated_vowels, vec!["a", "i", "u"]);
+
+        // 3. `3B08`: Replacing B1 with B2 differing ONLY in `V` (`{a, u}` without `i`):
+        //    adopting B1's `(id, digest)` MUST fail with `StalePreviewRejected`!
+        let staged_b2_snap = session
+            .start_temp_candidate(
+                "k -> d (no i)".into(),
+                "k -> d / V _ V".into(),
+                vec!["a".into(), "u".into()],
+                false,
+            )
+            .unwrap();
+        let cand_b2 = staged_b2_snap.temp_candidate.clone().unwrap();
+        assert_ne!(cand_b1.digest, cand_b2.digest);
+        let stale_err = session
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: cand_b1.base_revision.clone(),
+                candidate_id: cand_b1.id,
+                candidate_digest: cand_b1.digest,
+            })
+            .unwrap_err();
+        assert_eq!(stale_err.code, DiagnosticCode::StalePreviewRejected);
+
+        // 4. Adopting B2 with identical `operation_id` twice replays cleanly without double-mutation.
+        let op_adopt = OperationId::generate();
+        let r1 = session
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: op_adopt.clone(),
+                expected_revision: cand_b2.base_revision.clone(),
+                candidate_id: cand_b2.id.clone(),
+                candidate_digest: cand_b2.digest.clone(),
+            })
+            .unwrap();
+        assert!(!r1.replayed);
+        let r2 = session
+            .adopt_temp_candidate(AdoptCandidateRequest {
+                operation_id: op_adopt,
+                expected_revision: cand_b2.base_revision,
+                candidate_id: cand_b2.id,
+                candidate_digest: cand_b2.digest,
+            })
+            .unwrap();
+        assert!(r2.replayed);
+        assert_eq!(r1.revision_id, r2.revision_id);
+
+        session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step3b09_all_eight_bilateral_anchor_cases_without_silent_stage_start_fallback() {
+        let dir = std::env::temp_dir().join(format!(
+            "telysta_3b09_anchors_{}",
+            OperationId::generate().as_str()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("anchors.telysta");
+        let mut session = AppSession::default();
+        let initial = session
+            .create_project(&path, "Anchors3B09", "zh-CN")
+            .unwrap();
+
+        let lex_default = LexemeId::generate();
+        let lex_start = LexemeId::generate();
+        let lex_end = LexemeId::generate();
+        let lex_aligned = LexemeId::generate();
+        let lex_paused = LexemeId::generate();
+        let lex_only_b = LexemeId::generate();
+        let lex_only_a = LexemeId::generate();
+        let lex_deleted = LexemeId::generate();
+        let lex_missing_broken = LexemeId::generate();
+        let lex_missing_clean = LexemeId::generate();
+
+        let vowels = vec!["a".into(), "i".into(), "e".into()];
+        session
+            .commit(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: initial.current_revision,
+                summary: "seed 10 lexemes + 2 formal rules for bilateral anchor matrix".into(),
+                mutations: vec![
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_a0").unwrap(),
+                        label: "Voicing".into(),
+                        rule_source: "k -> g / V _ V".into(),
+                        vowels: vowels.clone(),
+                        active: true,
+                    }),
+                    Mutation::UpsertStageRule(PersistedRuleConfig {
+                        id: RuleId::new("rul_a1").unwrap(),
+                        label: "Palatal".into(),
+                        rule_source: "g -> d͡ʒ / _ i".into(),
+                        vowels: vowels.clone(),
+                        active: true,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_default.clone(),
+                        citation_spelling: "w_default".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_start.clone(),
+                        citation_spelling: "w_start".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_end.clone(),
+                        citation_spelling: "w_end".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_aligned.clone(),
+                        citation_spelling: "w_aligned".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_paused.clone(),
+                        citation_spelling: "w_paused".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_only_b.clone(),
+                        citation_spelling: "w_only_b".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_only_a.clone(),
+                        citation_spelling: "w_only_a".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_deleted.clone(),
+                        citation_spelling: "w_deleted".into(),
+                        underlying_ipa: Some("a k i".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_missing_broken.clone(),
+                        citation_spelling: "NeveBroken".into(),
+                        underlying_ipa: None,
+                        pos: Some("proper_noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_missing_clean.clone(),
+                        citation_spelling: "NeveClean".into(),
+                        underlying_ipa: None,
+                        pos: Some("proper_noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        let evt_a0 = EventId::new("evt_formal_a_0").unwrap();
+        let evt_a1 = EventId::new("evt_formal_a_1").unwrap();
+        let evt_b_new = EventId::new("evt_only_in_b").unwrap();
+        let evt_gone = EventId::new("evt_deleted_both").unwrap();
+
+        let mut anchors = BTreeMap::new();
+        // 1. DefaultStageStart -> omitted from `anchors`
+        // 2. ExplicitStageStart
+        anchors.insert(lex_start.clone(), FormationAnchor::StageStart);
+        // 3. ExplicitStageEnd
+        anchors.insert(lex_end.clone(), FormationAnchor::StageEnd);
+        // 4. AlignedEventAnchor (evt_a0 exists in both A and B, reordered after evt_b_new in B)
+        anchors.insert(lex_aligned.clone(), FormationAnchor::After(evt_a0.clone()));
+        // 5. PausedAnchorEvent (evt_a0 is paused in B, still deterministically evaluable!)
+        anchors.insert(lex_paused.clone(), FormationAnchor::Before(evt_a0.clone()));
+        // 6. AnchorEventOnlyInCandidateB (evt_b_new ONLY in B -> NeedsAnchorReview, NEVER fallback A to StageStart!)
+        anchors.insert(
+            lex_only_b.clone(),
+            FormationAnchor::After(evt_b_new.clone()),
+        );
+        // 7. AnchorEventOnlyInFormalA (evt_a1 dropped in B -> NeedsAnchorReview!)
+        anchors.insert(lex_only_a.clone(), FormationAnchor::After(evt_a1));
+        // 8. AnchorEventDeletedInBoth
+        anchors.insert(
+            lex_deleted.clone(),
+            FormationAnchor::After(evt_gone.clone()),
+        );
+        // 9. Missing IPA + broken anchor -> primary NeedsAnchorReview + secondary ["missing_ipa"]!
+        anchors.insert(lex_missing_broken.clone(), FormationAnchor::After(evt_gone));
+
+        let report = session
+            .evaluate_project_chain_evolution(Some(&CandidateChainOverride {
+                steps: vec![
+                    CandidateChainStep {
+                        label: "New B event".into(),
+                        rule_source: "k -> d / V _ V".into(),
+                        vowels: vowels.clone(),
+                        paused: false,
+                        event_id: Some(evt_b_new),
+                    },
+                    CandidateChainStep {
+                        label: "Paused voicing".into(),
+                        rule_source: "k -> g / V _ V".into(),
+                        vowels,
+                        paused: true,
+                        event_id: Some(evt_a0),
+                    },
+                ],
+                lexeme_anchors: anchors,
+            }))
+            .unwrap();
+
+        // Exact 5-bucket mutually exclusive partition invariant:
+        assert_eq!(report.active_total, 10);
+        assert_eq!(
+            report.changed_a_vs_b
+                + report.unchanged_a_vs_b
+                + report.missing_ipa_count
+                + report.needs_anchor_review_count
+                + report.eval_error_count,
+            report.active_total
+        );
+        assert_eq!(report.needs_anchor_review_count, 4);
+        assert_eq!(report.missing_ipa_count, 1);
+        assert_eq!(report.missing_ipa_any_count, 2);
+        assert_eq!(report.eval_error_count, 0);
+        assert!(report.homophony_baseline_incomplete);
+
+        let row = |id: &LexemeId| report.rows.iter().find(|r| &r.lexeme_id == id).unwrap();
+
+        assert_eq!(
+            row(&lex_default).anchor_resolution,
+            AnchorResolutionNote::DefaultStageStart
+        );
+        assert_eq!(
+            row(&lex_start).anchor_resolution,
+            AnchorResolutionNote::ExplicitStageStart
+        );
+        assert_eq!(
+            row(&lex_end).anchor_resolution,
+            AnchorResolutionNote::ExplicitStageEnd
+        );
+        assert_eq!(row(&lex_end).status, ProjectEvolutionEntryStatus::Unchanged);
+        assert_eq!(
+            row(&lex_aligned).anchor_resolution,
+            AnchorResolutionNote::PausedAnchorEvent
+        );
+        assert_eq!(
+            row(&lex_paused).anchor_resolution,
+            AnchorResolutionNote::PausedAnchorEvent
+        );
+        // `lex_only_b`: MUST be NeedsAnchorReview and formal_a_segments MUST be None (NO silent StageStart fallback!)
+        assert_eq!(
+            row(&lex_only_b).anchor_resolution,
+            AnchorResolutionNote::AnchorEventOnlyInCandidateB
+        );
+        assert_eq!(
+            row(&lex_only_b).status,
+            ProjectEvolutionEntryStatus::NeedsAnchorReview
+        );
+        assert!(row(&lex_only_b).formal_a_segments.is_none());
+        assert!(!row(&lex_only_b).differs_a_vs_b);
+
+        // `lex_only_a`: MUST be NeedsAnchorReview and candidate_b_segments MUST be None
+        assert_eq!(
+            row(&lex_only_a).anchor_resolution,
+            AnchorResolutionNote::AnchorEventOnlyInFormalA
+        );
+        assert_eq!(
+            row(&lex_only_a).status,
+            ProjectEvolutionEntryStatus::NeedsAnchorReview
+        );
+        assert!(row(&lex_only_a).candidate_b_segments.is_none());
+
+        // `lex_deleted`: MUST be NeedsAnchorReview with both sides None
+        assert_eq!(
+            row(&lex_deleted).anchor_resolution,
+            AnchorResolutionNote::AnchorEventDeletedInBoth
+        );
+        assert_eq!(
+            row(&lex_deleted).status,
+            ProjectEvolutionEntryStatus::NeedsAnchorReview
+        );
+        assert!(row(&lex_deleted).formal_a_segments.is_none());
+        assert!(row(&lex_deleted).candidate_b_segments.is_none());
+
+        // `lex_missing_broken`: broken anchor NEVER hidden by MissingIpa!
+        assert_eq!(
+            row(&lex_missing_broken).status,
+            ProjectEvolutionEntryStatus::NeedsAnchorReview
+        );
+        assert_eq!(
+            row(&lex_missing_broken).secondary_reasons,
+            vec!["missing_ipa".to_string()]
+        );
+
+        // `lex_missing_clean`: intentional MissingIpa stays clean
+        assert_eq!(
+            row(&lex_missing_clean).status,
+            ProjectEvolutionEntryStatus::MissingIpa
+        );
 
         session.close_project().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();

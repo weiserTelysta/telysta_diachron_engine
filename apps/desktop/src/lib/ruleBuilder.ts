@@ -411,3 +411,82 @@ export function describeRulePlain(
     ? `${pausePrefix}${envDesc}将 /${c.target}/ 变为 /${c.replacement}/${vSuffix}`
     : `${pausePrefix}Change /${c.target}/ to /${c.replacement}/ ${envDesc}${vSuffix}`;
 }
+
+export interface AdoptEligibilityInput {
+  currentRevision: string;
+  draft: { ruleSource: string; vowels: string[]; paused: boolean };
+  tempCandidate: {
+    id: string;
+    digest: string;
+    baseRevision: string;
+    ruleSource: string;
+    vowels: string[];
+    paused: boolean;
+  } | null;
+  evalLoading: boolean;
+  ruleError: string | null;
+  report: {
+    evaluatedFormalRevision?: string | null;
+    evaluatedCandidateId?: string | null;
+    evaluatedCandidateDigest?: string | null;
+    formalAError: string | null;
+    candidateBError: string | null;
+    homophonyBaselineIncomplete?: boolean;
+    evalErrorCount: number;
+    needsAnchorReviewCount?: number;
+  } | null;
+}
+
+export type AdoptBlockReason =
+  | 'no_candidate'
+  | 'draft_diverged'
+  | 'computing'
+  | 'rule_error'
+  | 'no_report'
+  | 'stale_revision'
+  | 'candidate_mismatch'
+  | 'needs_anchor_review'
+  | 'eval_incomplete';
+
+/**
+ * Two-axis adoption guard (`3B08`, `3B09`):
+ * - Strictly blocks on divergence, stale revision, mismatched candidate identity/digest,
+ *   in-flight evaluation, rule/eval errors, or broken bilateral anchors (`needsAnchorReviewCount > 0`).
+ * - NEVER blocks on intentional `missingIpaCount > 0` (which is disclosed honestly via denominator).
+ */
+export function evaluateAdoptEligibility(
+  input: AdoptEligibilityInput,
+): { allowed: boolean; reason: AdoptBlockReason | null } {
+  const { currentRevision, draft, tempCandidate, evalLoading, ruleError, report } = input;
+  if (!tempCandidate) return { allowed: false, reason: 'no_candidate' };
+  if (!isDraftAlignedWithCandidate(draft, tempCandidate)) {
+    return { allowed: false, reason: 'draft_diverged' };
+  }
+  if (evalLoading) return { allowed: false, reason: 'computing' };
+  if (ruleError) return { allowed: false, reason: 'rule_error' };
+  if (!report) return { allowed: false, reason: 'no_report' };
+  if (
+    tempCandidate.baseRevision !== currentRevision ||
+    report.evaluatedFormalRevision !== currentRevision
+  ) {
+    return { allowed: false, reason: 'stale_revision' };
+  }
+  if (
+    report.evaluatedCandidateId !== tempCandidate.id ||
+    report.evaluatedCandidateDigest !== tempCandidate.digest
+  ) {
+    return { allowed: false, reason: 'candidate_mismatch' };
+  }
+  if ((report.needsAnchorReviewCount ?? 0) > 0) {
+    return { allowed: false, reason: 'needs_anchor_review' };
+  }
+  if (
+    report.formalAError ||
+    report.candidateBError ||
+    report.evalErrorCount > 0 ||
+    report.homophonyBaselineIncomplete
+  ) {
+    return { allowed: false, reason: 'eval_incomplete' };
+  }
+  return { allowed: true, reason: null };
+}

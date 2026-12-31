@@ -21,6 +21,7 @@
     COMMON_CONSONANTS,
     COMMON_VOWELS,
     describeRulePlain,
+    evaluateAdoptEligibility,
     isDraftAlignedWithCandidate,
     parseVisualFromDsl,
     RULE_PRESETS,
@@ -130,19 +131,17 @@
   const plainRuleSummary = $derived(
     describeRulePlain(locale, ruleDsl, ruleVowels, rulePaused),
   );
-  const canAdoptReviewedCandidate = $derived(
-    Boolean(
-      tempCandidate &&
-        candidateAligned &&
-        !evalLoading &&
-        !ruleError &&
-        projectReport &&
-        !projectReport.candidateBError &&
-        !projectReport.formalAError &&
-        !projectReport.homophonyBaselineIncomplete &&
-        projectReport.evalErrorCount === 0,
-    ),
+  const adoptCheck = $derived(
+    evaluateAdoptEligibility({
+      currentRevision,
+      draft: { ruleSource: ruleDsl, vowels: ruleVowels, paused: rulePaused },
+      tempCandidate,
+      evalLoading,
+      ruleError,
+      report: projectReport,
+    }),
   );
+  const canAdoptReviewedCandidate = $derived(adoptCheck.allowed);
 
   const actionOptions = $derived([
     { value: 'replace', label: copy.actions.replace },
@@ -258,8 +257,12 @@
     const currentLocale = locale;
     const _rev = currentRevision;
     const _proj = projectId;
+    const _candId = tempCandidate?.id ?? null;
+    const _candDigest = tempCandidate?.digest ?? null;
     void _rev;
     void _proj;
+    void _candId;
+    void _candDigest;
 
     const seq = ++evalCounter;
     evalLoading = true;
@@ -590,6 +593,49 @@
                   staged: tempCandidate.ruleSource,
                 })}
               </p>
+            {/if}
+            {#if projectReport && projectReport.activeTotal > 0}
+              <div class="impact-metrics-row">
+                <span class="impact-pill">
+                  {interpolate(copy.evoImpactCheckedSummary, {
+                    checked:
+                      projectReport.homophonyEvaluatedCount ??
+                      projectReport.changedAVsB + projectReport.unchangedAVsB,
+                    total: projectReport.activeTotal,
+                  })}
+                </span>
+                {#if (projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount) > 0}
+                  <span class="impact-pill muted">
+                    {interpolate(copy.evoImpactMissingIpaNote, {
+                      n: projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount,
+                    })}
+                  </span>
+                {/if}
+                {#if (projectReport.watchedAlertCount ?? 0) > 0}
+                  <StatusBadge
+                    tone="warn"
+                    label={interpolate(copy.evoImpactWatchedAlerts, {
+                      n: projectReport.watchedAlertCount ?? 0,
+                    })}
+                  />
+                {/if}
+                {#if (projectReport.newHomophonyPairCount ?? 0) > 0}
+                  <StatusBadge
+                    tone="compare"
+                    label={interpolate(copy.evoImpactNewHomophony, {
+                      n: projectReport.newHomophonyPairCount ?? 0,
+                    })}
+                  />
+                {/if}
+                {#if (projectReport.needsAnchorReviewCount ?? 0) > 0}
+                  <StatusBadge
+                    tone="danger"
+                    label={interpolate(copy.evoImpactAnchorAlerts, {
+                      n: projectReport.needsAnchorReviewCount ?? 0,
+                    })}
+                  />
+                {/if}
+              </div>
             {/if}
           </div>
 
@@ -1293,6 +1339,29 @@
     margin: 0;
     font-size: 12px;
     color: var(--status-warn);
+  }
+
+  .impact-metrics-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+
+  .impact-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-canvas);
+    border: 1px solid var(--hairline-subtle);
+    font-size: 11.5px;
+    color: var(--ink-secondary);
+  }
+
+  .impact-pill.muted {
+    color: var(--ink-muted);
   }
 
   .review-tech-row {

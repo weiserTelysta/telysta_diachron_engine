@@ -5,7 +5,7 @@
   import type { ProjectEvolutionReport, ProjectEvolutionRow } from '../lib/ipc';
   import { paginateItems } from '../lib/lexiconQuery';
 
-  type DiffFilter = 'all' | 'changed' | 'missing_ipa';
+  type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
 
   interface Props {
     locale: UiLocale;
@@ -42,6 +42,9 @@
     if (activeFilter === 'missing_ipa') {
       return rows.filter((r) => r.status === 'missing_ipa');
     }
+    if (activeFilter === 'needs_anchor_review') {
+      return rows.filter((r) => r.status === 'needs_anchor_review');
+    }
     return rows;
   });
 
@@ -75,6 +78,11 @@
   }
 
   function rowReason(row: ProjectEvolutionRow): string {
+    if (row.status === 'needs_anchor_review') {
+      return row.anchorResolution
+        ? copy.anchorNotes[row.anchorResolution]
+        : copy.evoNeedsAnchorReview;
+    }
     if (row.status === 'missing_ipa') return copy.evoMissingIpa;
     if (row.status === 'eval_error') return copy.evoEvalError;
     if (row.differsAVsB) return copy.evoDiffChanged;
@@ -124,6 +132,15 @@
         >
           {copy.evoFilterMissingIpa} ({report.missingIpaCount})
         </button>
+        {#if (report.needsAnchorReviewCount ?? 0) > 0}
+          <button
+            type="button"
+            class={['filter-pill', activeFilter === 'needs_anchor_review' && 'active']}
+            onclick={() => setFilter('needs_anchor_review')}
+          >
+            {copy.evoFilterNeedsAnchor} ({report.needsAnchorReviewCount ?? 0})
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -204,7 +221,9 @@
                 {/if}
               </td>
               <td class="status-cell">
-                {#if row.differsAVsB}
+                {#if row.status === 'needs_anchor_review'}
+                  <StatusBadge tone="danger" label={copy.evoNeedsAnchorReview} />
+                {:else if row.differsAVsB}
                   <StatusBadge tone="compare" label={copy.evoDiffChanged} />
                 {:else if row.status === 'missing_ipa'}
                   <StatusBadge tone="muted" label={copy.evoMissingIpa} />
@@ -232,6 +251,12 @@
                       <span>{copy.evoDetailTrace}</span>
                       <span>{rowReason(row)}</span>
                     </div>
+                    {#if row.anchorResolution && row.anchorResolution !== 'default_stage_start'}
+                      <div class="detail-kv">
+                        <span>{copy.evoDetailAnchor}</span>
+                        <span>{copy.anchorNotes[row.anchorResolution]}</span>
+                      </div>
+                    {/if}
                     <div class="detail-kv">
                       <span>{copy.evoDetailRefs}</span>
                       <span>{row.occurrenceCount}</span>
