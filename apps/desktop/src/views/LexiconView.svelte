@@ -28,6 +28,10 @@
     snapshot: ProjectSnapshot;
     ipaCatalog: IpaReferenceEntry[];
     selectedLexemeId: string | null;
+    lexiconQuery?: string;
+    searchMode?: LexiconSearchMode;
+    page?: number;
+    pageSize?: number;
     onSelectLexeme: (lex: Lexeme) => void;
     onCommitLexeme: (
       payload: LexemeDraftInput & { operationId: string },
@@ -40,6 +44,10 @@
     snapshot,
     ipaCatalog,
     selectedLexemeId,
+    lexiconQuery = $bindable(''),
+    searchMode = $bindable<LexiconSearchMode>('gloss_contains'),
+    page = $bindable(1),
+    pageSize = $bindable(25),
     onSelectLexeme,
     onCommitLexeme,
     onRetryRefresh,
@@ -52,15 +60,9 @@
   let showIpaPicker = $state(false);
 
   // Stale-safe search state (3 modes via compact dropdown, P1-4 / C25)
-  let searchMode = $state<LexiconSearchMode>('gloss_contains');
-  let lexiconQuery = $state('');
   let matchedIds = $state<Set<string> | null>(null);
   let searching = $state(false);
   let searchError = $state<string | null>(null);
-
-  // Pagination (`25 / 50 / 100`)
-  let page = $state(1);
-  let pageSize = $state(25);
 
   // Formal evolved pronunciation lookup map (indexed by lexemeId)
   let formalPronMap = $state<Map<string, string | null>>(new Map());
@@ -92,12 +94,11 @@
     },
   );
 
-  // Reset per-project states cleanly when switching projects
+  // Reset per-project states cleanly ONLY when switching to a genuinely different project
   let lastProjectKey = '';
   $effect(() => {
     const key = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
-    if (key !== lastProjectKey) {
-      lastProjectKey = key;
+    if (lastProjectKey && key !== lastProjectKey) {
       submitGuard.reset();
       searchCoordinator.invalidate();
       lexiconQuery = '';
@@ -105,15 +106,21 @@
       submitting = false;
       page = 1;
     }
+    lastProjectKey = key;
   });
 
-  // Run stale-safe search whenever query, mode, or revision changes
+  // Run stale-safe search whenever query, mode, or revision changes (preserve page across same query/mode roundtrip!)
+  let lastSearchKey = '';
   $effect(() => {
     const q = lexiconQuery;
     const m = searchMode;
     const _rev = snapshot.currentRevision;
     void _rev;
-    page = 1;
+    const nextSearchKey = `${m}::${q}`;
+    if (lastSearchKey && nextSearchKey !== lastSearchKey) {
+      page = 1;
+    }
+    lastSearchKey = nextSearchKey;
     void searchCoordinator.run(m, q);
   });
 

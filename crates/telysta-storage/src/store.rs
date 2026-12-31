@@ -1104,6 +1104,48 @@ impl ProjectStore {
         })
     }
 
+    /// Retire an active sense without deleting or reusing its `SenseId` (`B02`, `C03`, `C26`).
+    ///
+    /// All working occurrences bound to `sense_id` retain their original `sense_id` evidence
+    /// verbatim and are flagged `needs_review = true`. Published `E1` snapshots are untouched.
+    pub fn retire_sense(&mut self, sense_id: &SenseId) -> Result<CommitReceipt, Diagnostic> {
+        let snap = self.snapshot()?;
+        let target = snap
+            .senses
+            .iter()
+            .find(|s| &s.id == sense_id)
+            .cloned()
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "sense_not_found")
+            })?;
+        if target.retired {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "sense_already_retired"));
+        }
+
+        let mut retired = target;
+        retired.retired = true;
+        let mut mutations = vec![Mutation::UpsertSense(retired)];
+
+        for occ in snap
+            .occurrences
+            .iter()
+            .filter(|o| o.sense_id.as_ref() == Some(sense_id))
+        {
+            let mut flagged = occ.clone();
+            flagged.needs_review = true;
+            mutations.push(Mutation::UpsertOccurrence(flagged));
+        }
+
+        self.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: snap.current_revision,
+            summary: format!("retire sense {}", sense_id.as_str()),
+            mutations,
+        })
+    }
+
     pub fn close(self) -> Result<(), Diagnostic> {
         // Attempt clean TRUNCATE checkpoint on explicit close when no other readers exist.
         let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");

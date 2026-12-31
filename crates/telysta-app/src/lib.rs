@@ -1203,6 +1203,11 @@ impl AppSession {
         self.snapshot()
     }
 
+    pub fn retire_sense(&mut self, sense_id: &SenseId) -> Result<ProjectSnapshot, Diagnostic> {
+        self.store_mut()?.retire_sense(sense_id)?;
+        self.snapshot()
+    }
+
     pub fn start_temp_candidate(
         &mut self,
         label: String,

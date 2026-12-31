@@ -4,7 +4,7 @@
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
-  import { t, type UiLocale } from '../lib/i18n';
+  import { interpolate, t, type UiLocale } from '../lib/i18n';
   import { sliceBlockInlineSpans } from '../lib/inlineSpans';
   import type {
     BlockKind,
@@ -20,6 +20,9 @@
     watchedEvals: WatchedPassageEval[];
     watchedEvalError?: string | null;
     onRetryWatched?: () => void;
+    returnContextLabel?: string | null;
+    onReturnToLexicon?: () => void;
+    onDismissReturnBar?: () => void;
     selectedOccurrenceId: string | null;
     onSelectOccurrence: (occ: Occurrence) => void;
     onCommitNewBlock: (kind: BlockKind, rawText: string, surface: string) => void;
@@ -35,6 +38,9 @@
     watchedEvals,
     watchedEvalError = null,
     onRetryWatched,
+    returnContextLabel = null,
+    onReturnToLexicon,
+    onDismissReturnBar,
     selectedOccurrenceId,
     onSelectOccurrence,
     onCommitNewBlock,
@@ -88,6 +94,24 @@
     return Boolean(w.formalAEvalError || w.tempBEvalError);
   }
 </script>
+
+{#if returnContextLabel && onReturnToLexicon}
+  <div class="return-lexicon-bar">
+    <Button variant="tinted" size="sm" onclick={onReturnToLexicon}>
+      {interpolate(copy.returnToLexiconBar, { context: returnContextLabel })}
+    </Button>
+    {#if onDismissReturnBar}
+      <button
+        type="button"
+        class="return-dismiss"
+        onclick={onDismissReturnBar}
+        aria-label={copy.blockCancelBtn}
+      >
+        ×
+      </button>
+    {/if}
+  </div>
+{/if}
 
 <header class="page-header">
   <h1 class="serif-title">{copy.storyHeading}</h1>
@@ -597,6 +621,26 @@
   .attr-chip {
     font-size: 11.5px;
     color: var(--ink-secondary);
+  }
+
+  .return-lexicon-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--brand-wash);
+    border: 1px solid var(--brand-border);
+  }
+
+  .return-dismiss {
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 16px;
+    cursor: pointer;
+    padding: 2px 6px;
   }
 
   .watched-error-bar {

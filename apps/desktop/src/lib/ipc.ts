@@ -468,6 +468,7 @@ export const ipc = {
     invoke<ProjectSnapshot>('move_block', { blockId, moveUp }),
   updateBlockText: (blockId: string, newText: string) =>
     invoke<ProjectSnapshot>('update_block_text', { blockId, newText }),
+  retireSense: (senseId: string) => invoke<ProjectSnapshot>('retire_sense', { senseId }),
   startTempCandidate: (label: string, ruleSource: string, vowels: string[], paused: boolean) =>
     invoke<ProjectSnapshot>('start_temp_candidate', { label, ruleSource, vowels, paused }),
   discardTempCandidate: () => invoke<ProjectSnapshot>('discard_temp_candidate'),

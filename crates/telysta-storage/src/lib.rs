@@ -819,4 +819,189 @@ mod tests {
         store.close().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn step8_c03_c24_c26_retire_sense_preserves_evidence_marks_review_and_keeps_e1_frozen() {
+        let dir = temp_dir("step8_retire_sense");
+        let path = dir.join("retire.telysta");
+        let mut store = ProjectStore::create(&path, "RetireSense", "zh-CN").unwrap();
+        let rev0 = store.current_revision().unwrap();
+
+        let lex_id = LexemeId::generate();
+        let sense_old = SenseId::generate();
+        let sense_keep = SenseId::generate();
+        let ref_a = ReferentId::generate();
+        let ref_b = ReferentId::generate();
+        let doc_id = DocumentId::generate();
+        let blk_id = BlockId::generate();
+        let occ_1 = OccurrenceId::generate();
+        let occ_2 = OccurrenceId::generate();
+
+        let mut g1 = BTreeMap::new();
+        g1.insert("zh-CN".into(), "火塘".into());
+        g1.insert("en".into(), "hearth".into());
+        let mut g2 = BTreeMap::new();
+        g2.insert("zh-CN".into(), "部族盟约".into());
+        g2.insert("en".into(), "tribal covenant".into());
+        let mut titles = BTreeMap::new();
+        titles.insert("zh-CN".into(), "卷一".into());
+        let mut ra = BTreeMap::new();
+        ra.insert("zh-CN".into(), "人物甲".into());
+        let mut rb = BTreeMap::new();
+        rb.insert("zh-CN".into(), "人物乙".into());
+
+        store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev0,
+                summary: "seed two senses and two homonymous occurrences".into(),
+                mutations: vec![
+                    Mutation::UpsertDocument(Document {
+                        id: doc_id.clone(),
+                        titles,
+                        default_lang: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertBlock(DocumentBlock {
+                        id: blk_id.clone(),
+                        document_id: doc_id,
+                        position: 0,
+                        kind: BlockKind::Paragraph,
+                        raw_text: "Apa 与 Apa 立约于火塘。".into(),
+                        lang_tag: "zh-CN".into(),
+                    }),
+                    Mutation::UpsertReferent(Referent {
+                        id: ref_a.clone(),
+                        kind: ReferentKind::Person,
+                        labels: ra,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertReferent(Referent {
+                        id: ref_b.clone(),
+                        kind: ReferentKind::Person,
+                        labels: rb,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertLexeme(Lexeme {
+                        id: lex_id.clone(),
+                        citation_spelling: "Apa".into(),
+                        underlying_ipa: Some("a p a".into()),
+                        pos: Some("noun".into()),
+                        retired: false,
+                        private_note: None,
+                    }),
+                    Mutation::UpsertSense(Sense {
+                        id: sense_old.clone(),
+                        lexeme_id: lex_id.clone(),
+                        glosses: g1,
+                        register: Some("archaic".into()),
+                        semantic_note: None,
+                        retired: false,
+                    }),
+                    Mutation::UpsertSense(Sense {
+                        id: sense_keep.clone(),
+                        lexeme_id: lex_id.clone(),
+                        glosses: g2,
+                        register: Some("literary".into()),
+                        semantic_note: None,
+                        retired: false,
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_1.clone(),
+                        block_id: blk_id.clone(),
+                        surface: "Apa".into(),
+                        char_start: Some(0),
+                        char_end: Some(3),
+                        spelling_confirmed: true,
+                        lexeme_id: Some(lex_id.clone()),
+                        sense_id: Some(sense_old.clone()),
+                        referent_id: Some(ref_a),
+                        needs_review: false,
+                    }),
+                    Mutation::UpsertOccurrence(Occurrence {
+                        id: occ_2.clone(),
+                        block_id: blk_id,
+                        surface: "Apa".into(),
+                        char_start: Some(6),
+                        char_end: Some(9),
+                        spelling_confirmed: true,
+                        lexeme_id: Some(lex_id),
+                        sense_id: Some(sense_keep.clone()),
+                        referent_id: Some(ref_b),
+                        needs_review: false,
+                    }),
+                ],
+            })
+            .unwrap();
+
+        // Pin immutable Edition E1 BEFORE retiring sense_old
+        let e1 = store
+            .publish_edition(EditionId::new("ed_e1_retire").unwrap(), "E1")
+            .unwrap();
+
+        // Retire sense_old -> working occ_1 keeps original sense_old evidence + needs_review = true;
+        // occ_2 stays clean; published E1 stays byte-for-byte immutable!
+        store.retire_sense(&sense_old).unwrap();
+        let after = store.snapshot().unwrap();
+        let retired_s = after.senses.iter().find(|s| s.id == sense_old).unwrap();
+        assert!(retired_s.retired);
+        let kept_s = after.senses.iter().find(|s| s.id == sense_keep).unwrap();
+        assert!(!kept_s.retired);
+
+        let o1 = after.occurrences.iter().find(|o| o.id == occ_1).unwrap();
+        assert_eq!(o1.sense_id, Some(sense_old.clone()));
+        assert!(o1.needs_review);
+        let o2 = after.occurrences.iter().find(|o| o.id == occ_2).unwrap();
+        assert_eq!(o2.sense_id, Some(sense_keep));
+        assert!(!o2.needs_review);
+
+        // E1 snapshot immutability assertion (`C24`)
+        assert_eq!(after.editions[0].snapshot_json, e1.snapshot_json);
+        let e1_snap: ProjectSnapshot =
+            serde_json::from_str(&after.editions[0].snapshot_json).unwrap();
+        assert!(
+            !e1_snap
+                .senses
+                .iter()
+                .find(|s| s.id == sense_old)
+                .unwrap()
+                .retired
+        );
+        assert!(
+            !e1_snap
+                .occurrences
+                .iter()
+                .find(|o| o.id == occ_1)
+                .unwrap()
+                .needs_review
+        );
+
+        // Retiring an already-retired sense fails cleanly
+        assert_eq!(
+            store.retire_sense(&sense_old).unwrap_err().code,
+            DiagnosticCode::InvalidInput
+        );
+
+        // Formal Undo restores sense_old and clears needs_review on occ_1
+        store.undo_formal().unwrap();
+        let undone = store.snapshot().unwrap();
+        assert!(
+            !undone
+                .senses
+                .iter()
+                .find(|s| s.id == sense_old)
+                .unwrap()
+                .retired
+        );
+        assert!(
+            !undone
+                .occurrences
+                .iter()
+                .find(|o| o.id == occ_1)
+                .unwrap()
+                .needs_review
+        );
+
+        store.close().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

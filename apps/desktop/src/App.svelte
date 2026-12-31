@@ -29,11 +29,13 @@
     type BlockKind,
     type DocumentBlock,
     type Lexeme,
+    type LexiconSearchMode,
     type Mutation,
     type Occurrence,
     type PhonologyProfile,
     type ProjectSnapshot,
     type ReferenceCatalog,
+    type Sense,
     type WatchedPassageEval,
   } from './lib/ipc';
 
@@ -140,10 +142,21 @@
   let selectedOccurrenceId = $state<string | null>(null);
   let selectedLexemeId = $state<string | null>(null);
   let bindLexemeId = $state('');
+  let bindSenseId = $state('');
   let bindReferentId = $state('');
   let extraSenseZh = $state('');
   let extraSenseEn = $state('');
   let extraSenseNote = $state('');
+
+  // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
+  let lexiconQuery = $state('');
+  let lexiconSearchMode = $state<LexiconSearchMode>('gloss_contains');
+  let lexiconPage = $state(1);
+  let lexiconPageSize = $state(25);
+  let lexiconReturnContext = $state<{
+    lexemeId: string;
+    label: string;
+  } | null>(null);
 
   const copy = $derived(t(locale));
 
@@ -191,6 +204,7 @@
     selectedOccurrenceId = occ.id;
     selectedLexemeId = null;
     bindLexemeId = occ.lexemeId ?? '';
+    bindSenseId = occ.senseId ?? '';
     bindReferentId = occ.referentId ?? '';
     showInspector = true;
   }
@@ -201,8 +215,58 @@
     showInspector = true;
   }
 
-  function findSensesForLexeme(lexemeId: string) {
-    return snapshot?.senses.filter((s) => s.lexemeId === lexemeId && !s.retired) ?? [];
+  function findSensesForLexeme(lexemeId: string, includeRetired = false): Sense[] {
+    return (
+      snapshot?.senses.filter((s) => s.lexemeId === lexemeId && (includeRetired || !s.retired)) ??
+      []
+    );
+  }
+
+  function findRetiredSensesForLexeme(lexemeId: string): Sense[] {
+    return snapshot?.senses.filter((s) => s.lexemeId === lexemeId && s.retired) ?? [];
+  }
+
+  function findOccurrencesForSense(senseId: string): Occurrence[] {
+    return snapshot?.occurrences.filter((o) => o.senseId === senseId) ?? [];
+  }
+
+  function findUnscopedOccurrencesForLexeme(lexemeId: string): Occurrence[] {
+    return snapshot?.occurrences.filter((o) => o.lexemeId === lexemeId && !o.senseId) ?? [];
+  }
+
+  function findBlockPreview(blockId: string): string {
+    const blk = snapshot?.blocks.find((b) => b.id === blockId);
+    if (!blk) return '';
+    return blk.rawText.length > 26 ? `${blk.rawText.slice(0, 26)}…` : blk.rawText;
+  }
+
+  function formatSenseLabel(s: Sense): string {
+    const zh = s.glosses['zh-CN']?.trim();
+    const en = s.glosses.en?.trim();
+    const text = locale === 'zh-CN' ? (zh || en || s.id.slice(0, 10)) : (en || zh || s.id.slice(0, 10));
+    return s.retired ? `${text} (${copy.senseRetiredTag})` : text;
+  }
+
+  function jumpFromLexiconToOccurrence(lex: Lexeme, occ: Occurrence) {
+    const filterNote = lexiconQuery.trim() ? `“${lexiconQuery.trim()}” · ` : '';
+    lexiconReturnContext = {
+      lexemeId: lex.id,
+      label: `${filterNote}${lex.citationSpelling}`,
+    };
+    activeSection = 'story';
+    selectOccurrence(occ);
+  }
+
+  function handleReturnToLexicon() {
+    const ctx = lexiconReturnContext;
+    lexiconReturnContext = null;
+    activeSection = 'lexicon';
+    if (ctx && snapshot) {
+      const found = snapshot.lexemes.find((l) => l.id === ctx.lexemeId);
+      if (found) {
+        selectLexeme(found);
+      }
+    }
   }
 
   function formatRegister(raw: string | null | undefined): string {
@@ -468,6 +532,12 @@
     if (!snapshot || !selectedOccurrence) return;
     try {
       notice = null;
+      const validSense =
+        bindLexemeId &&
+        bindSenseId &&
+        snapshot.senses.some((s) => s.id === bindSenseId && s.lexemeId === bindLexemeId)
+          ? bindSenseId
+          : null;
       await ipc.commitOperation({
         operationId: generateId('op'),
         expectedRevision: snapshot.currentRevision,
@@ -478,6 +548,7 @@
             data: {
               ...selectedOccurrence,
               lexemeId: bindLexemeId || null,
+              senseId: validSense,
               referentId: bindReferentId || null,
               needsReview: false,
             },
@@ -485,6 +556,16 @@
         ],
       });
       await refreshSnapshot();
+    } catch (err) {
+      showError(err);
+    }
+  }
+
+  async function handleRetireSense(senseId: string) {
+    try {
+      notice = null;
+      await applySnapshot(await ipc.retireSense(senseId));
+      notice = { tone: 'ok', text: copy.senseRetiredNotice };
     } catch (err) {
       showError(err);
     }
@@ -1014,6 +1095,9 @@
             {watchedEvals}
             {watchedEvalError}
             onRetryWatched={syncWatched}
+            returnContextLabel={lexiconReturnContext?.label ?? null}
+            onReturnToLexicon={handleReturnToLexicon}
+            onDismissReturnBar={() => (lexiconReturnContext = null)}
             {selectedOccurrenceId}
             onSelectOccurrence={selectOccurrence}
             onCommitNewBlock={handleCommitBlock}
@@ -1037,6 +1121,10 @@
             {snapshot}
             ipaCatalog={catalog.ipaCatalog}
             {selectedLexemeId}
+            bind:lexiconQuery
+            bind:searchMode={lexiconSearchMode}
+            bind:page={lexiconPage}
+            bind:pageSize={lexiconPageSize}
             onSelectLexeme={selectLexeme}
             onCommitLexeme={handleCommitLexeme}
             onRetryRefresh={handleRetryRefreshSnapshot}
@@ -1108,7 +1196,18 @@
 
               <label class="insp-field">
                 <span>{copy.bindLexemeLabel}</span>
-                <select class="insp-select" bind:value={bindLexemeId}>
+                <select
+                  class="insp-select"
+                  bind:value={bindLexemeId}
+                  onchange={() => {
+                    if (
+                      !bindLexemeId ||
+                      !snapshot?.senses.some((s) => s.id === bindSenseId && s.lexemeId === bindLexemeId)
+                    ) {
+                      bindSenseId = '';
+                    }
+                  }}
+                >
                   <option value="">{copy.bindUnbound}</option>
                   {#each snapshot.lexemes as lex}
                     <option value={lex.id}>
@@ -1117,6 +1216,20 @@
                   {/each}
                 </select>
               </label>
+
+              {#if bindLexemeId}
+                <label class="insp-field">
+                  <span>{copy.bindSenseLabel}</span>
+                  <select class="insp-select" bind:value={bindSenseId}>
+                    <option value="">{copy.bindUnbound}</option>
+                    {#each findSensesForLexeme(bindLexemeId, true) as sense}
+                      {#if !sense.retired || sense.id === bindSenseId}
+                        <option value={sense.id}>{formatSenseLabel(sense)}</option>
+                      {/if}
+                    {/each}
+                  </select>
+                </label>
+              {/if}
 
               <label class="insp-field">
                 <span>{copy.bindReferentLabel}</span>
@@ -1151,12 +1264,21 @@
                 <div class="sense-box">
                   <div class="sense-head">
                     <strong>#{idx + 1}</strong>
-                    {#if sense.register}
-                      <StatusBadge
-                        tone={sense.register === 'auto_generated' ? 'compare' : 'muted'}
-                        label={formatRegister(sense.register)}
-                      />
-                    {/if}
+                    <div class="sense-head-actions">
+                      {#if sense.register}
+                        <StatusBadge
+                          tone={sense.register === 'auto_generated' ? 'compare' : 'muted'}
+                          label={formatRegister(sense.register)}
+                        />
+                      {/if}
+                      <button
+                        type="button"
+                        class="retire-link"
+                        onclick={() => void handleRetireSense(sense.id)}
+                      >
+                        {copy.senseRetireBtn}
+                      </button>
+                    </div>
                   </div>
                   <div class="insp-kv">
                     <span>{copy.langLabelZh}</span>
@@ -1169,8 +1291,67 @@
                   {#if sense.semanticNote}
                     <p class="sense-note">{sense.semanticNote}</p>
                   {/if}
+                  {#if findOccurrencesForSense(sense.id).length > 0}
+                    <div class="sense-refs">
+                      <span class="refs-title">
+                        {copy.senseRefsLabel} ({findOccurrencesForSense(sense.id).length})
+                      </span>
+                      {#each findOccurrencesForSense(sense.id) as occ}
+                        <button
+                          type="button"
+                          class="ref-jump-btn"
+                          onclick={() => jumpFromLexiconToOccurrence(selectedLexeme, occ)}
+                        >
+                          <span class="ref-snippet">“{findBlockPreview(occ.blockId)}”</span>
+                          <span class="ref-cta">{copy.senseJumpTextBtn} →</span>
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
                 </div>
               {/each}
+              {#if findUnscopedOccurrencesForLexeme(selectedLexeme.id).length > 0}
+                <div class="sense-refs">
+                  <span class="refs-title">
+                    {copy.lexemeUnscopedRefsLabel} ({findUnscopedOccurrencesForLexeme(selectedLexeme.id).length})
+                  </span>
+                  {#each findUnscopedOccurrencesForLexeme(selectedLexeme.id) as occ}
+                    <button
+                      type="button"
+                      class="ref-jump-btn"
+                      onclick={() => jumpFromLexiconToOccurrence(selectedLexeme, occ)}
+                    >
+                      <span class="ref-snippet">“{findBlockPreview(occ.blockId)}”</span>
+                      <span class="ref-cta">{copy.senseJumpTextBtn} →</span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              {#if findRetiredSensesForLexeme(selectedLexeme.id).length > 0}
+                <div class="retired-senses-block">
+                  <div class="insp-label">{copy.senseRetiredSection}</div>
+                  {#each findRetiredSensesForLexeme(selectedLexeme.id) as rs}
+                    <div class="sense-box retired-sense-box">
+                      <div class="sense-head">
+                        <span>{formatSenseLabel(rs)}</span>
+                        <StatusBadge tone="muted" label={copy.senseRetiredTag} />
+                      </div>
+                      {#each findOccurrencesForSense(rs.id) as occ}
+                        <button
+                          type="button"
+                          class="ref-jump-btn"
+                          onclick={() => jumpFromLexiconToOccurrence(selectedLexeme, occ)}
+                        >
+                          <span class="ref-snippet">
+                            {occ.needsReview ? `[${copy.needsReviewTag}] ` : ''}“{findBlockPreview(occ.blockId)}”
+                          </span>
+                          <span class="ref-cta">{copy.senseJumpTextBtn} →</span>
+                        </button>
+                      {/each}
+                    </div>
+                  {/each}
+                </div>
+              {/if}
               {#if selectedLexeme.privateNote}
                 <div class="priv-box">{selectedLexeme.privateNote}</div>
               {/if}
@@ -1645,6 +1826,89 @@
 
   .compact-header {
     padding-bottom: 8px;
+  }
+
+  .sense-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .retire-link {
+    border: none;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 11.5px;
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: var(--radius-sm);
+  }
+
+  .retire-link:hover {
+    color: var(--status-danger);
+    background: var(--status-danger-bg);
+  }
+
+  .sense-refs {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--hairline-subtle);
+  }
+
+  .refs-title {
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-weight: 600;
+  }
+
+  .ref-jump-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-subtle);
+    background: var(--surface-canvas);
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .ref-jump-btn:hover {
+    border-color: var(--brand-border);
+    background: var(--brand-wash);
+    color: var(--brand-ink);
+  }
+
+  .ref-snippet {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+
+  .ref-cta {
+    color: var(--brand-ink);
+    font-weight: 500;
+    flex-shrink: 0;
+  }
+
+  .retired-senses-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .retired-sense-box {
+    opacity: 0.85;
+    border-style: dashed;
   }
 
   .flush-rescue-bar {

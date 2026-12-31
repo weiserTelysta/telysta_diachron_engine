@@ -8,7 +8,7 @@ use telysta_app::{
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
-use telysta_core::id::{BlockId, EditionId, LexemeId, ProjectId, RevisionId};
+use telysta_core::id::{BlockId, EditionId, LexemeId, ProjectId, RevisionId, SenseId};
 use telysta_core::phonology::{
     LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
 };
@@ -179,6 +179,17 @@ fn update_block_text(
 }
 
 #[tauri::command]
+fn retire_sense(
+    state: tauri::State<'_, AppState>,
+    sense_id: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let id = SenseId::new(sense_id).map_err(|detail| {
+        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
+    })?;
+    lock_session(&state)?.retire_sense(&id)
+}
+
+#[tauri::command]
 fn start_temp_candidate(
     state: tauri::State<'_, AppState>,
     label: String,
@@ -313,6 +324,7 @@ fn main() {
             duplicate_block,
             move_block,
             update_block_text,
+            retire_sense,
             start_temp_candidate,
             discard_temp_candidate,
             adopt_temp_candidate,
