@@ -4,7 +4,7 @@
 use crate::diagnostic::{Diagnostic, DiagnosticCode};
 use crate::history::{FormationAnchor, HistoricalStage};
 use crate::id::{ConstraintId, EventId, LexemeId, StageId};
-use crate::sound_change::{NonMatchReason, StepResult};
+use crate::sound_change::{NonMatchReason, StepResult, MAX_CHAIN_STEPS, MAX_OUTPUT_SEGMENTS};
 use crate::variant::VariantRuleSet;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -190,6 +190,16 @@ pub fn evaluate_entry_in_stage(
     let mut changed_set = BTreeSet::new();
 
     let predicted_pronunciation = if let Some(mut current) = initial_pron {
+        if applicable.len() > MAX_CHAIN_STEPS {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "execution_budget_exceeded")
+                .with_param("maxSteps", MAX_CHAIN_STEPS.to_string()));
+        }
+        if current.len() > MAX_OUTPUT_SEGMENTS {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "execution_budget_exceeded")
+                .with_param("maxSegments", MAX_OUTPUT_SEGMENTS.to_string()));
+        }
         for evt_id in applicable {
             if choices.is_exempt(lexeme_id, evt_id) {
                 if let Some(rule) = variant.rules.iter().find(|r| &r.event_id == evt_id) {
@@ -207,6 +217,11 @@ pub fn evaluate_entry_in_stage(
             }
             if let Some(rule) = variant.active_rule_for_event(evt_id) {
                 let res = rule.apply(&current);
+                if res.output.len() > MAX_OUTPUT_SEGMENTS {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "execution_budget_exceeded")
+                        .with_param("maxSegments", MAX_OUTPUT_SEGMENTS.to_string()));
+                }
                 for &idx in &res.changed_input_indices {
                     changed_set.insert(idx);
                 }
@@ -298,4 +313,55 @@ pub fn check_canon_constraints(
             },
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::id::{LectId, RuleId};
+    use crate::sound_change::SoundChangeRule;
+
+    #[test]
+    fn step10_evaluate_entry_in_stage_rejects_exponential_duplication_budget() {
+        let stage_id = StageId::new("stg_budget").unwrap();
+        let lect_id = LectId::new("lec_budget").unwrap();
+        let mut events = Vec::new();
+        let mut rules = Vec::new();
+        let vowels = BTreeSet::new();
+        for i in 0..10 {
+            let evt = EventId::new(format!("evt_dup_{i}")).unwrap();
+            let rul = RuleId::new(format!("rul_dup_{i}")).unwrap();
+            rules.push(
+                SoundChangeRule::parse_minimal(rul, evt.clone(), "a -> a a / * _ *", &vowels)
+                    .unwrap(),
+            );
+            events.push(evt);
+        }
+        let stage = HistoricalStage {
+            id: stage_id,
+            lect_id,
+            label: "BudgetStage".into(),
+            event_order: events,
+        };
+        let variant = VariantRuleSet {
+            rules,
+            paused_events: BTreeSet::new(),
+        };
+        let lex_id = LexemeId::generate();
+        let err = evaluate_entry_in_stage(
+            &lex_id,
+            "a",
+            Some(&["a".to_string()]),
+            &FormationAnchor::StageStart,
+            &stage,
+            &variant,
+            &AuthorChoices::default(),
+        )
+        .expect_err("10x duplication (1024 segments) must trip MAX_OUTPUT_SEGMENTS");
+        assert_eq!(err.code, DiagnosticCode::InvalidInput);
+        assert_eq!(
+            err.params.get("detail").map(String::as_str),
+            Some("execution_budget_exceeded")
+        );
+    }
 }
