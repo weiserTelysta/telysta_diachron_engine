@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod window_state;
+
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use tauri::{LogicalPosition, LogicalSize, Manager, WindowEvent};
 use telysta_app::{
     AdoptCandidateRequest, ApaSandboxReport, AppSession, AutoSeedReport, CandidateChainOverride,
     CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, ProjectEvolutionReport,
@@ -15,6 +18,11 @@ use telysta_core::phonology::{
     LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
 };
 use telysta_core::sound_change::StepResult;
+use window_state::{
+    compute_initial_window_bounds, is_valid_zoom_percent, load_persisted_window_state,
+    save_persisted_window_state, LogicalWorkArea, PersistedWindowState, DEFAULT_HEIGHT,
+    DEFAULT_WIDTH,
+};
 
 struct AppState(Mutex<AppSession>);
 
@@ -351,10 +359,129 @@ fn evaluate_apa_sandbox(
     telysta_app::evaluate_apa_sandbox(&rule_source, &vowels, pause_in_temp_b, extra_pron_canon)
 }
 
+#[tauri::command]
+fn set_ui_zoom(window: tauri::WebviewWindow, zoom_percent: u16) -> Result<(), Diagnostic> {
+    if !is_valid_zoom_percent(zoom_percent) {
+        return Err(
+            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "invalid_zoom")
+        );
+    }
+    window
+        .set_zoom(f64::from(zoom_percent) / 100.0)
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))
+}
+
+fn current_logical_work_area(window: &tauri::WebviewWindow) -> Option<LogicalWorkArea> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let scale = monitor.scale_factor().max(0.5);
+    let wa = monitor.work_area();
+    Some(LogicalWorkArea {
+        x: (f64::from(wa.position.x) / scale).round() as i32,
+        y: (f64::from(wa.position.y) / scale).round() as i32,
+        width: (f64::from(wa.size.width) / scale).floor().max(1.0) as u32,
+        height: (f64::from(wa.size.height) / scale).floor().max(1.0) as u32,
+    })
+}
+
+fn capture_unmaximized_geometry(
+    window: &tauri::WebviewWindow,
+    slot: &Arc<Mutex<PersistedWindowState>>,
+) {
+    if window.is_maximized().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+    let width = (f64::from(size.width) / scale).round() as u32;
+    let height = (f64::from(size.height) / scale).round() as u32;
+    if width < 320 || height < 240 {
+        return;
+    }
+    let pos = window.outer_position().ok().map(|p| {
+        (
+            (f64::from(p.x) / scale).round() as i32,
+            (f64::from(p.y) / scale).round() as i32,
+        )
+    });
+    if let Ok(mut guard) = slot.lock() {
+        guard.width = width;
+        guard.height = height;
+        if let Some((x, y)) = pos {
+            guard.x = Some(x);
+            guard.y = Some(y);
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Mutex::new(AppSession::default())))
+        .setup(|app| {
+            let state_path = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|dir| dir.join("window-state.json"));
+            if let Some(window) = app.get_webview_window("main") {
+                let saved = state_path.as_deref().and_then(load_persisted_window_state);
+                let initial_state = if let Some(wa) = current_logical_work_area(&window) {
+                    let bounds = compute_initial_window_bounds(saved.as_ref(), wa);
+                    let _ = window.set_size(LogicalSize::new(
+                        f64::from(bounds.width),
+                        f64::from(bounds.height),
+                    ));
+                    let _ = window.set_position(LogicalPosition::new(
+                        f64::from(bounds.x),
+                        f64::from(bounds.y),
+                    ));
+                    if bounds.maximized {
+                        let _ = window.maximize();
+                    }
+                    PersistedWindowState {
+                        width: bounds.width,
+                        height: bounds.height,
+                        x: Some(bounds.x),
+                        y: Some(bounds.y),
+                        maximized: bounds.maximized,
+                    }
+                } else {
+                    saved.unwrap_or(PersistedWindowState {
+                        width: DEFAULT_WIDTH,
+                        height: DEFAULT_HEIGHT,
+                        x: None,
+                        y: None,
+                        maximized: false,
+                    })
+                };
+
+                let tracked = Arc::new(Mutex::new(initial_state));
+                let win_handle = window.clone();
+                let tracked_ev = Arc::clone(&tracked);
+                window.on_window_event(move |event| match event {
+                    WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                        capture_unmaximized_geometry(&win_handle, &tracked_ev);
+                    }
+                    WindowEvent::CloseRequested { .. } => {
+                        capture_unmaximized_geometry(&win_handle, &tracked_ev);
+                        if let Ok(mut guard) = tracked_ev.lock() {
+                            guard.maximized = win_handle.is_maximized().unwrap_or(false);
+                            if let Some(ref p) = state_path {
+                                save_persisted_window_state(p, &guard);
+                            }
+                        }
+                    }
+                    _ => {}
+                });
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             engine_info,
             get_reference_catalog,
@@ -390,7 +517,8 @@ fn main() {
             search_lexicon,
             guess_ipa_from_spelling,
             preview_sound_change_rule,
-            evaluate_apa_sandbox
+            evaluate_apa_sandbox,
+            set_ui_zoom
         ])
         .run(tauri::generate_context!())
         .expect("error while running Telysta desktop application");

@@ -581,6 +581,7 @@
 
   .prose-body {
     margin: 0;
+    max-width: 72ch;
     font-size: 16px;
     line-height: 1.9;
     color: var(--ink-primary);

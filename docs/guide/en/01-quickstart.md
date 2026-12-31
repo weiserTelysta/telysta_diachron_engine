@@ -12,7 +12,7 @@ This guide matches the implemented M0 foundation and pure-Rust `Apa` domain kern
 
 ## 2. Texts Workspace: Paragraphs, Gazetteers & Undecided Names
 
-Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain workspace, adaptive down to `800×600`):
+Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain workspace, `1080×700` floor, adaptive launch up to `1440×900`, freely expandable to 1080p/2K/4K with `Cmd/Ctrl +/-/0` 3-tier zoom):
 
 - Enter mixed prose (Chinese, NFC/NFD combining marks, and IPA are stored byte-exact without silent normalization):
   `从 Apa 出发，Apa 遇见了守门人。石碑上的 apa 意为渡口。`

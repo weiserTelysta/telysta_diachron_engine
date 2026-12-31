@@ -102,7 +102,7 @@
 
   $effect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 960px)');
+    const mq = window.matchMedia('(max-width: 1180px)');
     const sync = () => {
       isNarrowLayout = mq.matches;
     };
@@ -1490,6 +1490,12 @@
     gap: 10px;
     font-size: 11px;
     color: var(--ink-secondary);
+  }
+
+  @container canvas (min-width: 1280px) {
+    .rules-layout {
+      grid-template-columns: minmax(420px, 0.9fr) minmax(0, 1.35fr);
+    }
   }
 
   @container canvas (max-width: 920px) {

@@ -10,10 +10,11 @@
     "windows": [
       {
         "title": "Telysta",
-        "width": 1280,
-        "height": 840,
-        "minWidth": 800,
-        "minHeight": 600,
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1080,
+        "minHeight": 700,
+        "resizable": true,
         "center": true
       }
     ],

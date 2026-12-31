@@ -35,6 +35,14 @@
     type FocusOccurrenceRequest,
   } from './lib/navigationFocus';
   import {
+    cycleUiZoom,
+    loadUiZoom,
+    matchZoomShortcut,
+    saveUiZoom,
+    stepUiZoom,
+    type UiZoomTier,
+  } from './lib/windowPreferences';
+  import {
     generateId,
     ipc,
     isDiagnostic,
@@ -326,6 +334,19 @@
   let inspectorEl = $state<HTMLElement | null>(null);
   let previousDrawerFocus: HTMLElement | null = null;
   let drawerWasOpen = false;
+  let uiZoom = $state<UiZoomTier>(loadUiZoom());
+
+  function applyUiZoom(next: UiZoomTier) {
+    uiZoom = next;
+    saveUiZoom(next);
+    if (isTauriRuntime()) {
+      void ipc.setUiZoom(next).catch(() => {
+        // Fallback silently if webview zoom unavailable
+      });
+    } else if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('zoom', `${next / 100}`);
+    }
+  }
 
   const copy = $derived(t(locale));
 
@@ -347,13 +368,23 @@
 
   $effect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 960px)');
+    // Dock inspector side-by-side at >= 1280px; switch to overlay drawer at 1080-1279px so main tables stay wide.
+    const mq = window.matchMedia('(max-width: 1279px)');
     const sync = () => {
       isNarrowViewport = mq.matches;
     };
     sync();
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
+  });
+
+  $effect(() => {
+    const tier = uiZoom;
+    if (isTauriRuntime()) {
+      void ipc.setUiZoom(tier).catch(() => {});
+    } else if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('zoom', `${tier / 100}`);
+    }
   });
 
   $effect(() => {
@@ -378,6 +409,12 @@
   });
 
   function handleDrawerKeydown(e: KeyboardEvent) {
+    const zoomAction = matchZoomShortcut(e);
+    if (zoomAction) {
+      e.preventDefault();
+      applyUiZoom(stepUiZoom(uiZoom, zoomAction));
+      return;
+    }
     if (!inspectorIsOverlayDrawer || showGlossary) return;
     if (e.key === 'Escape') {
       if (isImeEscapeComposing(e)) return;
@@ -1591,6 +1628,15 @@
         {/if}
       {/if}
 
+      <Button
+        variant="ghost"
+        size="sm"
+        onclick={() => applyUiZoom(cycleUiZoom(uiZoom))}
+        title={copy.topbarZoomTooltip}
+      >
+        <span class="zoom-pill-txt">{uiZoom}%</span>
+      </Button>
+
       <Button variant="ghost" size="sm" onclick={() => (showGlossary = true)}>
         <span>? {copy.topbarGlossaryBtn}</span>
       </Button>
@@ -2696,16 +2742,23 @@
     flex-wrap: wrap;
   }
 
+  .zoom-pill-txt {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    min-width: 34px;
+    text-align: center;
+  }
+
   .drawer-backdrop {
     position: fixed;
-    inset: var(--h-topbar) 0 0 0;
+    inset: var(--topbar-height) 0 0 0;
     z-index: 44;
     background: rgba(34, 18, 22, 0.28);
   }
 
   .inspector.drawer-mode {
     position: fixed;
-    top: var(--h-topbar);
+    top: var(--topbar-height);
     right: 0;
     bottom: 0;
     width: min(360px, 88vw);
@@ -2713,18 +2766,33 @@
     box-shadow: var(--shadow-md);
   }
 
-  @media (max-width: 960px) {
+  @media (max-width: 1279px) {
     .studio-grid {
-      grid-template-columns: 172px minmax(0, 1fr);
+      grid-template-columns: 204px minmax(0, 1fr);
     }
 
     .studio-grid.no-inspector {
-      grid-template-columns: 172px minmax(0, 1fr);
+      grid-template-columns: 204px minmax(0, 1fr);
     }
 
     .center-canvas {
-      padding: 14px 16px 24px;
-      gap: 14px;
+      padding: 18px 20px 28px;
+      gap: 16px;
+    }
+  }
+
+  @media (min-width: 1680px) {
+    .studio-grid {
+      grid-template-columns: 244px minmax(0, 1fr) 344px;
+    }
+
+    .studio-grid.no-inspector {
+      grid-template-columns: 244px minmax(0, 1fr);
+    }
+
+    .center-canvas {
+      padding: 26px 36px 40px;
+      gap: 22px;
     }
   }
 </style>

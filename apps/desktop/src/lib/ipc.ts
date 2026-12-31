@@ -622,4 +622,5 @@ export const ipc = {
       pauseInTempB,
       extraPronCanon,
     }),
+  setUiZoom: (zoomPercent: number) => invoke<void>('set_ui_zoom', { zoomPercent }),
 };
