@@ -8,7 +8,7 @@
 //! - Published Edition `E1` remains immutable regardless of later Formal A edits or Candidate B experiments.
 
 use std::collections::{BTreeMap, BTreeSet};
-use telysta_app::{AppSession, CommitRequest, Mutation, ProjectSnapshot};
+use telysta_app::{AppSession, CommitRequest, Mutation};
 use telysta_core::choices::{
     check_canon_constraints, evaluate_entry_in_stage, AuthorChoices, CanonCheckStatus,
     CanonConstraint, FormValue,
@@ -339,14 +339,22 @@ fn step1_aki_story_session_persists_e1_and_watches_aki_independently() {
     assert_eq!(watches.len(), 2);
     assert!(watches.iter().all(|w| !w.any_watched_alert));
 
-    // Pin immutable Edition E1
+    // Pin immutable Edition E1 (`EditionFolioV1` freezing underlying + formal IPA)
     let e1 = session
         .publish_edition(EditionId::new("ed_e1_harbor").unwrap(), "E1 · 雾津港初卷")
         .unwrap();
-    let e1_frozen: ProjectSnapshot = serde_json::from_str(&e1.snapshot_json).unwrap();
+    let e1_frozen: telysta_core::entity::EditionFolioV1 =
+        serde_json::from_str(&e1.snapshot_json).unwrap();
     assert_eq!(e1_frozen.blocks[0].raw_text, story);
     assert_eq!(e1_frozen.lexemes.len(), 3);
     assert_eq!(e1_frozen.stage_rules[0].rule_source, "k -> g / V _ V");
+    let e1_aki = e1_frozen
+        .lexemes
+        .iter()
+        .find(|l| l.lexeme.citation_spelling == "aki")
+        .unwrap();
+    assert_eq!(e1_aki.lexeme.underlying_ipa.as_deref(), Some("a k i"));
+    assert_eq!(e1_aki.frozen_formal_ipa.as_deref(), Some("a g i"));
 
     // Stage Temp Candidate B pausing voicing -> ONLY aki alerts, Neve stays clean, E1 untouched
     session

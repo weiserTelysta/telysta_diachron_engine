@@ -954,10 +954,14 @@ mod tests {
         assert_eq!(o2.sense_id, Some(sense_keep));
         assert!(!o2.needs_review);
 
-        // E1 snapshot immutability assertion (`C24`)
+        // E1 snapshot immutability assertion (`C24`, `3B12`)
         assert_eq!(after.editions[0].snapshot_json, e1.snapshot_json);
-        let e1_snap: ProjectSnapshot =
+        let e1_snap: telysta_core::entity::EditionFolioV1 =
             serde_json::from_str(&after.editions[0].snapshot_json).unwrap();
+        assert_eq!(
+            e1_snap.folio_version,
+            telysta_core::entity::EDITION_FOLIO_V1_VERSION
+        );
         assert!(
             !e1_snap
                 .senses
@@ -1231,6 +1235,241 @@ mod tests {
         );
 
         store.close().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step3b12_3b13_edition_folio_v1_non_recursive_frozen_formal_pron_and_legacy_compat() {
+        use telysta_core::entity::{
+            EditionFolioV1, FrozenPronStatus, PersistedRuleConfig, EDITION_FOLIO_V1_VERSION,
+        };
+        use telysta_core::id::RuleId;
+
+        let dir = temp_dir("3b12_13_folio_v1");
+        let path = dir.join("folio_v1.telysta");
+        let mut store = ProjectStore::create(&path, "FolioBench", "zh-CN").unwrap();
+        let rev0 = store.current_revision().unwrap();
+
+        // Build a 101-lexeme, 40-block synthetic project matching the Phase 3B review scale.
+        let doc_id = DocumentId::generate();
+        let lex_aki = LexemeId::generate();
+        let lex_neve = LexemeId::generate();
+        let mut mutations = vec![
+            Mutation::UpsertDocument(Document {
+                id: doc_id.clone(),
+                titles: BTreeMap::from([("zh-CN".into(), "长卷测试".into())]),
+                default_lang: "zh-CN".into(),
+            }),
+            Mutation::UpsertStageRule(PersistedRuleConfig {
+                id: RuleId::new("rul_primary").unwrap(),
+                label: "Voicing".into(),
+                rule_source: "k -> g / V _ V".into(),
+                vowels: vec!["a".into(), "u".into(), "i".into()],
+                active: true,
+            }),
+            Mutation::UpsertLexeme(Lexeme {
+                id: lex_aki.clone(),
+                citation_spelling: "aki".into(),
+                underlying_ipa: Some("a k i".into()),
+                pos: Some("noun".into()),
+                retired: false,
+                private_note: None,
+            }),
+            Mutation::UpsertLexeme(Lexeme {
+                id: lex_neve.clone(),
+                citation_spelling: "Neve".into(),
+                underlying_ipa: None,
+                pos: Some("proper_noun".into()),
+                retired: false,
+                private_note: None,
+            }),
+        ];
+        for i in 0..99 {
+            let lid = LexemeId::generate();
+            mutations.push(Mutation::UpsertLexeme(Lexeme {
+                id: lid.clone(),
+                citation_spelling: format!("word{i:03}"),
+                underlying_ipa: Some("a k a".into()),
+                pos: Some("noun".into()),
+                retired: false,
+                private_note: None,
+            }));
+            mutations.push(Mutation::UpsertSense(Sense {
+                id: SenseId::generate(),
+                lexeme_id: lid,
+                glosses: BTreeMap::from([("zh-CN".into(), format!("义项{i}"))]),
+                register: None,
+                semantic_note: None,
+                retired: false,
+            }));
+        }
+        for b in 0..40u32 {
+            mutations.push(Mutation::UpsertBlock(DocumentBlock {
+                id: BlockId::generate(),
+                document_id: doc_id.clone(),
+                position: b,
+                kind: BlockKind::Paragraph,
+                raw_text: format!("第 {} 段正文，包含 aki 与日常词例。", b + 1),
+                lang_tag: "zh-CN".into(),
+            }));
+        }
+
+        let rev1 = store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev0,
+                summary: "seed 101 lexemes and 40 blocks".into(),
+                mutations,
+            })
+            .unwrap()
+            .revision_id;
+
+        // Add noisy working draft & exploratory candidate B that MUST NEVER leak into any edition folio!
+        store
+            .save_draft("rule_editor", "SECRET_DRAFT_MUST_NOT_APPEAR_IN_FOLIO")
+            .unwrap();
+        store
+            .start_temp_candidate(
+                "SECRET_CAND_B_LABEL",
+                "k -> d / V _ V",
+                vec!["a".into(), "u".into(), "i".into()],
+                false,
+            )
+            .unwrap();
+
+        // Publish 6 consecutive editions (`E1..E6`): sizes MUST stay constant (NOT 59x growth!).
+        let mut sizes = Vec::new();
+        let mut e1_json = String::new();
+        for idx in 1..=6 {
+            let ed = store
+                .publish_edition(
+                    EditionId::new(format!("ed_e{idx}")).unwrap(),
+                    format!("E{idx}"),
+                )
+                .unwrap();
+            let raw = &ed.snapshot_json;
+            sizes.push(raw.len());
+            assert!(
+                !raw.contains("\"editions\""),
+                "EditionFolioV1 must never embed nested editions"
+            );
+            assert!(
+                !raw.contains("SECRET_DRAFT_MUST_NOT_APPEAR_IN_FOLIO"),
+                "Working drafts must never leak into EditionFolioV1"
+            );
+            assert!(
+                !raw.contains("SECRET_CAND_B_LABEL"),
+                "Temp candidates must never leak into EditionFolioV1"
+            );
+            if idx == 1 {
+                e1_json = raw.clone();
+            }
+        }
+        assert_eq!(
+            sizes[5], sizes[0],
+            "E6 size ({}) must match E1 size ({}) with zero recursive growth",
+            sizes[5], sizes[0]
+        );
+
+        // Verify E1 directly stores BOTH underlying IPA (`/a k i/`) and frozen formal IPA (`/a g i/`),
+        // while `Neve` honestly records `MissingIpa` without fabricating pronunciation.
+        let folio_e1: EditionFolioV1 = serde_json::from_str(&e1_json).unwrap();
+        assert_eq!(folio_e1.folio_version, EDITION_FOLIO_V1_VERSION);
+        assert_eq!(folio_e1.lexemes.len(), 101);
+        assert_eq!(folio_e1.blocks.len(), 40);
+        let aki_frozen = folio_e1
+            .lexemes
+            .iter()
+            .find(|l| l.lexeme.id == lex_aki)
+            .unwrap();
+        assert_eq!(aki_frozen.lexeme.underlying_ipa.as_deref(), Some("a k i"));
+        assert_eq!(aki_frozen.frozen_formal_ipa.as_deref(), Some("a g i"));
+        assert_eq!(aki_frozen.formal_pron_status, FrozenPronStatus::Derived);
+        let neve_frozen = folio_e1
+            .lexemes
+            .iter()
+            .find(|l| l.lexeme.id == lex_neve)
+            .unwrap();
+        assert_eq!(neve_frozen.lexeme.underlying_ipa, None);
+        assert_eq!(neve_frozen.frozen_formal_ipa, None);
+        assert_eq!(neve_frozen.formal_pron_status, FrozenPronStatus::MissingIpa);
+
+        // Change Formal A to `k -> d / V _ V` -> E1 MUST remain completely unaffected!
+        let rev2 = store
+            .commit_operation(CommitRequest {
+                operation_id: OperationId::generate(),
+                expected_revision: rev1.clone(),
+                summary: "change Formal A to k -> d".into(),
+                mutations: vec![Mutation::UpsertStageRule(PersistedRuleConfig {
+                    id: RuleId::new("rul_primary").unwrap(),
+                    label: "Dentalize".into(),
+                    rule_source: "k -> d / V _ V".into(),
+                    vowels: vec!["a".into(), "u".into(), "i".into()],
+                    active: true,
+                })],
+            })
+            .unwrap()
+            .revision_id;
+
+        // Simulate a legacy pre-3B `ProjectSnapshot` edition row sitting in the same v3 database
+        // and verify it remains byte-identical across open/snapshot/commit/publish/backup (`3B13`).
+        let legacy_snap = store.snapshot().unwrap();
+        let legacy_json = serde_json::to_string(&legacy_snap).unwrap();
+        store.close().unwrap();
+
+        {
+            let raw_conn = rusqlite::Connection::open(&path).unwrap();
+            raw_conn
+                .execute(
+                    "INSERT INTO published_editions (id, label, pinned_revision, snapshot_json)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    rusqlite::params!["ed_legacy_v3", "Legacy Pre-3B", rev1.as_str(), legacy_json],
+                )
+                .unwrap();
+        }
+
+        let mut reopened = ProjectStore::open(&path).unwrap();
+        // Verify schema user_version remained strictly v3!
+        assert_eq!(
+            crate::schema::probe_sqlite_user_version_readonly(&path).unwrap(),
+            SUPPORTED_SCHEMA_VERSION
+        );
+        let e7 = reopened
+            .publish_edition(EditionId::new("ed_e7").unwrap(), "E7 · Post-Change")
+            .unwrap();
+        let folio_e7: EditionFolioV1 = serde_json::from_str(&e7.snapshot_json).unwrap();
+        let aki_e7 = folio_e7
+            .lexemes
+            .iter()
+            .find(|l| l.lexeme.id == lex_aki)
+            .unwrap();
+        assert_eq!(aki_e7.frozen_formal_ipa.as_deref(), Some("a d i"));
+
+        // Backup & reopen independently: both E1 (a g i), E7 (a d i), and Legacy Pre-3B stay intact!
+        let backup_path = dir.join("backup_mixed.telysta");
+        reopened.export_standalone_backup(&backup_path).unwrap();
+        let _ = rev2;
+        reopened.close().unwrap();
+
+        let backup_store = ProjectStore::open(&backup_path).unwrap();
+        let backup_snap = backup_store.snapshot().unwrap();
+        let e1_in_backup = backup_snap
+            .editions
+            .iter()
+            .find(|e| e.id.as_str() == "ed_e1")
+            .unwrap();
+        assert_eq!(e1_in_backup.snapshot_json, e1_json);
+        let legacy_in_backup = backup_snap
+            .editions
+            .iter()
+            .find(|e| e.id.as_str() == "ed_legacy_v3")
+            .unwrap();
+        assert_eq!(legacy_in_backup.snapshot_json, legacy_json);
+        let parsed_legacy: ProjectSnapshot =
+            serde_json::from_str(&legacy_in_backup.snapshot_json).unwrap();
+        assert_eq!(parsed_legacy.lexemes.len(), 101);
+
+        backup_store.close().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

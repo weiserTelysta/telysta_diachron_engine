@@ -3,7 +3,8 @@
   import Icons from '../components/Icons.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import { t, type UiLocale } from '../lib/i18n';
-  import type { ProjectSnapshot, PublishedEdition } from '../lib/ipc';
+  import { parseEditionSnapshot, type ParsedEditionFolio } from '../lib/editionFolio';
+  import type { PublishedEdition } from '../lib/ipc';
 
   interface Props {
     locale: UiLocale;
@@ -17,17 +18,14 @@
   const copy = $derived(t(locale));
   let viewingEdition = $state<PublishedEdition | null>(null);
 
-  const parsedFrozenSnapshot = $derived.by<ProjectSnapshot | null>(() => {
+  const parsedFrozenSnapshot = $derived.by<ParsedEditionFolio | null>(() => {
     if (!viewingEdition) return null;
-    try {
-      return JSON.parse(viewingEdition.snapshotJson) as ProjectSnapshot;
-    } catch {
-      return null;
-    }
+    return parseEditionSnapshot(viewingEdition.snapshotJson);
   });
 
   function findFrozenSense(lexemeId: string) {
-    return parsedFrozenSnapshot?.senses.find((s) => s.lexemeId === lexemeId);
+    return parsedFrozenSnapshot?.senses.find((s) => s.lexemeId === lexemeId && !s.retired)
+      ?? parsedFrozenSnapshot?.senses.find((s) => s.lexemeId === lexemeId);
   }
 </script>
 
@@ -66,12 +64,18 @@
 
     <section class="frozen-lexicon">
       <h2 class="folio-heading">{copy.editionFrozenLexicon}</h2>
+      {#if parsedFrozenSnapshot.format === 'legacy_snapshot'}
+        <div class="legacy-banner" role="status">
+          <StatusBadge tone="warn" label={copy.editionLegacyNotice} />
+        </div>
+      {/if}
       <div class="table-wrap">
         <table class="folio-table">
           <thead>
             <tr>
               <th>{copy.colSpelling}</th>
               <th>{copy.colIpa}</th>
+              <th>{copy.editionColFrozenFormal}</th>
               <th>{copy.colZh}</th>
               <th>{copy.colEn}</th>
             </tr>
@@ -81,6 +85,17 @@
               <tr>
                 <td><strong>{lex.citationSpelling}</strong></td>
                 <td class="ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
+                <td class="ipa-text">
+                  {#if lex.formalPronStatus === 'legacy_unavailable'}
+                    <span class="legacy-pron-note">{copy.editionLegacyPronCell}</span>
+                  {:else if lex.formalPronStatus === 'eval_error'}
+                    <StatusBadge tone="danger" label={copy.editionPronEvalError} />
+                  {:else if lex.frozenFormalIpa}
+                    <strong class="frozen-formal-ipa">/{lex.frozenFormalIpa}/</strong>
+                  {:else}
+                    <span class="legacy-pron-note">—</span>
+                  {/if}
+                </td>
                 <td>{findFrozenSense(lex.id)?.glosses['zh-CN'] ?? copy.missingTranslation}</td>
                 <td>{findFrozenSense(lex.id)?.glosses.en ?? copy.missingTranslation}</td>
               </tr>
@@ -305,6 +320,21 @@
   .folio-table td {
     padding: 9px 10px;
     border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .legacy-banner {
+    display: flex;
+    align-items: center;
+  }
+
+  .legacy-pron-note {
+    font-family: var(--font-ui);
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .frozen-formal-ipa {
+    color: var(--brand-ink);
   }
 
   .pinned-meta {

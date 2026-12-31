@@ -14,9 +14,9 @@ use std::path::{Path, PathBuf};
 use telysta_core::choices::FormAttribute;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
-    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, PersistedCanonRule,
-    PersistedRuleConfig, PersistedTempCandidate, ProjectSummary, PublishedEdition, Referent,
-    ReferentKind, Sense, WatchedPassage, WorkingDraft,
+    build_edition_folio_v1, BlockKind, Document, DocumentBlock, Lexeme, Occurrence,
+    PersistedCanonRule, PersistedRuleConfig, PersistedTempCandidate, ProjectSummary,
+    PublishedEdition, Referent, ReferentKind, Sense, WatchedPassage, WorkingDraft,
 };
 use telysta_core::id::{
     BlockId, CandidateId, ConstraintId, DocumentId, EditionId, EventId, LexemeId, OccurrenceId,
@@ -453,21 +453,38 @@ impl ProjectStore {
         })
     }
 
-    /// Pins the current revision as an immutable published edition (`C10`, `C18`, `C24`).
+    /// Pins the current revision as an immutable, non-recursive `EditionFolioV1` (`3B12`, `C10`, `C18`, `C24`).
+    /// Reads authoritative state, freezes exact formal pronunciations, and writes `published_editions`
+    /// atomically inside a single `BEGIN IMMEDIATE` transaction while excluding `editions`, `drafts`,
+    /// and `temp_candidate`.
     pub fn publish_edition(
         &mut self,
         edition_id: EditionId,
         label: impl Into<String>,
     ) -> Result<PublishedEdition, Diagnostic> {
-        let snapshot = self.snapshot()?;
-        let snapshot_json = serde_json::to_string(&snapshot)
-            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         let label = label.into();
-        let pinned_revision = snapshot.current_revision.clone();
-
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let (project_id, name, default_lang, pinned_revision) = read_meta(&tx)?;
+        let auth = read_authoritative_state(&tx)?;
+        let folio = build_edition_folio_v1(
+            project_id,
+            name,
+            default_lang,
+            pinned_revision.clone(),
+            auth.documents,
+            auth.blocks,
+            auth.occurrences,
+            auth.referents,
+            auth.lexemes,
+            auth.senses,
+            auth.stage_rules,
+            auth.canon_rules,
+            auth.phonology,
+        );
+        let snapshot_json = serde_json::to_string(&folio)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         tx.execute(
             "INSERT INTO published_editions (id, label, pinned_revision, snapshot_json)
