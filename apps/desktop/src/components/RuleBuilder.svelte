@@ -97,6 +97,19 @@
 
   let extraPronCanon = $state(false);
   let showApaTutorial = $state(false);
+  let isNarrowLayout = $state(false);
+  let narrowComposerOpen = $state(false);
+
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 960px)');
+    const sync = () => {
+      isNarrowLayout = mq.matches;
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  });
 
   let projectReport = $state<ProjectEvolutionReport | null>(null);
   let evalLoading = $state(false);
@@ -306,8 +319,7 @@
   });
 </script>
 
-<div class="rules-layout">
-  <!-- Left Column: Visual Checkbox / Chip Rule Composer -->
+{#snippet composerSection()}
   <section class="composer-card">
     <div class="card-header">
       <div>
@@ -548,8 +560,9 @@
       {/if}
     </div>
   </section>
+{/snippet}
 
-  <!-- Right Column: Human-First Candidate Review Bar + Project Diff Table -->
+{#snippet reviewAndDiffColumn()}
   <div class="right-diff-col">
     <section class={['review-card', candidateDiverged && 'review-diverged']} aria-label={copy.candidateReviewTitle}>
       {#if adoptedRefreshLockRev}
@@ -824,9 +837,94 @@
       </div>
     {/if}
   </div>
-</div>
+{/snippet}
+
+{#if isNarrowLayout}
+  <!-- Natural DOM order on narrow viewports (e.g. 800×600): summary -> optional editor -> review & diff rows -->
+  <div class="rules-narrow-stack">
+    <section class="narrow-rule-summary">
+      <div class="narrow-summary-main">
+        <code class="dsl-code">{ruleDsl}</code>
+        <span class="narrow-summary-text">{plainRuleSummary}</span>
+      </div>
+      <div class="narrow-summary-actions">
+        <StatusBadge
+          tone={draftStatus.state === 'error'
+            ? 'danger'
+            : draftStatus.state === 'dirty' || draftStatus.state === 'saving'
+              ? 'warn'
+              : 'ok'}
+          label={draftStatus.state === 'saving'
+            ? copy.autosaveSaving
+            : draftStatus.state === 'dirty'
+              ? copy.autosaveDirty
+              : draftStatus.state === 'error'
+                ? copy.autosaveError
+                : copy.autosaveIdle}
+        />
+        <Button
+          variant={narrowComposerOpen ? 'secondary' : 'tinted'}
+          size="sm"
+          onclick={() => (narrowComposerOpen = !narrowComposerOpen)}
+        >
+          {narrowComposerOpen ? copy.narrowHideRuleBtn : copy.narrowEditRuleBtn}
+        </Button>
+      </div>
+    </section>
+
+    {#if narrowComposerOpen}
+      {@render composerSection()}
+    {/if}
+
+    {@render reviewAndDiffColumn()}
+  </div>
+{:else}
+  <div class="rules-layout">
+    {@render composerSection()}
+    {@render reviewAndDiffColumn()}
+  </div>
+{/if}
 
 <style>
+  .rules-narrow-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .narrow-rule-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  .narrow-summary-main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .narrow-summary-text {
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+  }
+
+  .narrow-summary-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
   .rules-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);

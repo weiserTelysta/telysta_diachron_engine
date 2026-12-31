@@ -195,7 +195,21 @@
               onclick={() => toggleRow(row.lexemeId)}
             >
               <td class="entry-cell">
-                <span class="entry-head">{row.citationSpelling}</span>
+                <button
+                  type="button"
+                  class="row-expand-btn"
+                  aria-expanded={expandedLexemeId === row.lexemeId}
+                  aria-label={interpolate(copy.evoRowExpandLabel, { word: row.citationSpelling })}
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    toggleRow(row.lexemeId);
+                  }}
+                >
+                  <span class="expand-caret" aria-hidden="true">
+                    {expandedLexemeId === row.lexemeId ? '▾' : '▸'}
+                  </span>
+                  <span class="entry-head">{row.citationSpelling}</span>
+                </button>
                 {#if shortGloss(row)}
                   <span class="entry-gloss">{shortGloss(row)}</span>
                 {/if}
@@ -449,9 +463,40 @@
 
   .entry-cell {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+
+  .row-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 5px 2px 2px;
+    margin-left: -3px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    font-family: var(--font-ui);
+    font-size: inherit;
+    cursor: pointer;
+    color: inherit;
+  }
+
+  .row-expand-btn:hover {
+    background: var(--brand-tint);
+  }
+
+  .row-expand-btn:focus-visible {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 1px;
+  }
+
+  .expand-caret {
+    font-size: 11px;
+    color: var(--ink-muted);
+    width: 12px;
+    text-align: center;
   }
 
   .entry-head {

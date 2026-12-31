@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Button from './components/Button.svelte';
   import GlossaryModal from './components/GlossaryModal.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
@@ -27,6 +27,13 @@
   import { createFrozenCommitGuard } from './lib/idempotentSubmit';
   import type { LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
+  import {
+    computeTrappedFocusIndex,
+    getFocusableElements,
+    isImeEscapeComposing,
+    type FocusLexemeRequest,
+    type FocusOccurrenceRequest,
+  } from './lib/navigationFocus';
   import {
     generateId,
     ipc,
@@ -311,6 +318,15 @@
     label: string;
   } | null>(null);
 
+  // Monotonic jump focus requests (`3B10`) & narrow-viewport overlay inspector drawer (`3B11`)
+  let jumpNonce = 0;
+  let focusOccurrenceRequest = $state<FocusOccurrenceRequest | null>(null);
+  let focusLexemeRequest = $state<FocusLexemeRequest | null>(null);
+  let isNarrowViewport = $state(false);
+  let inspectorEl = $state<HTMLElement | null>(null);
+  let previousDrawerFocus: HTMLElement | null = null;
+  let drawerWasOpen = false;
+
   const copy = $derived(t(locale));
 
   const selectedOccurrence = $derived(
@@ -323,6 +339,64 @@
       ? (snapshot?.lexemes.find((l) => l.id === selectedLexemeId) ?? null)
       : null,
   );
+
+  const inspectorVisible = $derived(
+    Boolean(showInspector && (selectedOccurrence || selectedLexeme)),
+  );
+  const inspectorIsOverlayDrawer = $derived(Boolean(isNarrowViewport && inspectorVisible));
+
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 960px)');
+    const sync = () => {
+      isNarrowViewport = mq.matches;
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  });
+
+  $effect(() => {
+    if (inspectorIsOverlayDrawer && !drawerWasOpen) {
+      drawerWasOpen = true;
+      previousDrawerFocus =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      void tick().then(() => {
+        const focusables = getFocusableElements(inspectorEl);
+        focusables[0]?.focus();
+      });
+    } else if (!inspectorIsOverlayDrawer && drawerWasOpen) {
+      drawerWasOpen = false;
+      const restore = previousDrawerFocus;
+      previousDrawerFocus = null;
+      void tick().then(() => {
+        restore?.focus();
+      });
+    }
+  });
+
+  function handleDrawerKeydown(e: KeyboardEvent) {
+    if (!inspectorIsOverlayDrawer || showGlossary) return;
+    if (e.key === 'Escape') {
+      if (isImeEscapeComposing(e)) return;
+      e.preventDefault();
+      closeInspector();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = getFocusableElements(inspectorEl);
+      if (focusables.length === 0) return;
+      const active = document.activeElement as HTMLElement | null;
+      const currentIdx = active ? focusables.indexOf(active) : -1;
+      const nextIdx = computeTrappedFocusIndex(currentIdx, focusables.length, e.shiftKey);
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        focusables[nextIdx].focus();
+      }
+    }
+  }
 
   const navItems = $derived<{ id: SectionId; label: string; icon: IconName; count?: number }[]>([
     { id: 'phonology', label: copy.navPhonology, icon: 'sparkle' },
@@ -403,7 +477,13 @@
       label: `${filterNote}${lex.citationSpelling}`,
     };
     activeSection = 'story';
-    selectOccurrence(occ);
+    selectedOccurrenceId = occ.id;
+    selectedLexemeId = null;
+    bindLexemeId = occ.lexemeId ?? '';
+    bindSenseId = occ.senseId ?? '';
+    bindReferentId = occ.referentId ?? '';
+    showInspector = !isNarrowViewport;
+    focusOccurrenceRequest = { occurrenceId: occ.id, nonce: ++jumpNonce };
   }
 
   function handleReturnToLexicon() {
@@ -413,7 +493,14 @@
     if (ctx && snapshot) {
       const found = snapshot.lexemes.find((l) => l.id === ctx.lexemeId);
       if (found) {
-        selectLexeme(found);
+        selectedLexemeId = found.id;
+        selectedOccurrenceId = null;
+        showInspector = !isNarrowViewport;
+        focusLexemeRequest = {
+          lexemeId: found.id,
+          nonce: ++jumpNonce,
+          clearFilterIfHidden: false,
+        };
       }
     }
   }
@@ -1451,6 +1538,8 @@
   });
 </script>
 
+<svelte:window onkeydown={handleDrawerKeydown} />
+
 <div class="studio-root">
   <!-- Unified Camellia Topbar (48px) -->
   <header class={['topbar', !snapshot && 'topbar-welcome']}>
@@ -1556,10 +1645,10 @@
       onOpenAtPath={handleOpenAtPath}
     />
   {:else}
-    <!-- Full-Width Adaptive 3-Pane Camellia Studio -->
-    <div class={['studio-grid', !showInspector && 'no-inspector']}>
+    <!-- Full-Width Adaptive 3-Pane Camellia Studio (Overlay Drawer on <= 960px, `3B11`) -->
+    <div class={['studio-grid', (!inspectorVisible || isNarrowViewport) && 'no-inspector']}>
       <!-- Pane 1: Left Navigation & Live Entity Outline -->
-      <aside class="sidebar">
+      <aside class="sidebar" inert={inspectorIsOverlayDrawer}>
         <div class="nav-group">
           <div class="nav-heading">{copy.navSectionWorkspace}</div>
           {#each navItems as item}
@@ -1607,7 +1696,7 @@
       </aside>
 
       <!-- Pane 2: Fluid Center Canvas with Container Queries -->
-      <main class="center-canvas">
+      <main class="center-canvas" inert={inspectorIsOverlayDrawer}>
         {#if activeSection === 'story'}
           <WriterView
             {locale}
@@ -1618,6 +1707,7 @@
             returnContextLabel={lexiconReturnContext?.label ?? null}
             onReturnToLexicon={handleReturnToLexicon}
             onDismissReturnBar={() => (lexiconReturnContext = null)}
+            {focusOccurrenceRequest}
             {selectedOccurrenceId}
             bind:newBlockDraft
             {newBlockSubmitting}
@@ -1667,6 +1757,7 @@
             {snapshot}
             ipaCatalog={catalog.ipaCatalog}
             {selectedLexemeId}
+            {focusLexemeRequest}
             bind:lexiconQuery
             bind:searchMode={lexiconSearchMode}
             bind:page={lexiconPage}
@@ -1711,7 +1802,14 @@
               const found = snapshot?.lexemes.find((l) => l.id === id);
               if (found) {
                 activeSection = 'lexicon';
-                selectLexeme(found);
+                selectedLexemeId = found.id;
+                selectedOccurrenceId = null;
+                showInspector = !isNarrowViewport;
+                focusLexemeRequest = {
+                  lexemeId: found.id,
+                  nonce: ++jumpNonce,
+                  clearFilterIfHidden: true,
+                };
               }
             }}
             onGoToForge={() => selectSection('phonology')}
@@ -1727,9 +1825,18 @@
         {/if}
       </main>
 
-      <!-- Pane 3: On-Demand Contextual Inspector (Only appears when an entity is selected!) -->
-      {#if showInspector && (selectedOccurrence || selectedLexeme)}
-        <aside class="inspector">
+      <!-- Pane 3: On-Demand Contextual Inspector (Overlay drawer at <= 960px, `3B11`) -->
+      {#if inspectorVisible}
+        {#if inspectorIsOverlayDrawer}
+          <div class="drawer-backdrop" role="presentation" onclick={closeInspector}></div>
+        {/if}
+        <aside
+          bind:this={inspectorEl}
+          class={['inspector', inspectorIsOverlayDrawer && 'drawer-mode']}
+          role={inspectorIsOverlayDrawer ? 'dialog' : undefined}
+          aria-modal={inspectorIsOverlayDrawer ? 'true' : undefined}
+          aria-label={copy.inspectorTitle}
+        >
           <div class="inspector-header">
             <h2>{copy.inspectorTitle}</h2>
             <Button variant="ghost" size="sm" onclick={closeInspector} title={copy.blockCancelBtn}>
@@ -2587,5 +2694,37 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+
+  .drawer-backdrop {
+    position: fixed;
+    inset: var(--h-topbar) 0 0 0;
+    z-index: 44;
+    background: rgba(34, 18, 22, 0.28);
+  }
+
+  .inspector.drawer-mode {
+    position: fixed;
+    top: var(--h-topbar);
+    right: 0;
+    bottom: 0;
+    width: min(360px, 88vw);
+    z-index: 45;
+    box-shadow: var(--shadow-md);
+  }
+
+  @media (max-width: 960px) {
+    .studio-grid {
+      grid-template-columns: 172px minmax(0, 1fr);
+    }
+
+    .studio-grid.no-inspector {
+      grid-template-columns: 172px minmax(0, 1fr);
+    }
+
+    .center-canvas {
+      padding: 14px 16px 24px;
+      gap: 14px;
+    }
   }
 </style>

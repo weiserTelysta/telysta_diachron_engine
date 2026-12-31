@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import IpaReferencePicker from '../components/IpaReferencePicker.svelte';
@@ -17,12 +18,18 @@
   } from '../lib/ipc';
   import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
   import type { LexemeDraftInput } from '../lib/lexemeSubmit';
+  import {
+    createJumpNonceGuard,
+    resolvePageForItem,
+    type FocusLexemeRequest,
+  } from '../lib/navigationFocus';
 
   interface Props {
     locale: UiLocale;
     snapshot: ProjectSnapshot;
     ipaCatalog: IpaReferenceEntry[];
     selectedLexemeId: string | null;
+    focusLexemeRequest?: FocusLexemeRequest | null;
     lexiconQuery?: string;
     searchMode?: LexiconSearchMode;
     page?: number;
@@ -44,6 +51,7 @@
     snapshot,
     ipaCatalog,
     selectedLexemeId,
+    focusLexemeRequest = null,
     lexiconQuery = $bindable(''),
     searchMode = $bindable<LexiconSearchMode>('gloss_contains'),
     page = $bindable(1),
@@ -169,6 +177,43 @@
     if (page > pageSlice.totalPages) {
       page = pageSlice.totalPages;
     }
+  });
+
+  // Restore exact row scroll & keyboard focus on return from Texts or jump from Evolution (`3B10`)
+  const lexJumpGuard = createJumpNonceGuard();
+  $effect(() => {
+    const req = focusLexemeRequest;
+    if (!req || !lexJumpGuard.claim(req.nonce)) return;
+    void (async () => {
+      if (
+        req.clearFilterIfHidden &&
+        lexiconQuery.trim() &&
+        !filteredLexemes.some((l) => l.id === req.lexemeId) &&
+        activeLexemes.some((l) => l.id === req.lexemeId)
+      ) {
+        lexiconQuery = '';
+        await tick();
+      }
+      if (!lexJumpGuard.isCurrent(req.nonce)) return;
+      const targetPage = resolvePageForItem(filteredLexemes, req.lexemeId, pageSize);
+      if (targetPage !== null && targetPage !== page) {
+        page = targetPage;
+      }
+      await tick();
+      if (!lexJumpGuard.isCurrent(req.nonce) || typeof document === 'undefined') return;
+      const btn = Array.from(document.querySelectorAll<HTMLElement>('[data-lexeme-btn]')).find(
+        (el) => el.dataset.lexemeBtn === req.lexemeId,
+      );
+      const row =
+        btn ??
+        Array.from(document.querySelectorAll<HTMLElement>('[data-lexeme-id]')).find(
+          (el) => el.dataset.lexemeId === req.lexemeId,
+        );
+      if (row) {
+        row.scrollIntoView({ block: 'center', behavior: 'instant' });
+        row.focus({ preventScroll: true });
+      }
+    })();
   });
 
   function findSenses(lexemeId: string): Sense[] {
@@ -444,12 +489,23 @@
         <tbody>
           {#each pageSlice.items as lex (lex.id)}
             <tr
+              data-lexeme-id={lex.id}
               class={[selectedLexemeId === lex.id && 'row-selected']}
               onclick={() => onSelectLexeme(lex)}
             >
               <td>
                 <div class="spelling-wrap">
-                  <strong class="spelling-cell">{lex.citationSpelling}</strong>
+                  <button
+                    type="button"
+                    class="lex-row-btn"
+                    data-lexeme-btn={lex.id}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      onSelectLexeme(lex);
+                    }}
+                  >
+                    <strong class="spelling-cell">{lex.citationSpelling}</strong>
+                  </button>
                   {#if findSenses(lex.id).length > 1}
                     <span class="multi-badge">
                       {interpolate(copy.sensesCountTag, { n: findSenses(lex.id).length })}
@@ -738,6 +794,22 @@
 
   .spelling-cell {
     color: var(--brand-ink);
+  }
+
+  .lex-row-btn {
+    border: none;
+    background: transparent;
+    padding: 2px 4px;
+    margin-left: -4px;
+    border-radius: var(--radius-sm);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .lex-row-btn:focus-visible {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 1px;
   }
 
   .ipa-cell {

@@ -1,7 +1,13 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from './Button.svelte';
   import Icons from './Icons.svelte';
   import { t, type UiLocale } from '../lib/i18n';
+  import {
+    computeTrappedFocusIndex,
+    getFocusableElements,
+    isImeEscapeComposing,
+  } from '../lib/navigationFocus';
 
   interface Props {
     locale: UiLocale;
@@ -13,6 +19,30 @@
   const copy = $derived(t(locale));
 
   let query = $state('');
+  let dialogEl = $state<HTMLDivElement | null>(null);
+  let searchInputEl = $state<HTMLInputElement | null>(null);
+  let previousFocus: HTMLElement | null = null;
+  let wasOpen = false;
+
+  $effect(() => {
+    if (open && !wasOpen) {
+      wasOpen = true;
+      previousFocus =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      void tick().then(() => {
+        searchInputEl?.focus();
+      });
+    } else if (!open && wasOpen) {
+      wasOpen = false;
+      const restore = previousFocus;
+      previousFocus = null;
+      void tick().then(() => {
+        restore?.focus();
+      });
+    }
+  });
 
   interface GlossaryEntry {
     termZh: string;
@@ -107,9 +137,23 @@
   });
 
   function handleWindowKeydown(e: KeyboardEvent) {
-    if (open && e.key === 'Escape') {
+    if (!open) return;
+    if (e.key === 'Escape') {
+      if (isImeEscapeComposing(e)) return;
       e.preventDefault();
       onClose();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = getFocusableElements(dialogEl);
+      if (focusables.length === 0) return;
+      const active = document.activeElement as HTMLElement | null;
+      const currentIdx = active ? focusables.indexOf(active) : -1;
+      const nextIdx = computeTrappedFocusIndex(currentIdx, focusables.length, e.shiftKey);
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        focusables[nextIdx].focus();
+      }
     }
   }
 </script>
@@ -124,7 +168,13 @@
       if (e.target === e.currentTarget) onClose();
     }}
   >
-    <div class="glossary-dialog" role="dialog" aria-modal="true" aria-label={copy.glossaryTitle}>
+    <div
+      bind:this={dialogEl}
+      class="glossary-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label={copy.glossaryTitle}
+    >
       <header class="glossary-head">
         <div>
           <h2 class="glossary-title">{copy.glossaryTitle}</h2>
@@ -137,6 +187,7 @@
 
       <div class="glossary-search-wrap">
         <input
+          bind:this={searchInputEl}
           type="text"
           class="glossary-search"
           bind:value={query}

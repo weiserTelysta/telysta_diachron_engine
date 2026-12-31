@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
@@ -6,6 +7,7 @@
   import TextInput from '../components/TextInput.svelte';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
   import { sliceBlockInlineSpans } from '../lib/inlineSpans';
+  import { createJumpNonceGuard, type FocusOccurrenceRequest } from '../lib/navigationFocus';
   import type {
     BlockKind,
     DocumentBlock,
@@ -23,6 +25,7 @@
     returnContextLabel?: string | null;
     onReturnToLexicon?: () => void;
     onDismissReturnBar?: () => void;
+    focusOccurrenceRequest?: FocusOccurrenceRequest | null;
     selectedOccurrenceId: string | null;
     newBlockDraft: { kind: BlockKind; rawText: string; surface: string };
     newBlockSubmitting: boolean;
@@ -57,6 +60,7 @@
     returnContextLabel = null,
     onReturnToLexicon,
     onDismissReturnBar,
+    focusOccurrenceRequest = null,
     selectedOccurrenceId,
     newBlockDraft = $bindable(),
     newBlockSubmitting,
@@ -88,13 +92,61 @@
     { value: 'gazetteer_row', label: copy.blockKindGazetteer },
   ]);
 
+  const jumpGuard = createJumpNonceGuard();
+  let missingTargetOccurrenceId = $state<string | null>(null);
+
+  function findOccurrenceElement(occId: string): HTMLElement | null {
+    if (typeof document === 'undefined') return null;
+    const inlineBtn = Array.from(document.querySelectorAll<HTMLElement>('[data-occurrence-id]')).find(
+      (el) => el.dataset.occurrenceId === occId,
+    );
+    if (inlineBtn) return inlineBtn;
+    return (
+      Array.from(document.querySelectorAll<HTMLElement>('[data-occ-pill-id]')).find(
+        (el) => el.dataset.occPillId === occId,
+      ) ?? null
+    );
+  }
+
+  function scrollAndFocusOccurrence(occId: string) {
+    const exists = snapshot.occurrences.some((o) => o.id === occId);
+    const el = exists ? findOccurrenceElement(occId) : null;
+    if (!el) {
+      missingTargetOccurrenceId = occId;
+      return;
+    }
+    missingTargetOccurrenceId = null;
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    el.focus({ preventScroll: true });
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+      });
+    }
+  }
+
+  $effect(() => {
+    const req = focusOccurrenceRequest;
+    if (!req || !jumpGuard.claim(req.nonce)) return;
+    void tick().then(() => {
+      if (!jumpGuard.isCurrent(req.nonce)) return;
+      scrollAndFocusOccurrence(req.occurrenceId);
+    });
+  });
+
   function getBlockOccs(blockId: string): Occurrence[] {
     return snapshot.occurrences.filter((o) => o.blockId === blockId);
   }
 
   function jumpToWatched(occurrenceId: string) {
     const found = snapshot.occurrences.find((o) => o.id === occurrenceId);
-    if (found) onSelectOccurrence(found);
+    if (found) {
+      missingTargetOccurrenceId = null;
+      onSelectOccurrence(found);
+      void tick().then(() => scrollAndFocusOccurrence(found.id));
+    } else {
+      missingTargetOccurrenceId = occurrenceId;
+    }
   }
 
   function hasWatchEvalError(w: WatchedPassageEval): boolean {
@@ -120,6 +172,22 @@
   </div>
 {/if}
 
+{#if missingTargetOccurrenceId}
+  <div class="watched-error-bar" role="alert">
+    <StatusBadge tone="warn" label={copy.jumpTargetMissingBanner} />
+    <div class="inline-edit-actions">
+      {#if onReturnToLexicon}
+        <Button variant="secondary" size="sm" onclick={onReturnToLexicon}>
+          {copy.evoGoToLexiconBtn}
+        </Button>
+      {/if}
+      <Button variant="ghost" size="sm" onclick={() => (missingTargetOccurrenceId = null)}>
+        {copy.blockCancelBtn}
+      </Button>
+    </div>
+  </div>
+{/if}
+
 <header class="page-header">
   <h1 class="serif-title">{copy.storyHeading}</h1>
   <p>{copy.storySubheading}</p>
@@ -131,7 +199,7 @@
       <div class="empty-card">{copy.emptyBlocks}</div>
     {:else}
       {#each snapshot.blocks as blk, idx}
-        <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']}>
+        <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']} data-block-id={blk.id}>
           <div class="prose-meta">
             <div class="meta-left">
               <StatusBadge
@@ -227,6 +295,7 @@
                 {:else}
                   <button
                     type="button"
+                    data-occurrence-id={seg.occurrence.id}
                     class={[
                       'inline-token',
                       selectedOccurrenceId === seg.occurrence.id && 'selected',
@@ -246,6 +315,7 @@
               {#each getBlockOccs(blk.id) as occ}
                 <button
                   type="button"
+                  data-occ-pill-id={occ.id}
                   class={[
                     'occ-pill',
                     selectedOccurrenceId === occ.id && 'selected',
