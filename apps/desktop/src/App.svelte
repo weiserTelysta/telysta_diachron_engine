@@ -24,7 +24,8 @@
     type DraftSaveRequest,
   } from './lib/draftController';
   import { RULE_PRESETS } from './lib/ruleBuilder';
-  import type { LexemeCommitOutcome, LexemeDraftInput } from './lib/lexemeSubmit';
+  import { createFrozenCommitGuard } from './lib/idempotentSubmit';
+  import type { LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
   import {
     generateId,
@@ -34,6 +35,7 @@
     pickOpenProjectPath,
     pickSaveProjectPath,
     type BlockKind,
+    type CommitRequest,
     type DocumentBlock,
     type Lexeme,
     type LexiconSearchMode,
@@ -229,6 +231,74 @@
   let mergingSenseId = $state<string | null>(null);
   let mergeTargetSenseId = $state('');
 
+  // Session-lived frozen-request commit guards & form drafts (`3B03` / `3B04` / `C16` / `C17`).
+  // Survive tab switches so failed or in-flight inputs NEVER vanish and retries reuse identical entity IDs.
+  const EMPTY_LEX_DRAFT: LexemeDraftInput = {
+    spelling: '',
+    ipa: '',
+    zh: '',
+    en: '',
+    register: '',
+    semanticNote: '',
+    privateNote: '',
+  };
+  let lexFormDraft = $state<LexemeDraftInput>({ ...EMPTY_LEX_DRAFT });
+  let lexShowAddDrawer = $state(false);
+  let lexSubmitting = $state(false);
+  let lexLockedRev = $state<string | null>(null);
+  let lexOutcomeUncertain = $state(false);
+  const lexCommitGuard = createFrozenCommitGuard<CommitRequest>();
+
+  let newBlockDraft = $state<{ kind: BlockKind; rawText: string; surface: string }>({
+    kind: 'paragraph',
+    rawText: '',
+    surface: '',
+  });
+  let newBlockSubmitting = $state(false);
+  let newBlockLockedRev = $state<string | null>(null);
+  let newBlockOutcomeUncertain = $state(false);
+  const newBlockCommitGuard = createFrozenCommitGuard<CommitRequest>();
+
+  let editBlockDraft = $state<{ blockId: string | null; text: string }>({
+    blockId: null,
+    text: '',
+  });
+  let editBlockSubmitting = $state(false);
+  let editBlockLockedRev = $state<string | null>(null);
+  let editBlockOutcomeUncertain = $state(false);
+  const editBlockCommitGuard = createFrozenCommitGuard<{ blockId: string; newText: string }>();
+
+  function isDeterministicDomainRejection(err: unknown): boolean {
+    if (!isDiagnostic(err)) return false;
+    return (
+      err.code === 'invalid_input' ||
+      err.code === 'stale_revision_conflict' ||
+      err.code === 'idempotent_key_payload_mismatch' ||
+      err.code === 'project_locked_read_only'
+    );
+  }
+
+  function resetSessionFormGuards() {
+    lexFormDraft = { ...EMPTY_LEX_DRAFT };
+    lexShowAddDrawer = false;
+    lexSubmitting = false;
+    lexLockedRev = null;
+    lexOutcomeUncertain = false;
+    lexCommitGuard.reset();
+
+    newBlockDraft = { kind: 'paragraph', rawText: '', surface: '' };
+    newBlockSubmitting = false;
+    newBlockLockedRev = null;
+    newBlockOutcomeUncertain = false;
+    newBlockCommitGuard.reset();
+
+    editBlockDraft = { blockId: null, text: '' };
+    editBlockSubmitting = false;
+    editBlockLockedRev = null;
+    editBlockOutcomeUncertain = false;
+    editBlockCommitGuard.reset();
+  }
+
   // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
   let lexiconQuery = $state('');
   let lexiconSearchMode = $state<LexiconSearchMode>('gloss_contains');
@@ -390,6 +460,7 @@
       return;
     }
     const existing = next.drafts.find((d) => d.key === 'rule_draft');
+    resetSessionFormGuards();
     const fallbackVowels =
       next.stageRules[0]?.vowels.length
         ? next.stageRules[0].vowels
@@ -525,6 +596,7 @@
         await ipc.closeProject();
         ruleDraftController.dispose();
         recoverableRuleDraft = null;
+        resetSessionFormGuards();
         snapshot = null;
         watchedEvals = [];
         watchedEvalError = null;
@@ -539,75 +611,219 @@
     });
   }
 
-  async function handleCommitBlock(kind: BlockKind, rawText: string, surfaceRaw: string) {
-    if (!snapshot) return;
+  async function handleCommitNewBlock(): Promise<boolean> {
+    if (!snapshot || !newBlockDraft.rawText.trim()) return false;
+    const snap = snapshot;
+    const kind = newBlockDraft.kind;
+    const rawText = newBlockDraft.rawText;
+    const surface = newBlockDraft.surface.trim();
+    const fingerprint = `${snap.projectId}|${kind}|${rawText}|${surface}`;
+
+    newBlockSubmitting = true;
     try {
-      notice = null;
-      const mutations: Mutation[] = [];
-      let docId = snapshot.documents[0]?.id;
-      if (!docId) {
-        docId = generateId('doc');
-        mutations.push({
-          op: 'upsert_document',
-          data: {
-            id: docId,
-            titles: { 'zh-CN': snapshot.name, en: snapshot.name },
-            defaultLang: locale,
-          },
-        });
-      }
-      const blkId = generateId('blk');
-      mutations.push({
-        op: 'upsert_block',
-        data: {
-          id: blkId,
-          documentId: docId,
-          position: snapshot.blocks.length,
-          kind,
-          rawText,
-          langTag: locale,
+      const outcome = await newBlockCommitGuard.submit(
+        fingerprint,
+        () => {
+          const mutations: Mutation[] = [];
+          let docId = snap.documents[0]?.id;
+          if (!docId) {
+            docId = generateId('doc');
+            mutations.push({
+              op: 'upsert_document',
+              data: {
+                id: docId,
+                titles: { 'zh-CN': snap.name, en: snap.name },
+                defaultLang: locale,
+              },
+            });
+          }
+          const blkId = generateId('blk');
+          mutations.push({
+            op: 'upsert_block',
+            data: {
+              id: blkId,
+              documentId: docId,
+              position: snap.blocks.length,
+              kind,
+              rawText,
+              langTag: locale,
+            },
+          });
+
+          if (surface.length > 0) {
+            const span = findFirstCharSpan(rawText, surface);
+            const refId = generateId('ref');
+            mutations.push({
+              op: 'upsert_referent',
+              data: {
+                id: refId,
+                kind: 'place',
+                labels: { [locale]: surface },
+                privateNote: null,
+              },
+            });
+            mutations.push({
+              op: 'upsert_occurrence',
+              data: {
+                id: generateId('occ'),
+                blockId: blkId,
+                surface,
+                charStart: span ? span[0] : null,
+                charEnd: span ? span[1] : null,
+                spellingConfirmed: true,
+                lexemeId: null,
+                senseId: null,
+                referentId: refId,
+                needsReview: false,
+              },
+            });
+          }
+          return {
+            operationId: generateId('op'),
+            expectedRevision: snap.currentRevision,
+            summary: 'add block',
+            mutations,
+          };
         },
-      });
+        async (req) => {
+          let committedRevision: string;
+          try {
+            notice = null;
+            const receipt = await ipc.commitOperation(req);
+            committedRevision = receipt.revisionId;
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'commit_failed',
+              error: err,
+              outcomeUncertain: !isDeterministicDomainRejection(err),
+            };
+          }
+          try {
+            await refreshSnapshot();
+            return { status: 'committed', revisionId: committedRevision };
+          } catch (err) {
+            showError(err);
+            return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+          }
+        },
+      );
 
-      const surface = surfaceRaw.trim();
-      if (surface.length > 0) {
-        const span = findFirstCharSpan(rawText, surface);
-        const refId = generateId('ref');
-        mutations.push({
-          op: 'upsert_referent',
-          data: {
-            id: refId,
-            kind: 'place',
-            labels: { [locale]: surface },
-            privateNote: null,
-          },
-        });
-        mutations.push({
-          op: 'upsert_occurrence',
-          data: {
-            id: generateId('occ'),
-            blockId: blkId,
-            surface,
-            charStart: span ? span[0] : null,
-            charEnd: span ? span[1] : null,
-            spellingConfirmed: true,
-            lexemeId: null,
-            senseId: null,
-            referentId: refId,
-            needsReview: false,
-          },
-        });
+      if (outcome.status === 'committed') {
+        newBlockLockedRev = null;
+        newBlockOutcomeUncertain = false;
+        if (outcome.shouldClearForm) {
+          newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+        }
+        return true;
       }
+      if (outcome.status === 'committed_refresh_failed') {
+        newBlockLockedRev = outcome.revisionId;
+        newBlockOutcomeUncertain = false;
+      } else if (outcome.status === 'commit_failed') {
+        newBlockOutcomeUncertain = outcome.outcomeUncertain;
+      }
+      return false;
+    } finally {
+      newBlockSubmitting = false;
+    }
+  }
 
-      await ipc.commitOperation({
-        operationId: generateId('op'),
-        expectedRevision: snapshot.currentRevision,
-        summary: 'add block',
-        mutations,
-      });
-      await refreshSnapshot();
-    } catch (err) {
-      showError(err);
+  async function handleRetryNewBlockRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      const shouldClear = newBlockCommitGuard.markRefreshRecovered();
+      newBlockLockedRev = null;
+      newBlockOutcomeUncertain = false;
+      if (shouldClear) {
+        newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+      }
+    }
+  }
+
+  async function handleReloadCheckNewBlock() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      newBlockCommitGuard.clearUncertainAfterCheck();
+      newBlockOutcomeUncertain = false;
+    }
+  }
+
+  async function handleSaveBlockEdit(): Promise<boolean> {
+    if (!snapshot || !editBlockDraft.blockId || !editBlockDraft.text.trim()) return false;
+    const blockId = editBlockDraft.blockId;
+    const newText = editBlockDraft.text;
+    const fingerprint = `${snapshot.projectId}|${blockId}|${newText}`;
+
+    editBlockSubmitting = true;
+    try {
+      const outcome = await editBlockCommitGuard.submit(
+        fingerprint,
+        () => ({ blockId, newText }),
+        async (req) => {
+          let nextSnap: ProjectSnapshot;
+          try {
+            notice = null;
+            nextSnap = await ipc.updateBlockText(req.blockId, req.newText);
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'commit_failed',
+              error: err,
+              outcomeUncertain: !isDeterministicDomainRejection(err),
+            };
+          }
+          try {
+            await applySnapshot(nextSnap);
+            return { status: 'committed', revisionId: nextSnap.currentRevision };
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'committed_refresh_failed',
+              revisionId: nextSnap.currentRevision,
+              error: err,
+            };
+          }
+        },
+      );
+
+      if (outcome.status === 'committed') {
+        editBlockLockedRev = null;
+        editBlockOutcomeUncertain = false;
+        if (outcome.shouldClearForm) {
+          editBlockDraft = { blockId: null, text: '' };
+        }
+        return true;
+      }
+      if (outcome.status === 'committed_refresh_failed') {
+        editBlockLockedRev = outcome.revisionId;
+        editBlockOutcomeUncertain = false;
+      } else if (outcome.status === 'commit_failed') {
+        editBlockOutcomeUncertain = outcome.outcomeUncertain;
+      }
+      return false;
+    } finally {
+      editBlockSubmitting = false;
+    }
+  }
+
+  async function handleRetryEditBlockRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      const shouldClear = editBlockCommitGuard.markRefreshRecovered();
+      editBlockLockedRev = null;
+      editBlockOutcomeUncertain = false;
+      if (shouldClear) {
+        editBlockDraft = { blockId: null, text: '' };
+      }
+    }
+  }
+
+  async function handleReloadCheckEditBlock() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      editBlockCommitGuard.clearUncertainAfterCheck();
+      editBlockOutcomeUncertain = false;
     }
   }
 
@@ -635,15 +851,6 @@
     try {
       notice = null;
       await applySnapshot(await ipc.moveBlock(blockId, moveUp));
-    } catch (err) {
-      showError(err);
-    }
-  }
-
-  async function handleUpdateBlockText(blockId: string, newText: string) {
-    try {
-      notice = null;
-      await applySnapshot(await ipc.updateBlockText(blockId, newText));
     } catch (err) {
       showError(err);
     }
@@ -743,61 +950,122 @@
     }
   }
 
-  async function handleCommitLexeme(
-    payload: LexemeDraftInput & { operationId: string },
-  ): Promise<LexemeCommitOutcome> {
-    if (!snapshot) {
-      return { status: 'commit_failed', error: 'no_open_project' };
-    }
-    let committedRevision: string;
-    try {
-      notice = null;
-      const lexId = generateId('lex');
-      const glosses: Record<string, string> = {};
-      if (payload.zh.trim()) glosses['zh-CN'] = payload.zh.trim();
-      if (payload.en.trim()) glosses.en = payload.en.trim();
+  async function handleCommitLexemeDraft(): Promise<boolean> {
+    if (!snapshot || !lexFormDraft.spelling.trim()) return false;
+    const snap = snapshot;
+    const payload = { ...lexFormDraft };
+    const fingerprint = [
+      snap.projectId,
+      payload.spelling.trim(),
+      payload.ipa.trim(),
+      payload.zh.trim(),
+      payload.en.trim(),
+      payload.register.trim(),
+      payload.semanticNote.trim(),
+      payload.privateNote.trim(),
+    ].join('|');
 
-      const receipt = await ipc.commitOperation({
-        operationId: payload.operationId,
-        expectedRevision: snapshot.currentRevision,
-        summary: `add lexeme ${payload.spelling.trim()}`,
-        mutations: [
-          {
-            op: 'upsert_lexeme',
-            data: {
-              id: lexId,
-              citationSpelling: payload.spelling.trim(),
-              underlyingIpa: payload.ipa.trim() ? payload.ipa.trim() : null,
-              pos: 'noun',
-              retired: false,
-              privateNote: payload.privateNote.trim() ? payload.privateNote.trim() : null,
-            },
-          },
-          {
-            op: 'upsert_sense',
-            data: {
-              id: generateId('sns'),
-              lexemeId: lexId,
-              glosses,
-              register: payload.register.trim() ? payload.register.trim() : null,
-              semanticNote: payload.semanticNote.trim() ? payload.semanticNote.trim() : null,
-              retired: false,
-            },
-          },
-        ],
-      });
-      committedRevision = receipt.revisionId;
-    } catch (err) {
-      showError(err);
-      return { status: 'commit_failed', error: err };
-    }
-
+    lexSubmitting = true;
     try {
-      await refreshSnapshot();
-      return { status: 'committed', revisionId: committedRevision };
-    } catch (err) {
-      showError(err);
-      return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+      const outcome = await lexCommitGuard.submit(
+        fingerprint,
+        () => {
+          const lexId = generateId('lex');
+          const snsId = generateId('sns');
+          const glosses: Record<string, string> = {};
+          if (payload.zh.trim()) glosses['zh-CN'] = payload.zh.trim();
+          if (payload.en.trim()) glosses.en = payload.en.trim();
+          return {
+            operationId: generateId('op'),
+            expectedRevision: snap.currentRevision,
+            summary: `add lexeme ${payload.spelling.trim()}`,
+            mutations: [
+              {
+                op: 'upsert_lexeme',
+                data: {
+                  id: lexId,
+                  citationSpelling: payload.spelling.trim(),
+                  underlyingIpa: payload.ipa.trim() ? payload.ipa.trim() : null,
+                  pos: 'noun',
+                  retired: false,
+                  privateNote: payload.privateNote.trim() ? payload.privateNote.trim() : null,
+                },
+              },
+              {
+                op: 'upsert_sense',
+                data: {
+                  id: snsId,
+                  lexemeId: lexId,
+                  glosses,
+                  register: payload.register.trim() ? payload.register.trim() : null,
+                  semanticNote: payload.semanticNote.trim() ? payload.semanticNote.trim() : null,
+                  retired: false,
+                },
+              },
+            ],
+          };
+        },
+        async (req) => {
+          let committedRevision: string;
+          try {
+            notice = null;
+            const receipt = await ipc.commitOperation(req);
+            committedRevision = receipt.revisionId;
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'commit_failed',
+              error: err,
+              outcomeUncertain: !isDeterministicDomainRejection(err),
+            };
+          }
+          try {
+            await refreshSnapshot();
+            return { status: 'committed', revisionId: committedRevision };
+          } catch (err) {
+            showError(err);
+            return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+          }
+        },
+      );
+
+      if (outcome.status === 'committed') {
+        lexLockedRev = null;
+        lexOutcomeUncertain = false;
+        if (outcome.shouldClearForm) {
+          lexFormDraft = { ...EMPTY_LEX_DRAFT };
+        }
+        return true;
+      }
+      if (outcome.status === 'committed_refresh_failed') {
+        lexLockedRev = outcome.revisionId;
+        lexOutcomeUncertain = false;
+      } else if (outcome.status === 'commit_failed') {
+        lexOutcomeUncertain = outcome.outcomeUncertain;
+      }
+      return false;
+    } finally {
+      lexSubmitting = false;
+    }
+  }
+
+  async function handleRetryLexRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      const shouldClear = lexCommitGuard.markRefreshRecovered();
+      lexLockedRev = null;
+      lexOutcomeUncertain = false;
+      if (shouldClear) {
+        lexFormDraft = { ...EMPTY_LEX_DRAFT };
+      }
+    }
+  }
+
+  async function handleReloadCheckLex() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      lexCommitGuard.clearUncertainAfterCheck();
+      lexOutcomeUncertain = false;
     }
   }
 
@@ -1295,12 +1563,38 @@
             onReturnToLexicon={handleReturnToLexicon}
             onDismissReturnBar={() => (lexiconReturnContext = null)}
             {selectedOccurrenceId}
+            bind:newBlockDraft
+            {newBlockSubmitting}
+            {newBlockLockedRev}
+            {newBlockOutcomeUncertain}
+            onNewBlockEdited={() => newBlockCommitGuard.noteEdited()}
+            onSubmitNewBlock={() => void handleCommitNewBlock()}
+            onRetryNewBlockRefresh={() => void handleRetryNewBlockRefresh()}
+            onReloadCheckNewBlock={() => void handleReloadCheckNewBlock()}
+            bind:editBlockDraft
+            {editBlockSubmitting}
+            {editBlockLockedRev}
+            {editBlockOutcomeUncertain}
+            onEditBlockEdited={() => editBlockCommitGuard.noteEdited()}
+            onBeginEditBlock={(blk) => {
+              editBlockDraft = { blockId: blk.id, text: blk.rawText };
+              editBlockOutcomeUncertain = false;
+              editBlockLockedRev = null;
+              editBlockCommitGuard.reset();
+            }}
+            onCancelEditBlock={() => {
+              editBlockDraft = { blockId: null, text: '' };
+              editBlockOutcomeUncertain = false;
+              editBlockLockedRev = null;
+              editBlockCommitGuard.reset();
+            }}
+            onSaveEditBlock={() => void handleSaveBlockEdit()}
+            onRetryEditBlockRefresh={() => void handleRetryEditBlockRefresh()}
+            onReloadCheckEditBlock={() => void handleReloadCheckEditBlock()}
             onSelectOccurrence={selectOccurrence}
-            onCommitNewBlock={handleCommitBlock}
             onSplitBlock={handleSplitBlock}
             onDuplicateBlock={handleDuplicateBlock}
             onMoveBlock={handleMoveBlock}
-            onUpdateBlockText={handleUpdateBlockText}
           />
         {:else if activeSection === 'phonology'}
           <PhonologyForgeView
@@ -1321,9 +1615,16 @@
             bind:searchMode={lexiconSearchMode}
             bind:page={lexiconPage}
             bind:pageSize={lexiconPageSize}
+            bind:showAddDrawer={lexShowAddDrawer}
+            bind:draft={lexFormDraft}
+            submitting={lexSubmitting}
+            lockedRevisionId={lexLockedRev}
+            outcomeUncertain={lexOutcomeUncertain}
+            onDraftEdited={() => lexCommitGuard.noteEdited()}
             onSelectLexeme={selectLexeme}
-            onCommitLexeme={handleCommitLexeme}
-            onRetryRefresh={handleRetryRefreshSnapshot}
+            onSubmitLexeme={() => void handleCommitLexemeDraft()}
+            onRetryRefresh={() => void handleRetryLexRefresh()}
+            onReloadCheckUncertain={() => void handleReloadCheckLex()}
           />
         {:else if activeSection === 'rules'}
           <header class="page-header compact-header">

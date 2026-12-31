@@ -24,12 +24,28 @@
     onReturnToLexicon?: () => void;
     onDismissReturnBar?: () => void;
     selectedOccurrenceId: string | null;
+    newBlockDraft: { kind: BlockKind; rawText: string; surface: string };
+    newBlockSubmitting: boolean;
+    newBlockLockedRev: string | null;
+    newBlockOutcomeUncertain: boolean;
+    onNewBlockEdited: () => void;
+    onSubmitNewBlock: () => void;
+    onRetryNewBlockRefresh: () => void;
+    onReloadCheckNewBlock: () => void;
+    editBlockDraft: { blockId: string | null; text: string };
+    editBlockSubmitting: boolean;
+    editBlockLockedRev: string | null;
+    editBlockOutcomeUncertain: boolean;
+    onEditBlockEdited: () => void;
+    onBeginEditBlock: (blk: DocumentBlock) => void;
+    onCancelEditBlock: () => void;
+    onSaveEditBlock: () => void;
+    onRetryEditBlockRefresh: () => void;
+    onReloadCheckEditBlock: () => void;
     onSelectOccurrence: (occ: Occurrence) => void;
-    onCommitNewBlock: (kind: BlockKind, rawText: string, surface: string) => void;
     onSplitBlock: (block: DocumentBlock) => void;
     onDuplicateBlock: (blockId: string) => void;
     onMoveBlock: (blockId: string, moveUp: boolean) => void;
-    onUpdateBlockText: (blockId: string, newText: string) => void;
   }
 
   let {
@@ -42,12 +58,28 @@
     onReturnToLexicon,
     onDismissReturnBar,
     selectedOccurrenceId,
+    newBlockDraft = $bindable(),
+    newBlockSubmitting,
+    newBlockLockedRev,
+    newBlockOutcomeUncertain,
+    onNewBlockEdited,
+    onSubmitNewBlock,
+    onRetryNewBlockRefresh,
+    onReloadCheckNewBlock,
+    editBlockDraft = $bindable(),
+    editBlockSubmitting,
+    editBlockLockedRev,
+    editBlockOutcomeUncertain,
+    onEditBlockEdited,
+    onBeginEditBlock,
+    onCancelEditBlock,
+    onSaveEditBlock,
+    onRetryEditBlockRefresh,
+    onReloadCheckEditBlock,
     onSelectOccurrence,
-    onCommitNewBlock,
     onSplitBlock,
     onDuplicateBlock,
     onMoveBlock,
-    onUpdateBlockText,
   }: Props = $props();
 
   const copy = $derived(t(locale));
@@ -55,31 +87,6 @@
     { value: 'paragraph', label: copy.blockKindParagraph },
     { value: 'gazetteer_row', label: copy.blockKindGazetteer },
   ]);
-
-  let blockKind = $state<BlockKind>('paragraph');
-  let blockText = $state('');
-  let undecidedSurface = $state('');
-
-  let editingBlockId = $state<string | null>(null);
-  let editingText = $state('');
-
-  function submitNewBlock() {
-    if (!blockText.trim()) return;
-    onCommitNewBlock(blockKind, blockText, undecidedSurface);
-    blockText = '';
-    undecidedSurface = '';
-  }
-
-  function beginEdit(blk: DocumentBlock) {
-    editingBlockId = blk.id;
-    editingText = blk.rawText;
-  }
-
-  function saveEdit(blockId: string) {
-    if (!editingText.trim()) return;
-    onUpdateBlockText(blockId, editingText);
-    editingBlockId = null;
-  }
 
   function getBlockOccs(blockId: string): Occurrence[] {
     return snapshot.occurrences.filter((o) => o.blockId === blockId);
@@ -136,7 +143,7 @@
               <span class="lang-pill">{blk.langTag}</span>
             </div>
             <div class="block-tools">
-              <button type="button" class="tool-btn" onclick={() => beginEdit(blk)}>
+              <button type="button" class="tool-btn" onclick={() => onBeginEditBlock(blk)}>
                 {copy.blockEditBtn}
               </button>
               <button
@@ -169,14 +176,45 @@
             </div>
           </div>
 
-          {#if editingBlockId === blk.id}
+          {#if editBlockDraft.blockId === blk.id}
             <div class="inline-edit-box">
-              <textarea class="inline-textarea ipa-text" rows={3} bind:value={editingText}></textarea>
+              <textarea
+                class="inline-textarea ipa-text"
+                rows={3}
+                bind:value={editBlockDraft.text}
+                disabled={Boolean(editBlockLockedRev) || editBlockOutcomeUncertain}
+                oninput={onEditBlockEdited}
+              ></textarea>
+              {#if editBlockLockedRev}
+                <div class="block-lock-banner" role="alert">
+                  <span>{interpolate(copy.blockRefreshFailedBanner, { rev: editBlockLockedRev.slice(0, 12) })}</span>
+                  <Button variant="primary" size="sm" onclick={onRetryEditBlockRefresh}>
+                    {copy.lexRetryRefreshBtn}
+                  </Button>
+                </div>
+              {:else if editBlockOutcomeUncertain}
+                <div class="block-lock-banner" role="alert">
+                  <span>{copy.submitUncertainBanner}</span>
+                  <div class="inline-edit-actions">
+                    <Button variant="primary" size="sm" disabled={editBlockSubmitting} onclick={onSaveEditBlock}>
+                      {copy.submitRetrySameBtn}
+                    </Button>
+                    <Button variant="secondary" size="sm" onclick={onReloadCheckEditBlock}>
+                      {copy.submitReloadCheckBtn}
+                    </Button>
+                  </div>
+                </div>
+              {/if}
               <div class="inline-edit-actions">
-                <Button variant="ghost" size="sm" onclick={() => (editingBlockId = null)}>
+                <Button variant="ghost" size="sm" onclick={onCancelEditBlock}>
                   {copy.blockCancelBtn}
                 </Button>
-                <Button variant="primary" size="sm" onclick={() => saveEdit(blk.id)}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!editBlockDraft.text.trim() || editBlockSubmitting || Boolean(editBlockLockedRev)}
+                  onclick={onSaveEditBlock}
+                >
                   {copy.blockSaveEditBtn}
                 </Button>
               </div>
@@ -306,32 +344,61 @@
     </section>
   </section>
 
-  <!-- Right Column: Add Block Composer -->
+  <!-- Right Column: Add Block Composer (Session-preserved & frozen-commit guarded, `3B04`) -->
   <section class="composer-panel">
     <h2 class="panel-title">{copy.storyComposerTitle}</h2>
     <SegmentedControl
       options={blockKindOptions}
-      bind:value={blockKind}
+      bind:value={newBlockDraft.kind}
       ariaLabel={copy.storyComposerTitle}
+      onchange={() => onNewBlockEdited()}
     />
     <TextInput
       id="story-block-input"
       label={copy.blockTextLabel}
-      bind:value={blockText}
+      bind:value={newBlockDraft.rawText}
       placeholder={copy.blockTextPlaceholder}
       multiline
       ipa
       rows={4}
+      disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+      oninput={onNewBlockEdited}
     />
     <TextInput
       id="story-surface-input"
       label={copy.undecidedSurfaceLabel}
-      bind:value={undecidedSurface}
+      bind:value={newBlockDraft.surface}
       placeholder={copy.undecidedSurfacePlaceholder}
       hint={copy.undecidedSurfaceHint}
+      disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+      oninput={onNewBlockEdited}
     />
+    {#if newBlockLockedRev}
+      <div class="block-lock-banner" role="alert">
+        <span>{interpolate(copy.blockRefreshFailedBanner, { rev: newBlockLockedRev.slice(0, 12) })}</span>
+        <Button variant="primary" size="sm" onclick={onRetryNewBlockRefresh}>
+          {copy.lexRetryRefreshBtn}
+        </Button>
+      </div>
+    {:else if newBlockOutcomeUncertain}
+      <div class="block-lock-banner" role="alert">
+        <span>{copy.submitUncertainBanner}</span>
+        <div class="inline-edit-actions">
+          <Button variant="primary" size="sm" disabled={newBlockSubmitting} onclick={onSubmitNewBlock}>
+            {copy.submitRetrySameBtn}
+          </Button>
+          <Button variant="secondary" size="sm" onclick={onReloadCheckNewBlock}>
+            {copy.submitReloadCheckBtn}
+          </Button>
+        </div>
+      </div>
+    {/if}
     <div class="panel-actions">
-      <Button variant="primary" disabled={!blockText.trim()} onclick={submitNewBlock}>
+      <Button
+        variant="primary"
+        disabled={!newBlockDraft.rawText.trim() || newBlockSubmitting || Boolean(newBlockLockedRev)}
+        onclick={onSubmitNewBlock}
+      >
         <Icons name="plus" size={14} />
         <span>{copy.commitBlockBtn}</span>
       </Button>
@@ -643,7 +710,8 @@
     padding: 2px 6px;
   }
 
-  .watched-error-bar {
+  .watched-error-bar,
+  .block-lock-banner {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -651,8 +719,15 @@
     flex-wrap: wrap;
     padding: 9px 12px;
     border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 35%, transparent);
+    font-size: 12px;
+    color: var(--ink-primary);
+  }
+
+  .watched-error-bar {
     background: var(--status-danger-bg);
-    border: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
+    border-color: color-mix(in srgb, var(--status-danger) 35%, transparent);
   }
 
   .empty-card {

@@ -7,7 +7,6 @@
   import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
   import { createImeGuard } from '../lib/ime';
   import {
-    generateId,
     ipc,
     isDiagnostic,
     type IpaReferenceEntry,
@@ -17,11 +16,7 @@
     type Sense,
   } from '../lib/ipc';
   import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
-  import {
-    createLexemeSubmitGuard,
-    type LexemeCommitOutcome,
-    type LexemeDraftInput,
-  } from '../lib/lexemeSubmit';
+  import type { LexemeDraftInput } from '../lib/lexemeSubmit';
 
   interface Props {
     locale: UiLocale;
@@ -32,11 +27,16 @@
     searchMode?: LexiconSearchMode;
     page?: number;
     pageSize?: number;
+    showAddDrawer?: boolean;
+    draft: LexemeDraftInput;
+    submitting: boolean;
+    lockedRevisionId: string | null;
+    outcomeUncertain: boolean;
+    onDraftEdited: () => void;
     onSelectLexeme: (lex: Lexeme) => void;
-    onCommitLexeme: (
-      payload: LexemeDraftInput & { operationId: string },
-    ) => Promise<LexemeCommitOutcome>;
-    onRetryRefresh: () => Promise<boolean>;
+    onSubmitLexeme: () => void;
+    onRetryRefresh: () => void;
+    onReloadCheckUncertain: () => void;
   }
 
   let {
@@ -48,15 +48,19 @@
     searchMode = $bindable<LexiconSearchMode>('gloss_contains'),
     page = $bindable(1),
     pageSize = $bindable(25),
+    showAddDrawer = $bindable(false),
+    draft = $bindable(),
+    submitting,
+    lockedRevisionId,
+    outcomeUncertain,
+    onDraftEdited,
     onSelectLexeme,
-    onCommitLexeme,
+    onSubmitLexeme,
     onRetryRefresh,
+    onReloadCheckUncertain,
   }: Props = $props();
 
   const copy = $derived(t(locale));
-
-  // Table-first layout: add-word form drawer starts collapsed (`Step 7`)
-  let showAddDrawer = $state(false);
   let showIpaPicker = $state(false);
 
   // Stale-safe search state (3 modes via compact dropdown, P1-4 / C25)
@@ -67,19 +71,7 @@
   // Formal evolved pronunciation lookup map (indexed by lexemeId)
   let formalPronMap = $state<Map<string, string | null>>(new Map());
 
-  // Add Lexeme form state
-  let lexSpelling = $state('');
-  let lexIpa = $state('');
-  let glossZh = $state('');
-  let glossEn = $state('');
-  let register = $state('');
-  let semanticNote = $state('');
-  let privateNote = $state('');
-  let submitting = $state(false);
-  let lockedRevisionId = $state<string | null>(null);
-
   const imeGuard = createImeGuard();
-  const submitGuard = createLexemeSubmitGuard(() => generateId('op'));
 
   const searchCoordinator = createSearchCoordinator<LexiconSearchMode>(
     (mode, query) => ipc.searchLexicon(mode, query),
@@ -94,16 +86,13 @@
     },
   );
 
-  // Reset per-project states cleanly ONLY when switching to a genuinely different project
+  // Reset search state cleanly ONLY when switching to a genuinely different project
   let lastProjectKey = '';
   $effect(() => {
     const key = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
     if (lastProjectKey && key !== lastProjectKey) {
-      submitGuard.reset();
       searchCoordinator.invalidate();
       lexiconQuery = '';
-      lockedRevisionId = null;
-      submitting = false;
       page = 1;
     }
     lastProjectKey = key;
@@ -211,64 +200,20 @@
   }
 
   function insertIpaSymbol(sym: string) {
-    lexIpa = lexIpa.trim() ? `${lexIpa.trim()} ${sym}` : sym;
+    draft.ipa = draft.ipa.trim() ? `${draft.ipa.trim()} ${sym}` : sym;
+    onDraftEdited();
   }
 
   async function guessIpaFromCurrentSpelling() {
-    if (!lexSpelling.trim()) return;
+    if (!draft.spelling.trim()) return;
     try {
-      const segs = await ipc.guessIpaFromSpelling(lexSpelling);
+      const segs = await ipc.guessIpaFromSpelling(draft.spelling);
       if (segs.length > 0) {
-        lexIpa = segs.join(' ');
+        draft.ipa = segs.join(' ');
+        onDraftEdited();
       }
     } catch {
       // ignore in web preview
-    }
-  }
-
-  function clearFormInputs() {
-    lexSpelling = '';
-    lexIpa = '';
-    glossZh = '';
-    glossEn = '';
-    register = '';
-    semanticNote = '';
-    privateNote = '';
-  }
-
-  async function submitLexeme() {
-    if (!lexSpelling.trim() || submitting || lockedRevisionId) return;
-    submitting = true;
-    try {
-      const outcome = await submitGuard.submit((operationId) =>
-        onCommitLexeme({
-          operationId,
-          spelling: lexSpelling,
-          ipa: lexIpa,
-          zh: glossZh,
-          en: glossEn,
-          register,
-          semanticNote,
-          privateNote,
-        }),
-      );
-      if (outcome.status === 'committed') {
-        lockedRevisionId = null;
-        clearFormInputs();
-      } else if (outcome.status === 'committed_refresh_failed') {
-        lockedRevisionId = outcome.revisionId;
-      }
-    } finally {
-      submitting = false;
-    }
-  }
-
-  async function handleRetryRefreshClick() {
-    const ok = await onRetryRefresh();
-    if (ok) {
-      submitGuard.markRefreshRecovered();
-      lockedRevisionId = null;
-      clearFormInputs();
     }
   }
 
@@ -276,7 +221,7 @@
     if (event.key !== 'Enter') return;
     if (imeGuard.shouldIgnoreEnter(event)) return;
     event.preventDefault();
-    void submitLexeme();
+    onSubmitLexeme();
   }
 </script>
 
@@ -339,7 +284,7 @@
         <Button
           variant="ghost"
           size="sm"
-          disabled={!lexSpelling.trim()}
+          disabled={!draft.spelling.trim() || Boolean(lockedRevisionId) || outcomeUncertain}
           onclick={guessIpaFromCurrentSpelling}
         >
           <Icons name="sparkle" size={14} />
@@ -356,9 +301,10 @@
       <TextInput
         id="lex-sp"
         label={copy.spellingLabel}
-        bind:value={lexSpelling}
+        bind:value={draft.spelling}
         placeholder={copy.spellingPlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -366,10 +312,11 @@
       <TextInput
         id="lex-ipa"
         label={copy.ipaLabel}
-        bind:value={lexIpa}
+        bind:value={draft.ipa}
         placeholder={copy.ipaPlaceholder}
         ipa
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -377,9 +324,10 @@
       <TextInput
         id="lex-zh"
         label={copy.glossZhLabel}
-        bind:value={glossZh}
+        bind:value={draft.zh}
         placeholder={copy.glossZhPlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -387,9 +335,10 @@
       <TextInput
         id="lex-en"
         label={copy.glossEnLabel}
-        bind:value={glossEn}
+        bind:value={draft.en}
         placeholder={copy.glossEnPlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -409,40 +358,55 @@
       <TextInput
         id="lex-reg"
         label={copy.registerLabel}
-        bind:value={register}
+        bind:value={draft.register}
         placeholder={copy.registerPlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
       />
       <TextInput
         id="lex-sem"
         label={copy.semanticNoteLabel}
-        bind:value={semanticNote}
+        bind:value={draft.semanticNote}
         placeholder={copy.semanticNotePlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
       />
       <TextInput
         id="lex-priv"
         label={copy.privateNoteLabel}
-        bind:value={privateNote}
+        bind:value={draft.privateNote}
         placeholder={copy.privateNotePlaceholder}
-        disabled={Boolean(lockedRevisionId)}
+        disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+        oninput={onDraftEdited}
       />
     </div>
 
     {#if lockedRevisionId}
       <div class="refresh-lock-banner" role="alert">
         <span>{interpolate(copy.lexRefreshFailedBanner, { rev: lockedRevisionId.slice(0, 12) })}</span>
-        <Button variant="primary" size="sm" onclick={handleRetryRefreshClick}>
+        <Button variant="primary" size="sm" onclick={onRetryRefresh}>
           {copy.lexRetryRefreshBtn}
         </Button>
+      </div>
+    {:else if outcomeUncertain}
+      <div class="refresh-lock-banner" role="alert">
+        <span>{copy.submitUncertainBanner}</span>
+        <div class="ipa-helpers">
+          <Button variant="primary" size="sm" disabled={submitting} onclick={onSubmitLexeme}>
+            {copy.submitRetrySameBtn}
+          </Button>
+          <Button variant="secondary" size="sm" onclick={onReloadCheckUncertain}>
+            {copy.submitReloadCheckBtn}
+          </Button>
+        </div>
       </div>
     {/if}
 
     <div class="panel-actions">
       <Button
         variant="primary"
-        disabled={!lexSpelling.trim() || submitting || Boolean(lockedRevisionId)}
-        onclick={submitLexeme}
+        disabled={!draft.spelling.trim() || submitting || Boolean(lockedRevisionId)}
+        onclick={onSubmitLexeme}
       >
         <Icons name="plus" size={14} />
         <span>{copy.commitLexemeBtn}</span>
