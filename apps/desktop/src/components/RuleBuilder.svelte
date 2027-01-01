@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from './Button.svelte';
   import ChipToggle from './ChipToggle.svelte';
   import EvolutionDiffTable from './EvolutionDiffTable.svelte';
@@ -151,7 +152,8 @@
   // Strictly reset Canon acknowledgment whenever `projectReport.reportId` changes (`3BR07`)!
   $effect(() => {
     const activeReportId = projectReport?.reportId ?? null;
-    if (!activeReportId || canonAckBinding?.reportId !== activeReportId) {
+    const curBinding = untrack(() => canonAckBinding);
+    if (!activeReportId || curBinding?.reportId !== activeReportId) {
       canonAckBinding = null;
     }
   });
@@ -188,25 +190,37 @@
   // Parallel/malformed syntax sets `visualModeLocked = true` and locks simple controls (`U02`).
   // Incomplete visual edits (cleared box in `U01`) preserve the empty field without locking!
   $effect(() => {
-    rawDslInput = ruleDsl;
-    const parsed = parseVisualFromDsl(ruleDsl, ruleVowels);
+    const dsl = ruleDsl;
+    const vowels = [...ruleVowels];
+    rawDslInput = dsl;
+    const parsed = parseVisualFromDsl(dsl, vowels);
     visualModeLocked = parsed.visualModeLocked;
     activePresetId = parsed.matchedPresetId;
     if (!parsed.visualModeLocked) {
       pendingSwitchToVisual = false;
-      // Preserve explicit `literal` kind when author cleared literal input box (`U01`)
-      const keepLeftLit = config.leftKind === 'literal' && parsed.config.leftKind === 'any' && !config.leftLiteral.trim();
-      const keepRightLit = config.rightKind === 'literal' && parsed.config.rightKind === 'any' && !config.rightLiteral.trim();
+      // Preserve explicit `literal` kind when author cleared literal input box (`U01`),
+      // reading prior `config` via `untrack` to prevent Svelte 5 `$effect` self-triggering loops!
+      const prevConfig = untrack(() => config);
+      const keepLeftLit =
+        prevConfig.leftKind === 'literal' &&
+        parsed.config.leftKind === 'any' &&
+        !prevConfig.leftLiteral.trim();
+      const keepRightLit =
+        prevConfig.rightKind === 'literal' &&
+        parsed.config.rightKind === 'any' &&
+        !prevConfig.rightLiteral.trim();
       config = {
         ...parsed.config,
         leftKind: keepLeftLit ? 'literal' : parsed.config.leftKind,
         leftLiteral: keepLeftLit ? '' : parsed.config.leftLiteral,
         rightKind: keepRightLit ? 'literal' : parsed.config.rightKind,
         rightLiteral: keepRightLit ? '' : parsed.config.rightLiteral,
-        vowels: [...ruleVowels],
+        vowels,
       };
     } else {
-      config.vowels = [...ruleVowels];
+      untrack(() => {
+        config.vowels = vowels;
+      });
       showAdvancedDsl = true;
     }
   });
