@@ -10,16 +10,19 @@
     isConceptCovered,
     isScratchpadReportCurrent,
     parseSeedInput,
+    tagGeneratedCandidates,
+    type ForgeCandidateItem,
+    type ForgeReportMeta,
+    type ScratchpadAdoptionPayload,
   } from '../lib/forgeHelpers';
-  import { t, type UiLocale } from '../lib/i18n';
+  import { interpolate, t, type UiLocale } from '../lib/i18n';
   import {
     ipc,
-    type GeneratedRootCandidate,
+    type CoreConcept,
     type PhonologyProfile,
     type PhonologyStylePreset,
     type ProjectSnapshot,
     type ReferenceCatalog,
-    type RootGenerationReport,
     type ScratchpadInputMode,
     type ScratchpadPreviewReport,
     type SegmentationMode,
@@ -29,24 +32,62 @@
     locale: UiLocale;
     snapshot: ProjectSnapshot;
     catalog: ReferenceCatalog;
+    seedStr: string;
+    genCountStr: string;
+    sylRange: '1-2' | '1-3' | '2-3';
+    forgeReportMeta: ForgeReportMeta | null;
+    forgeCandidates: ForgeCandidateItem[];
+    selectedCandidateId: string | null;
+    selectedConceptId: number;
+    forgeRootSubmitting: boolean;
+    forgeRootLockedRev: string | null;
+    forgeRootOutcomeUncertain: boolean;
+    scratchInput: string;
+    scratchMode: ScratchpadInputMode;
+    scratchSubmitting: boolean;
+    scratchLockedRev: string | null;
+    scratchOutcomeUncertain: boolean;
+    onScratchEdited: () => void;
+    onGenerateCandidatesDone: (meta: ForgeReportMeta, items: ForgeCandidateItem[]) => void;
     onSavePhonology: (profile: PhonologyProfile) => void;
     onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => void;
-    onAdoptGeneratedRoot: (
-      spelling: string,
-      ipa: string | null,
-      zh: string,
-      en: string,
-      pos: string,
-    ) => Promise<boolean>;
+    onAdoptForgeRoot: (item: ForgeCandidateItem, concept: CoreConcept | null) => Promise<boolean>;
+    onRetryForgeRootRefresh: () => void;
+    onReloadCheckForgeRoot: () => void;
+    onAdoptScratchpad: (payload: ScratchpadAdoptionPayload) => Promise<boolean>;
+    onRetryScratchRefresh: () => void;
+    onReloadCheckScratch: () => void;
   }
 
   let {
     locale,
     snapshot,
     catalog,
+    seedStr = $bindable(),
+    genCountStr = $bindable(),
+    sylRange = $bindable(),
+    forgeReportMeta,
+    forgeCandidates,
+    selectedCandidateId = $bindable(),
+    selectedConceptId = $bindable(),
+    forgeRootSubmitting,
+    forgeRootLockedRev,
+    forgeRootOutcomeUncertain,
+    scratchInput = $bindable(),
+    scratchMode = $bindable(),
+    scratchSubmitting,
+    scratchLockedRev,
+    scratchOutcomeUncertain,
+    onScratchEdited,
+    onGenerateCandidatesDone,
     onSavePhonology,
     onAutoSeedCore,
-    onAdoptGeneratedRoot,
+    onAdoptForgeRoot,
+    onRetryForgeRootRefresh,
+    onReloadCheckForgeRoot,
+    onAdoptScratchpad,
+    onRetryScratchRefresh,
+    onReloadCheckScratch,
   }: Props = $props();
 
   const copy = $derived(t(locale));
@@ -75,14 +116,11 @@
     }
   });
 
-  // Root Forge state
-  let seedStr = $state('42');
-  let genCountStr = $state('18');
-  let sylRange = $state<'1-2' | '1-3' | '2-3'>('1-2');
-  let report = $state<RootGenerationReport | null>(null);
-  let selectedCandidate = $state<GeneratedRootCandidate | null>(null);
-  let selectedConceptId = $state<number>(1);
-  let forgeAdopting = $state(false);
+  // Root Forge selection derived from session-lifted candidate list (`3BR05`)
+  let localBatchSeq = 0;
+  const selectedCandidateItem = $derived(
+    forgeCandidates.find((item) => item.id === selectedCandidateId) ?? null,
+  );
 
   // Selected style preset in compact dropdown (applied explicitly on click)
   let selectedPresetId = $state<string>('');
@@ -95,13 +133,10 @@
     catalog.stylePresets.find((p) => p.id === selectedPresetId) ?? null,
   );
 
-  // Instant Scratchpad state (`B03B`, `3B05`: immediate stale-report invalidation + spelling-only opt-in)
-  let scratchInput = $state('');
-  let scratchMode = $state<ScratchpadInputMode>('spelling');
+  // Instant Scratchpad transient preview state (input & mode lifted to project session in `App.svelte`)
   let scratchReport = $state<ScratchpadPreviewReport | null>(null);
   let scratchLoading = $state(false);
   let scratchError = $state<string | null>(null);
-  let scratchAdopting = $state(false);
 
   const scratchCurrentReport = $derived(
     isScratchpadReportCurrent(scratchReport, scratchInput, scratchMode, snapshot.currentRevision)
@@ -205,14 +240,23 @@
     const seed = parseSeedInput(seedStr, 42);
     const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
     const [minSyllables, maxSyllables] = parseSylBounds();
-    report = await ipc.generateRootCandidates({
+    const rep = await ipc.generateRootCandidates({
       seed,
       count,
       minSyllables,
       maxSyllables,
       maxAttempts: count * 60,
     });
-    selectedCandidate = report.candidates[0] ?? null;
+    localBatchSeq += 1;
+    const tagged = tagGeneratedCandidates(rep.candidates, Date.now() + localBatchSeq);
+    onGenerateCandidatesDone(
+      {
+        status: rep.status,
+        requested: rep.requested,
+        attemptsUsed: rep.attemptsUsed,
+      },
+      tagged,
+    );
   }
 
   function runAutoSeed() {
@@ -223,38 +267,16 @@
   }
 
   async function adoptSelectedRoot() {
-    if (!selectedCandidate || forgeAdopting) return;
-    const target = selectedCandidate;
-    const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId);
-    forgeAdopting = true;
-    try {
-      const ok = await onAdoptGeneratedRoot(
-        target.spelling,
-        target.ipaSpaced,
-        concept?.zh ?? '',
-        concept?.en ?? '',
-        concept?.pos ?? 'noun',
-      );
-      if (ok && report) {
-        const remaining = report.candidates.filter((c) => c.spelling !== target.spelling);
-        report = { ...report, candidates: remaining };
-        selectedCandidate = remaining[0] ?? null;
-      }
-    } finally {
-      forgeAdopting = false;
-    }
+    if (!selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev) return;
+    const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId) ?? null;
+    await onAdoptForgeRoot(selectedCandidateItem, concept);
   }
 
   async function adoptScratchpad(spellingOnly: boolean) {
-    if (scratchAdopting) return;
+    if (scratchSubmitting || scratchLockedRev) return;
     const payload = spellingOnly ? scratchPayloadSpellingOnly : scratchPayloadWithIpa;
     if (!payload) return;
-    scratchAdopting = true;
-    try {
-      await onAdoptGeneratedRoot(payload.spelling, payload.ipa, '', '', 'noun');
-    } finally {
-      scratchAdopting = false;
-    }
+    await onAdoptScratchpad(payload);
   }
 
   // Live Scratchpad preview via unified backend `preview_scratchpad_word` (`3B05` / `B03B`):
@@ -453,47 +475,76 @@
         </Button>
       </div>
 
-      {#if report}
+      {#if forgeReportMeta}
         <div class="report-meta">
           <StatusBadge
-            tone={report.status === 'completed'
+            tone={forgeReportMeta.status === 'completed'
               ? 'ok'
-              : report.status === 'space_exhausted'
+              : forgeReportMeta.status === 'space_exhausted'
                 ? 'warn'
                 : 'compare'}
-            label={report.status === 'completed'
+            label={forgeReportMeta.status === 'completed'
               ? copy.forgeStatusCompleted
-              : report.status === 'space_exhausted'
+              : forgeReportMeta.status === 'space_exhausted'
                 ? copy.forgeStatusSpace
                 : copy.forgeStatusBudget}
           />
           <span class="attempts-txt">
-            {report.candidates.length}/{report.requested} · {report.attemptsUsed} draws
+            {forgeCandidates.length}/{forgeReportMeta.requested} · {forgeReportMeta.attemptsUsed} draws
           </span>
         </div>
 
         <div class="candidate-grid">
-          {#each report.candidates as cand}
+          {#each forgeCandidates as item (item.id)}
             <button
               type="button"
-              class={['cand-pill', selectedCandidate?.spelling === cand.spelling && 'selected']}
+              class={['cand-pill', selectedCandidateId === item.id && 'selected']}
+              disabled={Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
               onclick={() => {
-                selectedCandidate = cand;
-                scratchMode = 'ipa';
-                scratchInput = cand.ipaSpaced;
+                selectedCandidateId = item.id;
+                if (!scratchLockedRev && !scratchOutcomeUncertain) {
+                  scratchMode = 'ipa';
+                  scratchInput = item.candidate.ipaSpaced;
+                  onScratchEdited();
+                }
               }}
             >
-              <strong>{cand.spelling}</strong>
-              <span class="ipa-text">/{cand.ipaSegments.join('')}/</span>
+              <strong>{item.candidate.spelling}</strong>
+              <span class="ipa-text">/{item.candidate.ipaSegments.join('')}/</span>
             </button>
           {/each}
         </div>
 
-        {#if selectedCandidate && uncoveredConcepts.length > 0}
+        {#if forgeRootLockedRev}
+          <div class="forge-lock-banner" role="alert">
+            <span>{interpolate(copy.forgeRefreshFailedBanner, { rev: forgeRootLockedRev.slice(0, 12) })}</span>
+            <Button variant="primary" size="sm" onclick={onRetryForgeRootRefresh}>
+              {copy.lexRetryRefreshBtn}
+            </Button>
+          </div>
+        {:else if forgeRootOutcomeUncertain}
+          <div class="forge-lock-banner" role="alert">
+            <span>{copy.submitUncertainBanner}</span>
+            <div class="lock-banner-actions">
+              <Button variant="primary" size="sm" disabled={forgeRootSubmitting} onclick={() => void adoptSelectedRoot()}>
+                {copy.submitRetrySameBtn}
+              </Button>
+              <Button variant="secondary" size="sm" onclick={onReloadCheckForgeRoot}>
+                {copy.submitReloadCheckBtn}
+              </Button>
+            </div>
+          </div>
+        {/if}
+
+        {#if selectedCandidateItem && uncoveredConcepts.length > 0}
           <div class="assign-bar">
             <label class="assign-select-wrap">
               <span>{copy.forgeAssignConceptLabel}</span>
-              <select class="assign-select" bind:value={selectedConceptId}>
+              <select
+                class="assign-select"
+                bind:value={selectedConceptId}
+                disabled={Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
+              >
                 {#each uncoveredConcepts as c}
                   <option value={c.id}>
                     #{c.id} · {c.zh} / {c.en} ({c.pos})
@@ -504,10 +555,10 @@
             <Button
               variant="primary"
               size="md"
-              disabled={forgeAdopting}
+              disabled={forgeRootSubmitting || Boolean(forgeRootLockedRev)}
               onclick={() => void adoptSelectedRoot()}
             >
-              {copy.forgeAdoptRootBtn} ({selectedCandidate.spelling})
+              {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})
             </Button>
           </div>
         {/if}
@@ -578,15 +629,43 @@
             bind:value={scratchInput}
             placeholder={copy.scratchpadPlaceholder}
             ipa
+            disabled={Boolean(scratchLockedRev) || scratchOutcomeUncertain}
+            oninput={onScratchEdited}
           />
         </div>
       </div>
+
+      {#if scratchLockedRev}
+        <div class="forge-lock-banner" role="alert">
+          <span>{interpolate(copy.scratchRefreshFailedBanner, { rev: scratchLockedRev.slice(0, 12) })}</span>
+          <Button variant="primary" size="sm" onclick={onRetryScratchRefresh}>
+            {copy.lexRetryRefreshBtn}
+          </Button>
+        </div>
+      {:else if scratchOutcomeUncertain}
+        <div class="forge-lock-banner" role="alert">
+          <span>{copy.submitUncertainBanner}</span>
+          <div class="lock-banner-actions">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={scratchSubmitting}
+              onclick={() => void adoptScratchpad(!scratchPayloadWithIpa)}
+            >
+              {copy.submitRetrySameBtn}
+            </Button>
+            <Button variant="secondary" size="sm" onclick={onReloadCheckScratch}>
+              {copy.submitReloadCheckBtn}
+            </Button>
+          </div>
+        </div>
+      {/if}
 
       <div class="scratch-actions">
         <Button
           variant="primary"
           size="md"
-          disabled={scratchLoading || scratchAdopting || !scratchPayloadWithIpa}
+          disabled={scratchLoading || scratchSubmitting || Boolean(scratchLockedRev) || !scratchPayloadWithIpa}
           onclick={() => void adoptScratchpad(false)}
         >
           {copy.scratchpadAddBtn}
@@ -594,7 +673,7 @@
         <Button
           variant="secondary"
           size="md"
-          disabled={scratchAdopting || !scratchPayloadSpellingOnly}
+          disabled={scratchSubmitting || Boolean(scratchLockedRev) || !scratchPayloadSpellingOnly}
           onclick={() => void adoptScratchpad(true)}
         >
           {copy.scratchpadAddSpellingOnlyBtn}
@@ -909,6 +988,27 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .forge-lock-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
+    color: var(--ink-primary);
+    font-size: 12.5px;
+  }
+
+  .lock-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     flex-wrap: wrap;
   }
 

@@ -25,6 +25,13 @@
   } from './lib/draftController';
   import { RULE_PRESETS } from './lib/ruleBuilder';
   import { createFrozenCommitGuard } from './lib/idempotentSubmit';
+  import {
+    consumeCandidateById,
+    nextSelectedCandidateId,
+    type ForgeCandidateItem,
+    type ForgeReportMeta,
+    type ScratchpadAdoptionPayload,
+  } from './lib/forgeHelpers';
   import type { LexemeDraftInput } from './lib/lexemeSubmit';
   import { findFirstCharSpan } from './lib/inlineSpans';
   import {
@@ -51,6 +58,7 @@
     pickSaveProjectPath,
     type BlockKind,
     type CommitRequest,
+    type CoreConcept,
     type DocumentBlock,
     type Lexeme,
     type LexiconSearchMode,
@@ -59,6 +67,7 @@
     type PhonologyProfile,
     type ProjectSnapshot,
     type ReferenceCatalog,
+    type ScratchpadInputMode,
     type Sense,
     type UpdateBlockTextRequest,
     type WatchedPassageEval,
@@ -283,7 +292,27 @@
   let editBlockLockedRev = $state<string | null>(null);
   let editBlockOutcomeUncertain = $state(false);
   const editBlockCommitGuard = createFrozenCommitGuard<UpdateBlockTextRequest>();
-  const forgeAdoptCommitGuard = createFrozenCommitGuard<CommitRequest>();
+
+  // Session-lifted Root Forge & Instant Scratchpad state + separate frozen commit guards (`3BR05`, `R06`)
+  let forgeSeedStr = $state('42');
+  let forgeGenCountStr = $state('18');
+  let forgeSylRange = $state<'1-2' | '1-3' | '2-3'>('1-2');
+  let forgeReportMeta = $state<ForgeReportMeta | null>(null);
+  let forgeCandidates = $state<ForgeCandidateItem[]>([]);
+  let forgeSelectedCandidateId = $state<string | null>(null);
+  let forgeSelectedConceptId = $state<number>(1);
+  let forgeRootSubmitting = $state(false);
+  let forgeRootLockedRev = $state<string | null>(null);
+  let forgeRootOutcomeUncertain = $state(false);
+  let forgePendingCandidateId = $state<string | null>(null);
+  const forgeRootCommitGuard = createFrozenCommitGuard<CommitRequest>();
+
+  let scratchInput = $state('');
+  let scratchMode = $state<ScratchpadInputMode>('spelling');
+  let scratchSubmitting = $state(false);
+  let scratchLockedRev = $state<string | null>(null);
+  let scratchOutcomeUncertain = $state(false);
+  const scratchCommitGuard = createFrozenCommitGuard<CommitRequest>();
 
   function isDeterministicDomainRejection(err: unknown): boolean {
     if (!isDiagnostic(err)) return false;
@@ -314,7 +343,26 @@
     editBlockLockedRev = null;
     editBlockOutcomeUncertain = false;
     editBlockCommitGuard.bindScope(`${scopePrefix}:edit_block`);
-    forgeAdoptCommitGuard.bindScope(`${scopePrefix}:forge_adopt`);
+
+    forgeSeedStr = '42';
+    forgeGenCountStr = '18';
+    forgeSylRange = '1-2';
+    forgeReportMeta = null;
+    forgeCandidates = [];
+    forgeSelectedCandidateId = null;
+    forgeSelectedConceptId = 1;
+    forgeRootSubmitting = false;
+    forgeRootLockedRev = null;
+    forgeRootOutcomeUncertain = false;
+    forgePendingCandidateId = null;
+    forgeRootCommitGuard.bindScope(`${scopePrefix}:forge_root`);
+
+    scratchInput = '';
+    scratchMode = 'spelling';
+    scratchSubmitting = false;
+    scratchLockedRev = null;
+    scratchOutcomeUncertain = false;
+    scratchCommitGuard.bindScope(`${scopePrefix}:scratch`);
   }
 
   // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
@@ -1371,90 +1419,286 @@
     }
   }
 
-  async function handleAdoptGeneratedRoot(
+  function consumeConfirmedForgeCandidate(candidateId: string | null) {
+    if (!candidateId) return;
+    const remaining = consumeCandidateById(forgeCandidates, candidateId);
+    forgeCandidates = remaining;
+    forgeSelectedCandidateId = nextSelectedCandidateId(remaining, forgeSelectedCandidateId);
+    if (forgePendingCandidateId === candidateId) {
+      forgePendingCandidateId = null;
+    }
+  }
+
+  function buildLexemeAdoptRequest(
+    snap: ProjectSnapshot,
     spelling: string,
     ipa: string | null,
     zh: string,
     en: string,
     pos: string,
+    summaryPrefix: string,
+  ): CommitRequest {
+    const lexId = generateId('lex');
+    const glosses: Record<string, string> = {};
+    if (zh) glosses['zh-CN'] = zh;
+    if (en) glosses.en = en;
+    return {
+      operationId: generateId('op'),
+      expectedRevision: snap.currentRevision,
+      summary: `${summaryPrefix} ${spelling}`,
+      mutations: [
+        {
+          op: 'upsert_lexeme',
+          data: {
+            id: lexId,
+            citationSpelling: spelling,
+            underlyingIpa: ipa,
+            pos,
+            retired: false,
+            privateNote: null,
+          },
+        },
+        {
+          op: 'upsert_sense',
+          data: {
+            id: generateId('sns'),
+            lexemeId: lexId,
+            glosses,
+            register: null,
+            semanticNote: null,
+            retired: false,
+          },
+        },
+      ],
+    };
+  }
+
+  async function handleAdoptForgeRoot(
+    item: ForgeCandidateItem,
+    concept: CoreConcept | null,
   ): Promise<boolean> {
     if (!snapshot) return false;
     const snap = snapshot;
-    const cleanSpelling = spelling.trim();
+    const cleanSpelling = item.candidate.spelling.trim();
     if (!cleanSpelling) return false;
-    const cleanIpa = ipa && ipa.trim() ? ipa.trim() : null;
-    const cleanZh = zh.trim();
-    const cleanEn = en.trim();
-    const fingerprint = `${snap.projectId}|${cleanSpelling}|${cleanIpa ?? ''}|${cleanZh}|${cleanEn}|${pos}`;
+    const cleanIpa = item.candidate.ipaSpaced.trim() ? item.candidate.ipaSpaced.trim() : null;
+    const cleanZh = concept?.zh.trim() ?? '';
+    const cleanEn = concept?.en.trim() ?? '';
+    const pos = concept?.pos ?? 'noun';
+    const fingerprint = `${snap.projectId}|root|${item.id}|${cleanSpelling}|${cleanIpa ?? ''}|${concept?.id ?? 0}`;
 
-    const outcome = await forgeAdoptCommitGuard.submit(
-      fingerprint,
-      () => {
-        const lexId = generateId('lex');
-        const glosses: Record<string, string> = {};
-        if (cleanZh) glosses['zh-CN'] = cleanZh;
-        if (cleanEn) glosses.en = cleanEn;
-        return {
-          operationId: generateId('op'),
-          expectedRevision: snap.currentRevision,
-          summary: `adopt root ${cleanSpelling}`,
-          mutations: [
-            {
-              op: 'upsert_lexeme',
-              data: {
-                id: lexId,
-                citationSpelling: cleanSpelling,
-                underlyingIpa: cleanIpa,
-                pos,
-                retired: false,
-                privateNote: null,
-              },
-            },
-            {
-              op: 'upsert_sense',
-              data: {
-                id: generateId('sns'),
-                lexemeId: lexId,
-                glosses,
-                register: null,
-                semanticNote: null,
-                retired: false,
-              },
-            },
-          ],
-        };
-      },
-      async (req) => {
-        let committedRevision: string;
-        try {
-          notice = null;
-          const receipt = await ipc.commitOperation(req);
-          committedRevision = receipt.revisionId;
-        } catch (err) {
-          showError(err);
-          return {
-            status: 'commit_failed',
-            error: err,
-            outcomeUncertain: !isDeterministicDomainRejection(err),
-          };
+    forgeRootSubmitting = true;
+    try {
+      if (!forgePendingCandidateId) {
+        forgePendingCandidateId = item.id;
+      }
+      const outcome = await forgeRootCommitGuard.submit(
+        fingerprint,
+        () => buildLexemeAdoptRequest(snap, cleanSpelling, cleanIpa, cleanZh, cleanEn, pos, 'adopt root'),
+        async (req) => {
+          let committedRevision: string;
+          try {
+            notice = null;
+            const receipt = await ipc.commitOperation(req);
+            committedRevision = receipt.revisionId;
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'commit_failed',
+              error: err,
+              outcomeUncertain: !isDeterministicDomainRejection(err),
+            };
+          }
+          try {
+            await refreshSnapshot();
+            return { status: 'committed', revisionId: committedRevision };
+          } catch (err) {
+            // Committed on disk, only list refresh failed (`3BR05`, `W3`) — NEVER claim "unsaved"!
+            notice = {
+              tone: 'warn',
+              text: interpolate(copy.forgeRefreshFailedBanner, { rev: committedRevision.slice(0, 12) }),
+            };
+            return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+          }
+        },
+      );
+
+      if (outcome.status === 'committed') {
+        forgeRootLockedRev = null;
+        forgeRootOutcomeUncertain = false;
+        consumeConfirmedForgeCandidate(forgePendingCandidateId ?? item.id);
+        return true;
+      }
+      if (outcome.status === 'committed_refresh_failed') {
+        forgeRootLockedRev = outcome.revisionId;
+        forgeRootOutcomeUncertain = false;
+        consumeConfirmedForgeCandidate(forgePendingCandidateId ?? item.id);
+        return false;
+      }
+      if (outcome.status === 'commit_failed') {
+        forgeRootOutcomeUncertain = outcome.outcomeUncertain;
+        if (!outcome.outcomeUncertain) {
+          forgePendingCandidateId = null;
         }
-        try {
-          await refreshSnapshot();
-          return { status: 'committed', revisionId: committedRevision };
-        } catch (err) {
-          showError(err);
-          return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
-        }
-      },
+      }
+      return false;
+    } finally {
+      forgeRootSubmitting = false;
+    }
+  }
+
+  async function handleRetryForgeRootRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      forgeRootCommitGuard.markRefreshRecovered();
+      forgeRootLockedRev = null;
+      forgeRootOutcomeUncertain = false;
+      forgePendingCandidateId = null;
+    }
+  }
+
+  async function handleReloadCheckForgeRoot() {
+    const targetCandidateId = forgePendingCandidateId;
+    const res = await forgeRootCommitGuard.reconcile(
+      (req) => ipc.checkCommitReceipt(req),
+      () => refreshSnapshot(),
     );
+    if (res.status === 'reconciled_committed') {
+      forgeRootLockedRev = null;
+      forgeRootOutcomeUncertain = false;
+      consumeConfirmedForgeCandidate(targetCandidateId);
+      notice = {
+        tone: 'ok',
+        text: interpolate(copy.submitReconcileCommitted, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'committed_refresh_failed') {
+      forgeRootLockedRev = res.revisionId;
+      forgeRootOutcomeUncertain = false;
+      consumeConfirmedForgeCandidate(targetCandidateId);
+      notice = {
+        tone: 'warn',
+        text: interpolate(copy.forgeRefreshFailedBanner, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'not_found_keep_frozen') {
+      forgeRootOutcomeUncertain = true;
+      notice = { tone: 'warn', text: copy.submitReconcileNotFound };
+    } else if (res.status === 'payload_mismatch') {
+      forgeRootOutcomeUncertain = true;
+      notice = {
+        tone: 'danger',
+        text: interpolate(copy.submitReconcileMismatch, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'in_flight') {
+      notice = { tone: 'warn', text: copy.submitReconcileInFlight };
+    } else if (res.status === 'check_failed') {
+      forgeRootOutcomeUncertain = true;
+      showError(res.error);
+    }
+  }
 
-    if (outcome.status === 'committed') {
-      return true;
+  async function handleAdoptScratchpad(payload: ScratchpadAdoptionPayload): Promise<boolean> {
+    if (!snapshot) return false;
+    const snap = snapshot;
+    const cleanSpelling = payload.spelling.trim();
+    if (!cleanSpelling) return false;
+    const cleanIpa = payload.ipa && payload.ipa.trim() ? payload.ipa.trim() : null;
+    const fingerprint = `${snap.projectId}|scratch|${cleanSpelling}|${cleanIpa ?? '__spelling_only__'}`;
+
+    scratchSubmitting = true;
+    try {
+      const outcome = await scratchCommitGuard.submit(
+        fingerprint,
+        () => buildLexemeAdoptRequest(snap, cleanSpelling, cleanIpa, '', '', 'noun', 'adopt scratchpad'),
+        async (req) => {
+          let committedRevision: string;
+          try {
+            notice = null;
+            const receipt = await ipc.commitOperation(req);
+            committedRevision = receipt.revisionId;
+          } catch (err) {
+            showError(err);
+            return {
+              status: 'commit_failed',
+              error: err,
+              outcomeUncertain: !isDeterministicDomainRejection(err),
+            };
+          }
+          try {
+            await refreshSnapshot();
+            return { status: 'committed', revisionId: committedRevision };
+          } catch (err) {
+            // Committed on disk, only list refresh failed (`3BR05`, `W3`) — NEVER claim "unsaved"!
+            notice = {
+              tone: 'warn',
+              text: interpolate(copy.scratchRefreshFailedBanner, { rev: committedRevision.slice(0, 12) }),
+            };
+            return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+          }
+        },
+      );
+
+      if (outcome.status === 'committed') {
+        scratchLockedRev = null;
+        scratchOutcomeUncertain = false;
+        return true;
+      }
+      if (outcome.status === 'committed_refresh_failed') {
+        scratchLockedRev = outcome.revisionId;
+        scratchOutcomeUncertain = false;
+        return false;
+      }
+      if (outcome.status === 'commit_failed') {
+        scratchOutcomeUncertain = outcome.outcomeUncertain;
+      }
+      return false;
+    } finally {
+      scratchSubmitting = false;
     }
-    if (outcome.status === 'committed_refresh_failed') {
-      forgeAdoptCommitGuard.markRefreshRecovered();
+  }
+
+  async function handleRetryScratchRefresh() {
+    const ok = await handleRetryRefreshSnapshot();
+    if (ok) {
+      scratchCommitGuard.markRefreshRecovered();
+      scratchLockedRev = null;
+      scratchOutcomeUncertain = false;
     }
-    return false;
+  }
+
+  async function handleReloadCheckScratch() {
+    const res = await scratchCommitGuard.reconcile(
+      (req) => ipc.checkCommitReceipt(req),
+      () => refreshSnapshot(),
+    );
+    if (res.status === 'reconciled_committed') {
+      scratchLockedRev = null;
+      scratchOutcomeUncertain = false;
+      notice = {
+        tone: 'ok',
+        text: interpolate(copy.submitReconcileCommitted, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'committed_refresh_failed') {
+      scratchLockedRev = res.revisionId;
+      scratchOutcomeUncertain = false;
+      notice = {
+        tone: 'warn',
+        text: interpolate(copy.scratchRefreshFailedBanner, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'not_found_keep_frozen') {
+      scratchOutcomeUncertain = true;
+      notice = { tone: 'warn', text: copy.submitReconcileNotFound };
+    } else if (res.status === 'payload_mismatch') {
+      scratchOutcomeUncertain = true;
+      notice = {
+        tone: 'danger',
+        text: interpolate(copy.submitReconcileMismatch, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'in_flight') {
+      notice = { tone: 'warn', text: copy.submitReconcileInFlight };
+    } else if (res.status === 'check_failed') {
+      scratchOutcomeUncertain = true;
+      showError(res.error);
+    }
   }
 
   async function handleSaveRuleDraft(req: DraftSaveRequest, silent = false) {
@@ -1889,9 +2133,35 @@
             {locale}
             {snapshot}
             {catalog}
+            bind:seedStr={forgeSeedStr}
+            bind:genCountStr={forgeGenCountStr}
+            bind:sylRange={forgeSylRange}
+            {forgeReportMeta}
+            {forgeCandidates}
+            bind:selectedCandidateId={forgeSelectedCandidateId}
+            bind:selectedConceptId={forgeSelectedConceptId}
+            {forgeRootSubmitting}
+            {forgeRootLockedRev}
+            {forgeRootOutcomeUncertain}
+            bind:scratchInput
+            bind:scratchMode
+            {scratchSubmitting}
+            {scratchLockedRev}
+            {scratchOutcomeUncertain}
+            onScratchEdited={() => scratchCommitGuard.noteEdited()}
+            onGenerateCandidatesDone={(meta, items) => {
+              forgeReportMeta = meta;
+              forgeCandidates = items;
+              forgeSelectedCandidateId = items[0]?.id ?? null;
+            }}
             onSavePhonology={handleSavePhonology}
             onAutoSeedCore={handleAutoSeedCore}
-            onAdoptGeneratedRoot={handleAdoptGeneratedRoot}
+            onAdoptForgeRoot={handleAdoptForgeRoot}
+            onRetryForgeRootRefresh={() => void handleRetryForgeRootRefresh()}
+            onReloadCheckForgeRoot={() => void handleReloadCheckForgeRoot()}
+            onAdoptScratchpad={handleAdoptScratchpad}
+            onRetryScratchRefresh={() => void handleRetryScratchRefresh()}
+            onReloadCheckScratch={() => void handleReloadCheckScratch()}
           />
         {:else if activeSection === 'lexicon'}
           <LexiconView

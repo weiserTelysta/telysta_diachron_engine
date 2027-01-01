@@ -1,9 +1,56 @@
 import type {
   CoreConcept,
+  GeneratedRootCandidate,
+  RootGenerationStatus,
   ScratchpadInputMode,
   ScratchpadPreviewReport,
   Sense,
 } from './ipc';
+
+export interface ForgeCandidateItem {
+  id: string;
+  candidate: GeneratedRootCandidate;
+}
+
+export interface ForgeReportMeta {
+  status: RootGenerationStatus;
+  requested: number;
+  attemptsUsed: number;
+}
+
+/**
+ * Tag each generated root candidate with a stable unique ID so homographic
+ * candidates can be selected, tracked across dropped receipts, and consumed
+ * strictly by ID rather than by spelling (`3BR05`, `R06`).
+ */
+export function tagGeneratedCandidates(
+  candidates: GeneratedRootCandidate[],
+  batchId: number,
+): ForgeCandidateItem[] {
+  return candidates.map((candidate, idx) => ({
+    id: `cand_${batchId}_${idx}`,
+    candidate,
+  }));
+}
+
+/** Remove strictly the single confirmed candidate by unique `id` without touching homographs. */
+export function consumeCandidateById(
+  items: ForgeCandidateItem[],
+  targetId: string,
+): ForgeCandidateItem[] {
+  return items.filter((item) => item.id !== targetId);
+}
+
+/** Pick the next selected candidate ID after consuming `targetId`. */
+export function nextSelectedCandidateId(
+  remaining: ForgeCandidateItem[],
+  currentSelectedId: string | null,
+): string | null {
+  if (currentSelectedId && remaining.some((item) => item.id === currentSelectedId)) {
+    return currentSelectedId;
+  }
+  return remaining[0]?.id ?? null;
+}
 
 /**
  * Parse non-negative integer seed without clobbering `0` via JS `|| fallback`.
