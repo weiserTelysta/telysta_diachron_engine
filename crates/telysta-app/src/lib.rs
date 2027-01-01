@@ -32,7 +32,8 @@ use telysta_core::sound_change::{
 use telysta_core::variant::VariantRuleSet;
 use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
 pub use telysta_storage::{
-    AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, ProjectSnapshot, ProjectStore,
+    AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, OperationReceiptStatus,
+    ProjectSnapshot, ProjectStore,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2190,6 +2191,13 @@ impl AppSession {
 
     pub fn commit(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
         self.store_mut()?.commit_operation(req)
+    }
+
+    pub fn check_commit_receipt(
+        &self,
+        req: &CommitRequest,
+    ) -> Result<OperationReceiptStatus, Diagnostic> {
+        self.store()?.lookup_commit_receipt(req)
     }
 
     pub fn undo(&mut self) -> Result<RevisionId, Diagnostic> {

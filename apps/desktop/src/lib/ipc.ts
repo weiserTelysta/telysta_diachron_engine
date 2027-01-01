@@ -277,6 +277,11 @@ export interface CommitReceipt {
   replayed: boolean;
 }
 
+export type OperationReceiptStatus =
+  | { status: 'not_found' }
+  | { status: 'committed_matched'; revisionId: string }
+  | { status: 'committed_payload_mismatch'; revisionId: string };
+
 export type CorrespondenceKind =
   | 'preserved'
   | 'replaced'
@@ -553,6 +558,8 @@ export const ipc = {
     content: string,
   ) => invoke<WorkingDraft>('save_draft', { projectId, sessionToken, clientSeq, key, content }),
   commitOperation: (req: CommitRequest) => invoke<CommitReceipt>('commit_operation', { req }),
+  checkCommitReceipt: (req: CommitRequest) =>
+    invoke<OperationReceiptStatus>('check_commit_receipt', { req }),
   undoFormal: () => invoke<string>('undo_formal'),
   redoFormal: () => invoke<string>('redo_formal'),
   publishEdition: (editionId: string, label: string) =>

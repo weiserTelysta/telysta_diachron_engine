@@ -294,26 +294,26 @@
     );
   }
 
-  function resetSessionFormGuards() {
+  function resetSessionFormGuards(scopePrefix = 'unbound') {
     lexFormDraft = { ...EMPTY_LEX_DRAFT };
     lexShowAddDrawer = false;
     lexSubmitting = false;
     lexLockedRev = null;
     lexOutcomeUncertain = false;
-    lexCommitGuard.reset();
+    lexCommitGuard.bindScope(`${scopePrefix}:lex`);
 
     newBlockDraft = { kind: 'paragraph', rawText: '', surface: '' };
     newBlockSubmitting = false;
     newBlockLockedRev = null;
     newBlockOutcomeUncertain = false;
-    newBlockCommitGuard.reset();
+    newBlockCommitGuard.bindScope(`${scopePrefix}:new_block`);
 
     editBlockDraft = { blockId: null, text: '' };
     editBlockSubmitting = false;
     editBlockLockedRev = null;
     editBlockOutcomeUncertain = false;
-    editBlockCommitGuard.reset();
-    forgeAdoptCommitGuard.reset();
+    editBlockCommitGuard.bindScope(`${scopePrefix}:edit_block`);
+    forgeAdoptCommitGuard.bindScope(`${scopePrefix}:forge_adopt`);
   }
 
   // Preserved Lexicon filter/pagination state for Lexicon <-> Texts sense back-reference roundtrip (`Step 8`)
@@ -586,7 +586,7 @@
       return;
     }
     const existing = next.drafts.find((d) => d.key === 'rule_draft');
-    resetSessionFormGuards();
+    resetSessionFormGuards(nextKey);
     const fallbackVowels =
       next.stageRules[0]?.vowels.length
         ? next.stageRules[0].vowels
@@ -868,10 +868,38 @@
   }
 
   async function handleReloadCheckNewBlock() {
-    const ok = await handleRetryRefreshSnapshot();
-    if (ok) {
-      newBlockCommitGuard.clearUncertainAfterCheck();
+    const res = await newBlockCommitGuard.reconcile(
+      (req) => ipc.checkCommitReceipt(req),
+      () => refreshSnapshot(),
+    );
+    if (res.status === 'reconciled_committed') {
+      newBlockLockedRev = null;
       newBlockOutcomeUncertain = false;
+      if (res.shouldClearForm) {
+        newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+      }
+      notice = {
+        tone: 'ok',
+        text: interpolate(copy.submitReconcileCommitted, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'committed_refresh_failed') {
+      newBlockLockedRev = res.revisionId;
+      newBlockOutcomeUncertain = false;
+      showError(res.error);
+    } else if (res.status === 'not_found_keep_frozen') {
+      newBlockOutcomeUncertain = true;
+      notice = { tone: 'warn', text: copy.submitReconcileNotFound };
+    } else if (res.status === 'payload_mismatch') {
+      newBlockOutcomeUncertain = true;
+      notice = {
+        tone: 'danger',
+        text: interpolate(copy.submitReconcileMismatch, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'in_flight') {
+      notice = { tone: 'warn', text: copy.submitReconcileInFlight };
+    } else if (res.status === 'check_failed') {
+      newBlockOutcomeUncertain = true;
+      showError(res.error);
     }
   }
 
@@ -948,8 +976,7 @@
   async function handleReloadCheckEditBlock() {
     const ok = await handleRetryRefreshSnapshot();
     if (ok) {
-      editBlockCommitGuard.clearUncertainAfterCheck();
-      editBlockOutcomeUncertain = false;
+      notice = { tone: 'warn', text: copy.submitReconcileNotFound };
     }
   }
 
@@ -1188,10 +1215,38 @@
   }
 
   async function handleReloadCheckLex() {
-    const ok = await handleRetryRefreshSnapshot();
-    if (ok) {
-      lexCommitGuard.clearUncertainAfterCheck();
+    const res = await lexCommitGuard.reconcile(
+      (req) => ipc.checkCommitReceipt(req),
+      () => refreshSnapshot(),
+    );
+    if (res.status === 'reconciled_committed') {
+      lexLockedRev = null;
       lexOutcomeUncertain = false;
+      if (res.shouldClearForm) {
+        lexFormDraft = { ...EMPTY_LEX_DRAFT };
+      }
+      notice = {
+        tone: 'ok',
+        text: interpolate(copy.submitReconcileCommitted, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'committed_refresh_failed') {
+      lexLockedRev = res.revisionId;
+      lexOutcomeUncertain = false;
+      showError(res.error);
+    } else if (res.status === 'not_found_keep_frozen') {
+      lexOutcomeUncertain = true;
+      notice = { tone: 'warn', text: copy.submitReconcileNotFound };
+    } else if (res.status === 'payload_mismatch') {
+      lexOutcomeUncertain = true;
+      notice = {
+        tone: 'danger',
+        text: interpolate(copy.submitReconcileMismatch, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'in_flight') {
+      notice = { tone: 'warn', text: copy.submitReconcileInFlight };
+    } else if (res.status === 'check_failed') {
+      lexOutcomeUncertain = true;
+      showError(res.error);
     }
   }
 

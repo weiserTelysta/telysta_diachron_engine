@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use tauri::{LogicalPosition, LogicalSize, Manager, WindowEvent};
 use telysta_app::{
     AdoptCandidateRequest, ApaSandboxReport, AppSession, AutoSeedReport, CandidateChainOverride,
-    CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, ProjectEvolutionReport,
-    ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode, ScratchpadPreviewReport,
-    WatchedPassageEval,
+    CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, OperationReceiptStatus,
+    ProjectEvolutionReport, ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode,
+    ScratchpadPreviewReport, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
@@ -105,6 +105,14 @@ fn commit_operation(
 ) -> Result<CommitReceipt, Diagnostic> {
     telysta_app::validate_desktop_commit_mutations(&req.mutations)?;
     lock_session(&state)?.commit(req)
+}
+
+#[tauri::command]
+fn check_commit_receipt(
+    state: tauri::State<'_, AppState>,
+    req: CommitRequest,
+) -> Result<OperationReceiptStatus, Diagnostic> {
+    lock_session(&state)?.check_commit_receipt(&req)
 }
 
 #[tauri::command]
@@ -492,6 +500,7 @@ fn main() {
             get_snapshot,
             save_draft,
             commit_operation,
+            check_commit_receipt,
             undo_formal,
             redo_formal,
             publish_edition,

@@ -64,6 +64,21 @@ pub struct CommitReceipt {
     pub replayed: bool,
 }
 
+/// Read-only reconciliation outcome for an idempotent operation key (`3BR03`, `3BR04`, `C16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum OperationReceiptStatus {
+    NotFound,
+    CommittedMatched {
+        #[serde(rename = "revisionId")]
+        revision_id: RevisionId,
+    },
+    CommittedPayloadMismatch {
+        #[serde(rename = "revisionId")]
+        revision_id: RevisionId,
+    },
+}
+
 /// Strictly bound candidate adoption request (`C04`, `C12`, `C16`, `3BR02`, `3BR07`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -356,6 +371,15 @@ impl ProjectStore {
         })
     }
 
+    /// Read-only lookup of `operation_receipts` for `req` (`3BR03`, `C16`).
+    /// Matches both current `v2` digest (`expected_revision + mutations`) and legacy `v1` (`mutations` only).
+    pub fn lookup_commit_receipt(
+        &self,
+        req: &CommitRequest,
+    ) -> Result<OperationReceiptStatus, Diagnostic> {
+        lookup_commit_receipt_on_conn(&self.conn, req)
+    }
+
     /// Atomically commits mutations with idempotency, formal rule validation, and expected-revision CAS (`C04`, `C10`, `C16`, `C18`).
     pub fn commit_operation(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
         // 0. Validate formal stage rules BEFORE touching receipts or database state (`C04`, `C10`).
@@ -365,33 +389,23 @@ impl ProjectStore {
             }
         }
 
-        let digest = compute_digest(&req.mutations)?;
+        let digest = compute_commit_digest_v2(&req)?;
 
         // 1. Check idempotency receipt BEFORE CAS so lost-receipt retries return original receipt.
-        let existing: Option<(String, String)> = self
-            .conn
-            .query_row(
-                "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
-                params![req.operation_id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-
-        if let Some((stored_digest, stored_rev)) = existing {
-            if stored_digest != digest {
+        match lookup_commit_receipt_on_conn(&self.conn, &req)? {
+            OperationReceiptStatus::NotFound => {}
+            OperationReceiptStatus::CommittedMatched { revision_id } => {
+                return Ok(CommitReceipt {
+                    operation_id: req.operation_id,
+                    revision_id,
+                    replayed: true,
+                });
+            }
+            OperationReceiptStatus::CommittedPayloadMismatch { .. } => {
                 return Err(Diagnostic::error(
                     DiagnosticCode::IdempotentKeyPayloadMismatch,
                 ));
             }
-            let revision_id = RevisionId::new(stored_rev).map_err(|e| {
-                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
-            })?;
-            return Ok(CommitReceipt {
-                operation_id: req.operation_id,
-                revision_id,
-                replayed: true,
-            });
         }
 
         // 2. CAS check against current revision.
@@ -1380,6 +1394,49 @@ fn compute_digest(mutations: &[Mutation]) -> Result<String, Diagnostic> {
     let bytes = serde_json::to_vec(mutations)
         .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
     Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn compute_commit_digest_v2(req: &CommitRequest) -> Result<String, Diagnostic> {
+    #[derive(Serialize)]
+    struct CommitDigestV2<'a> {
+        kind: &'a str,
+        expected_revision: &'a str,
+        mutations: &'a [Mutation],
+    }
+    let bytes = serde_json::to_vec(&CommitDigestV2 {
+        kind: "commit_operation_v2",
+        expected_revision: req.expected_revision.as_str(),
+        mutations: &req.mutations,
+    })
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn lookup_commit_receipt_on_conn(
+    conn: &Connection,
+    req: &CommitRequest,
+) -> Result<OperationReceiptStatus, Diagnostic> {
+    let existing: Option<(String, String)> = conn
+        .query_row(
+            "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
+            params![req.operation_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+    let Some((stored_digest, stored_rev)) = existing else {
+        return Ok(OperationReceiptStatus::NotFound);
+    };
+    let revision_id = RevisionId::new(stored_rev)
+        .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?;
+    let digest_v2 = compute_commit_digest_v2(req)?;
+    let digest_v1_legacy = compute_digest(&req.mutations)?;
+    if stored_digest == digest_v2 || stored_digest == digest_v1_legacy {
+        Ok(OperationReceiptStatus::CommittedMatched { revision_id })
+    } else {
+        Ok(OperationReceiptStatus::CommittedPayloadMismatch { revision_id })
+    }
 }
 
 fn read_meta(conn: &Connection) -> Result<(ProjectId, String, String, RevisionId), Diagnostic> {
