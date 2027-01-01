@@ -2988,7 +2988,19 @@ impl AppSession {
         req: &PreviewWordFormationRequest,
     ) -> Result<WordFormationPreview, Diagnostic> {
         let snap = self.snapshot()?;
-        let base_lex = snap.lexemes.iter().find(|l| l.id == req.base_lexeme_id);
+        // An explicit sample stem is independent of the current dictionary entry.
+        let sample = req
+            .override_base_spelling
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let sample_second = req
+            .override_second_spelling
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+        let base_lex = snap
+            .lexemes
+            .iter()
+            .find(|l| !sample && l.id == req.base_lexeme_id);
         let base_spelling = req
             .override_base_spelling
             .as_deref()
@@ -3021,7 +3033,7 @@ impl AppSession {
         let first_base_sense = snap
             .senses
             .iter()
-            .find(|s| !s.retired && s.lexeme_id == req.base_lexeme_id);
+            .find(|s| !sample && !s.retired && s.lexeme_id == req.base_lexeme_id);
         let base_gloss_zh = first_base_sense
             .and_then(|s| s.glosses.get("zh-CN"))
             .cloned();
@@ -3030,6 +3042,7 @@ impl AppSession {
         let second_lex = req
             .second_lexeme_id
             .as_ref()
+            .filter(|_| !sample_second)
             .and_then(|sid| snap.lexemes.iter().find(|l| &l.id == sid));
         let second_spelling = req
             .override_second_spelling
@@ -3053,7 +3066,7 @@ impl AppSession {
         } else {
             None
         };
-        let first_sec_sense = req.second_lexeme_id.as_ref().and_then(|sid| {
+        let first_sec_sense = second_lex.map(|l| &l.id).and_then(|sid| {
             snap.senses
                 .iter()
                 .find(|s| !s.retired && &s.lexeme_id == sid)
@@ -3070,7 +3083,7 @@ impl AppSession {
             base_pos,
             base_gloss_zh,
             base_gloss_en,
-            second_lexeme_id: req.second_lexeme_id.clone(),
+            second_lexeme_id: second_lex.map(|l| l.id.clone()),
             second_spelling,
             second_segments,
             second_gloss_zh,
@@ -3078,7 +3091,7 @@ impl AppSession {
             rule: req.rule.clone(),
         };
 
-        if req.apply_project_sound_changes {
+        let mut result = if req.apply_project_sound_changes {
             let ctx = compile_evolution_context(&snap, None);
             let choices = AuthorChoices::default();
             let evo = MorphologyEvolutionContext {
@@ -3089,7 +3102,13 @@ impl AppSession {
             evaluate_word_formation(&input, Some(&evo))
         } else {
             evaluate_word_formation(&input, None)
+        }?;
+        if sample {
+            result
+                .source_lexeme_ids
+                .retain(|id| id != &req.base_lexeme_id);
         }
+        Ok(result)
     }
 
     /// Pure read-only inflection paradigm preview (`W3-Preview`).

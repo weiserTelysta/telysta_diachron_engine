@@ -633,7 +633,7 @@ export interface InflectionParadigmPreview {
   previewNewLexemeCount: number;
 }
 
-export type FormationAnchorDto = 'stage_start' | 'stage_end' | { before: string } | { after: string };
+export type FormationAnchorDto = FormationAnchor;
 
 export interface WordFormationRuleDto {
   id: string;

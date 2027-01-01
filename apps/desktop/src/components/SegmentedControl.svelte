@@ -19,16 +19,29 @@
     value = next;
     onchange?.(next);
   }
+
+  function move(event: KeyboardEvent, index: number) {
+    if (disabled || !options.length) return;
+    const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+    if (!forward && event.key !== 'ArrowLeft' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const target = (index + (forward ? 1 : -1) + options.length) % options.length;
+    const group = (event.currentTarget as HTMLButtonElement).parentElement;
+    select(options[target].value);
+    group?.querySelectorAll('button')[target]?.focus();
+  }
 </script>
 
 <div class="segmented" role="radiogroup" aria-label={ariaLabel}>
-  {#each options as opt}
+  {#each options as opt, index}
     <button
       type="button"
       role="radio"
       aria-checked={value === opt.value}
       class={['seg-item', value === opt.value && 'active']}
       {disabled}
+      tabindex={value === opt.value || (index === 0 && !options.some((o) => o.value === value)) ? 0 : -1}
+      onkeydown={(event) => move(event, index)}
       onclick={() => select(opt.value)}
     >
       {opt.label}

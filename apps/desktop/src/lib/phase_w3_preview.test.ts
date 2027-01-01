@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
+import contract from '../../../../fixtures/contracts/formation.json';
 import type { InflectionParadigmPreview } from './ipc';
 import {
   buildParadigmMatrix,
   classifyCellBadgeTone,
   formatFeatureBundle,
+  formationRule,
   parseSpaceSegments,
 } from './morphologyLab';
+
+it('matches the formation payload consumed in gate1_formation.rs', () => {
+  expect(formationRule('suffix_derivation', 'noun', 'en', 'e n', 'stage_start')).toEqual(contract.rule);
+  expect(formationRule('compound', 'noun', '', '', 'stage_end').formationAnchor).toEqual({kind:'stage_end'});
+});
 
 function makeTalenHybridPreview(): InflectionParadigmPreview {
   return {

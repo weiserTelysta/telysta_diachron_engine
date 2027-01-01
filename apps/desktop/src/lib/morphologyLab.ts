@@ -1,11 +1,29 @@
 import type {
   CellStatus,
+  WordFormationKind,
+  WordFormationRuleDto,
   InflectionParadigmPreview,
   ParadigmAxis,
   ParadigmAxisValue,
   WordFormCell,
 } from './ipc';
 import type { UiLocale } from './i18n';
+
+export function formationRule(
+  kind: WordFormationKind, pos: string, spelling: string, ipa: string,
+  anchor: 'stage_start' | 'stage_end',
+): WordFormationRuleDto {
+  return {
+    id: 'wf_lab_preview',
+    kind,
+    resultPos: pos.trim() || 'noun',
+    affixSegments: kind === 'compound' ? null : parseSpaceSegments(ipa),
+    affixSpelling: kind === 'compound' ? '' : spelling.trim(),
+    glossTemplateZh: kind === 'compound' ? '{base}·{second}' : '{base}（派生）',
+    glossTemplateEn: kind === 'compound' ? '{base}-{second}' : 'derived({base})',
+    formationAnchor: { kind: anchor },
+  };
+}
 
 export interface MatrixColumnDef {
   key: string;

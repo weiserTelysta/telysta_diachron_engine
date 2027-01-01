@@ -2388,7 +2388,7 @@
     />
   {:else}
     <!-- Full-Width Adaptive 3-Pane Camellia Studio (Overlay Drawer on <= 960px, `3B11`) -->
-    <div class={['studio-grid', (!inspectorVisible || isNarrowViewport) && 'no-inspector']}>
+    <div class={['studio-grid', selectedLexeme && lexInspectorTab === 'morphology' && activeSection === 'lexicon' && 'morphology-open', (!inspectorVisible || isNarrowViewport) && 'no-inspector']}>
       <!-- Pane 1: Left Navigation & Live Entity Outline -->
       <aside class="sidebar" inert={inspectorIsOverlayDrawer}>
         <div class="nav-group">
@@ -3597,6 +3597,27 @@
     inset: var(--topbar-height) 0 0 0;
     z-index: 44;
     background: var(--surface-backdrop);
+  }
+
+  .inspector :global(.segmented) {
+    flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
+  }
+
+  .inspector :global(.seg-item) {
+    min-height: 28px;
+    height: auto;
+    min-width: 0;
+    padding: 4px 8px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 1280px) {
+    .studio-grid.morphology-open:not(.no-inspector) {
+      grid-template-columns: var(--sidebar-width) minmax(0, 1fr) clamp(364px, 29vw, 460px);
+    }
   }
 
   .inspector.drawer-mode {

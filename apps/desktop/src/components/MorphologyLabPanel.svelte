@@ -19,7 +19,7 @@
     buildParadigmMatrix,
     classifyCellBadgeTone,
     formatFeatureBundle,
-    parseSpaceSegments,
+    formationRule,
   } from '../lib/morphologyLab';
 
   interface Props {
@@ -46,7 +46,7 @@
   let labMode = $state<LabMode>('inflection');
 
   // Inflection paradigm preview state (zero DB writes)
-  let targetMode = $state<ParadigmTargetMode>('sample');
+  let targetMode = $state<ParadigmTargetMode>('current');
   let schemeId = $state<PresetSchemeId>('agglutinative');
   let viewMode = $state<ParadigmViewMode>('matrix');
   let applySoundChanges = $state(false);
@@ -74,7 +74,7 @@
   $effect(() => {
     if (!secondLexemeId && activeOtherLexemes.length > 0) {
       secondLexemeId = activeOtherLexemes[0].id;
-    } else if (secondLexemeId && !allLexemes.some((l) => l.id === secondLexemeId)) {
+    } else if (secondLexemeId && !activeOtherLexemes.some((l) => l.id === secondLexemeId)) {
       secondLexemeId = activeOtherLexemes[0]?.id ?? '';
     }
   });
@@ -138,10 +138,11 @@
     const currentScheme = schemeId;
     const currentTarget = targetMode;
     const applySc = applySoundChanges;
-    const withEx = includeSampleException;
+    const withEx = currentTarget === 'sample' && includeSampleException;
     void _rev;
 
     const seq = ++paradigmReqSeq;
+    paradigmPreview = null;
     paradigmLoading = true;
     paradigmError = null;
 
@@ -200,13 +201,14 @@
     const applySc = applySoundChanges;
     void _rev;
 
+    const seq = ++formationReqSeq;
+    formationPreview = null;
     if (kind === 'compound' && !secId && !useTalDemo) {
-      formationPreview = null;
+      formationLoading = false;
       formationError = null;
       return;
     }
 
-    const seq = ++formationReqSeq;
     formationLoading = true;
     formationError = null;
 
@@ -218,16 +220,7 @@
         overrideBaseIpa: useTalDemo ? 't a l' : null,
         overrideSecondSpelling: kind === 'compound' && useTalDemo ? 'mir' : null,
         overrideSecondIpa: kind === 'compound' && useTalDemo ? 'm i r' : null,
-        rule: {
-          id: 'wf_lab_preview',
-          kind,
-          resultPos: pos.trim() || 'noun',
-          affixSegments: kind === 'compound' ? null : parseSpaceSegments(affIpa),
-          affixSpelling: kind === 'compound' ? '' : affSp.trim(),
-          glossTemplateZh: kind === 'compound' ? '{base}·{second}' : '{base}（派生）',
-          glossTemplateEn: kind === 'compound' ? '{base}-{second}' : 'derived({base})',
-          formationAnchor: anchor,
-        },
+        rule: formationRule(kind, pos, affSp, affIpa, anchor),
         applyProjectSoundChanges: applySc,
       })
       .then((res) => {
@@ -304,11 +297,13 @@
           checked={applySoundChanges}
           onclick={() => (applySoundChanges = !applySoundChanges)}
         />
+        {#if targetMode === 'sample'}
         <ChipToggle
           label={copy.morphSampleException}
           checked={includeSampleException}
           onclick={() => (includeSampleException = !includeSampleException)}
         />
+        {/if}
       </div>
     </div>
 
@@ -544,6 +539,8 @@
 
 <style>
   .morph-lab {
+    min-width: 0;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -587,6 +584,7 @@
   }
 
   .scheme-chip {
+    min-height: 26px;
     border: 1px solid var(--hairline-strong);
     background: var(--surface-canvas);
     color: var(--ink-secondary);
@@ -748,11 +746,13 @@
 
   .morph-two-col {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
     gap: 8px;
   }
 
   .morph-select {
+    min-width: 0;
+    max-width: 100%;
     height: var(--h-control-sm, 32px);
     padding: 0 8px;
     border-radius: var(--radius-sm);

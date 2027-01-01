@@ -1,0 +1,14 @@
+{
+  "baseLexemeId": "lex_selected",
+  "rule": {
+    "id": "wf_lab_preview",
+    "kind": "suffix_derivation",
+    "resultPos": "noun",
+    "affixSegments": ["e", "n"],
+    "affixSpelling": "en",
+    "glossTemplateZh": "{base}（派生）",
+    "glossTemplateEn": "derived({base})",
+    "formationAnchor": { "kind": "stage_start" }
+  },
+  "applyProjectSoundChanges": true
+}
