@@ -49,7 +49,12 @@
     onRecoverPreRevertDraft: () => void;
     onStartTempB: (label: string, ruleSource: string, vowels: string[], paused: boolean) => void;
     onDiscardTempB: () => void;
-    onAdoptTempB: (expectedCandidateId: string, expectedCandidateDigest: string) => void;
+    onAdoptTempB: (
+      expectedCandidateId: string,
+      expectedCandidateDigest: string,
+      reviewedReportId: string | null,
+      acknowledgedCanonIds?: string[],
+    ) => void;
     onRetryAdoptRefresh?: () => void;
     onJumpToLexeme?: (lexemeId: string) => void;
     onGoToForge?: () => void;
@@ -691,7 +696,13 @@
                 size="sm"
                 disabled={!canAdoptReviewedCandidate}
                 onclick={() =>
-                  tempCandidate && onAdoptTempB(tempCandidate.id, tempCandidate.digest)}
+                  tempCandidate &&
+                  onAdoptTempB(
+                    tempCandidate.id,
+                    tempCandidate.digest,
+                    projectReport?.reportId ?? null,
+                    [],
+                  )}
               >
                 {copy.candidateAdoptBtn}
               </Button>

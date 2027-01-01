@@ -13,6 +13,8 @@ export interface AdoptCandidateTarget {
   candidateId: string;
   candidateDigest: string;
   expectedRevision: string;
+  reviewedReportId?: string | null;
+  acknowledgedCanonIds?: string[];
 }
 
 export type CandidateAdoptOutcome =
@@ -28,7 +30,8 @@ export interface CandidateAdoptGuardState {
 }
 
 function makeTargetKey(target: AdoptCandidateTarget): string {
-  return `${target.expectedRevision}::${target.candidateId}::${target.candidateDigest}`;
+  const ack = [...(target.acknowledgedCanonIds ?? [])].sort().join(',');
+  return `${target.expectedRevision}::${target.candidateId}::${target.candidateDigest}::${target.reviewedReportId ?? ''}::${ack}`;
 }
 
 export function createCandidateAdoptGuard(idFactory: () => string) {

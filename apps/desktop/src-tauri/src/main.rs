@@ -103,6 +103,7 @@ fn commit_operation(
     state: tauri::State<'_, AppState>,
     req: CommitRequest,
 ) -> Result<CommitReceipt, Diagnostic> {
+    telysta_app::validate_desktop_commit_mutations(&req.mutations)?;
     lock_session(&state)?.commit(req)
 }
 

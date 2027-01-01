@@ -155,6 +155,8 @@ export interface AdoptCandidateRequest {
   expectedRevision: string;
   candidateId: string;
   candidateDigest: string;
+  reviewedReportId?: string | null;
+  acknowledgedCanonIds?: string[];
 }
 
 export interface PersistedCanonRule {
@@ -422,6 +424,8 @@ export interface ProjectEvolutionReport {
   evaluatedFormalRevision?: string | null;
   evaluatedCandidateId?: string | null;
   evaluatedCandidateDigest?: string | null;
+  reportId?: string | null;
+  dependencyDigest?: string | null;
   evaluatedVowels?: string[];
   formalAChain?: string[];
   candidateBChain?: string[];

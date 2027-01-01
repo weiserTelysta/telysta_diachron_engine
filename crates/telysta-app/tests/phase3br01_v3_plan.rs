@@ -68,6 +68,8 @@ fn v3_plan_matches_commit() {
             expected_revision: staged.base_revision,
             candidate_id: staged.id,
             candidate_digest: staged.digest,
+            reviewed_report_id: preview.report_id,
+            acknowledged_canon_ids: Vec::new(),
         })
         .unwrap();
     session.close_project().unwrap();
@@ -129,6 +131,8 @@ fn v3_plan_matches_commit() {
             expected_revision: b_first.base_revision,
             candidate_id: b_first.id,
             candidate_digest: b_first.digest,
+            reviewed_report_id: prev_empty.report_id,
+            acknowledged_canon_ids: Vec::new(),
         })
         .unwrap();
     let after_empty = session.evaluate_project_evolution(None).unwrap();
@@ -180,6 +184,8 @@ fn v3_ambiguous_chain_rejected() {
             expected_revision: staged.base_revision.clone(),
             candidate_id: staged.id.clone(),
             candidate_digest: staged.digest.clone(),
+            reviewed_report_id: rep.report_id,
+            acknowledged_canon_ids: Vec::new(),
         })
         .expect_err("S1 multi-step formal chain MUST reject v3 single-step adoption");
     assert_eq!(err.code, DiagnosticCode::InvalidInput);
@@ -250,6 +256,8 @@ fn v3_ambiguous_chain_rejected() {
             expected_revision: b2.base_revision,
             candidate_id: b2.id.clone(),
             candidate_digest: b2.digest,
+            reviewed_report_id: rep2.report_id,
+            acknowledged_canon_ids: Vec::new(),
         })
         .expect_err("sole non-primary rule MUST reject v3 single-step adoption");
     assert_eq!(err2.code, DiagnosticCode::InvalidInput);
@@ -300,6 +308,8 @@ fn v3_ambiguous_chain_rejected() {
             expected_revision: b3.base_revision,
             candidate_id: b3.id.clone(),
             candidate_digest: b3.digest,
+            reviewed_report_id: None,
+            acknowledged_canon_ids: Vec::new(),
         })
         .expect_err("paused non-primary rule MUST reject v3 single-step adoption");
     assert_eq!(err3.code, DiagnosticCode::InvalidInput);

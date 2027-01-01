@@ -429,6 +429,7 @@ export interface AdoptEligibilityInput {
     evaluatedFormalRevision?: string | null;
     evaluatedCandidateId?: string | null;
     evaluatedCandidateDigest?: string | null;
+    reportId?: string | null;
     formalAError: string | null;
     candidateBError: string | null;
     homophonyBaselineIncomplete?: boolean;
@@ -478,7 +479,8 @@ export function evaluateAdoptEligibility(
   }
   if (
     report.evaluatedCandidateId !== tempCandidate.id ||
-    report.evaluatedCandidateDigest !== tempCandidate.digest
+    report.evaluatedCandidateDigest !== tempCandidate.digest ||
+    report.reportId === null
   ) {
     return { allowed: false, reason: 'candidate_mismatch' };
   }

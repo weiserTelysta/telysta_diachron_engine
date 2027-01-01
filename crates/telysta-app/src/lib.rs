@@ -2,8 +2,10 @@
 //! dual-scope undo, publishing, standalone backups, and pure zero-IO sound-change previews.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Mutex;
 use telysta_core::choices::{
     check_canon_constraints, evaluate_entry_in_stage, AuthorChoices, CanonCheckOutcome,
     CanonCheckStatus, CanonConstraint, FormAttribute, FormValue,
@@ -476,6 +478,12 @@ pub struct ProjectEvolutionReport {
     pub evaluated_candidate_id: Option<CandidateId>,
     #[serde(default)]
     pub evaluated_candidate_digest: Option<String>,
+    /// Immutable session-scoped report ID registered by `AppSession` for full-scope reviews (`3BR02`).
+    #[serde(default)]
+    pub report_id: Option<String>,
+    /// Deterministic SHA-256 over semantic adoption dependencies (`3BR02`, `ADR 4.2`).
+    #[serde(default)]
+    pub dependency_digest: Option<String>,
     #[serde(default)]
     pub evaluated_vowels: Vec<String>,
     #[serde(default)]
@@ -1643,6 +1651,8 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         evaluated_formal_revision: Some(snap.current_revision.clone()),
         evaluated_candidate_id: ctx.evaluated_candidate_id,
         evaluated_candidate_digest: ctx.evaluated_candidate_digest,
+        report_id: None,
+        dependency_digest: None,
         evaluated_vowels: ctx.evaluated_vowels,
         formal_a_chain: ctx.formal_a_chain,
         candidate_b_chain: ctx.candidate_b_chain,
@@ -1671,12 +1681,163 @@ pub fn evaluate_watched_passages_on_snapshot(snap: &ProjectSnapshot) -> Vec<Watc
     evaluate_watched_passages_in_context(snap, &ctx, &empty_anchors, &empty_precomputed, &choices)
 }
 
+/// Guard for desktop generic IPC `commit_operation` (`3BR02`, `ADR 4.2`):
+/// formal stage rules MUST go through the reviewed candidate-adoption pipeline rather than raw mutations.
+pub fn validate_desktop_commit_mutations(mutations: &[Mutation]) -> Result<(), Diagnostic> {
+    for mutation in mutations {
+        if matches!(mutation, Mutation::UpsertStageRule(_)) {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "stage_rule_requires_adopt_flow"));
+        }
+    }
+    Ok(())
+}
+
+/// Deterministic SHA-256 dependency digest binding an evolution report to the exact semantic
+/// inputs that affect formal adoption (`3BR02`, `ADR 4.2`). Excludes path, clock, and UI locale.
+pub fn compute_adoption_dependency_digest(
+    snap: &ProjectSnapshot,
+    cand: &telysta_core::entity::PersistedTempCandidate,
+) -> String {
+    let mut lexemes_sig: Vec<serde_json::Value> = snap
+        .lexemes
+        .iter()
+        .map(|l| {
+            serde_json::json!({
+                "id": l.id.as_str(),
+                "spelling": l.citation_spelling,
+                "ipa": l.underlying_ipa,
+                "retired": l.retired,
+            })
+        })
+        .collect();
+    lexemes_sig.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+
+    let mut occs_sig: Vec<serde_json::Value> = snap
+        .occurrences
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "id": o.id.as_str(),
+                "surface": o.surface,
+                "lexemeId": o.lexeme_id.as_ref().map(|x| x.as_str()),
+                "referentId": o.referent_id.as_ref().map(|x| x.as_str()),
+                "needsReview": o.needs_review,
+            })
+        })
+        .collect();
+    occs_sig.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+
+    let mut canon_sig: Vec<serde_json::Value> = snap
+        .canon_rules
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "id": c.id.as_str(),
+                "occId": c.occurrence_id.as_str(),
+                "attr": c.attribute,
+                "expected": c.expected_text,
+            })
+        })
+        .collect();
+    canon_sig.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+
+    let mut watch_sig: Vec<serde_json::Value> = snap
+        .watched_passages
+        .iter()
+        .map(|w| {
+            serde_json::json!({
+                "id": w.id.as_str(),
+                "occId": w.occurrence_id.as_str(),
+                "watchSpelling": w.watch_spelling,
+                "watchPronunciation": w.watch_pronunciation,
+                "watchReferent": w.watch_referent,
+                "baselineSpelling": w.baseline_spelling,
+                "baselinePronunciation": w.baseline_pronunciation,
+                "baselineReferentId": w.baseline_referent_id.as_ref().map(|r| r.as_str()),
+            })
+        })
+        .collect();
+    watch_sig.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+
+    let payload = serde_json::json!({
+        "schema": "telysta_adopt_dep_v1",
+        "projectId": snap.project_id.as_str(),
+        "currentRevision": snap.current_revision.as_str(),
+        "stageRules": snap.stage_rules,
+        "phonology": snap.phonology,
+        "lexemes": lexemes_sig,
+        "occurrences": occs_sig,
+        "canonRules": canon_sig,
+        "watchedPassages": watch_sig,
+        "candidate": {
+            "id": cand.id.as_str(),
+            "baseRevision": cand.base_revision.as_str(),
+            "label": cand.label,
+            "ruleSource": cand.rule_source.trim(),
+            "vowels": canonical_vowels(&cand.vowels),
+            "paused": cand.paused,
+            "digest": cand.digest,
+        },
+    });
+    let bytes = serde_json::to_vec(&payload).unwrap_or_default();
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+#[derive(Debug, Clone)]
+struct RegisteredEvolutionReport {
+    project_id: ProjectId,
+    session_token: u64,
+    base_revision: RevisionId,
+    candidate_id: CandidateId,
+    candidate_digest: String,
+    dependency_digest: String,
+    full_scope: bool,
+    v3_adoption_plan: V3AdoptionPlan,
+    formal_a_error: Option<String>,
+    candidate_b_error: Option<String>,
+    eval_error_count: usize,
+    needs_anchor_review_count: usize,
+    homophony_baseline_incomplete: bool,
+}
+
+#[derive(Default)]
+struct ReportRegistry {
+    next_seq: u64,
+    reports: BTreeMap<String, RegisteredEvolutionReport>,
+}
+
+impl ReportRegistry {
+    fn clear(&mut self) {
+        self.reports.clear();
+    }
+
+    fn register(&mut self, entry: RegisteredEvolutionReport) -> String {
+        self.next_seq = self.next_seq.saturating_add(1);
+        let id = format!("rep_s{}_{}", entry.session_token, self.next_seq);
+        if self.reports.len() >= 64 {
+            if let Some(oldest) = self.reports.keys().next().cloned() {
+                self.reports.remove(&oldest);
+            }
+        }
+        self.reports.insert(id.clone(), entry);
+        id
+    }
+
+    fn get(&self, id: &str) -> Option<RegisteredEvolutionReport> {
+        self.reports.get(id).cloned()
+    }
+}
+
 #[derive(Default)]
 pub struct AppSession {
     active: Option<ProjectStore>,
     active_project_id: Option<ProjectId>,
     session_token: u64,
     last_draft_client_seq: BTreeMap<String, u64>,
+    report_registry: Mutex<ReportRegistry>,
 }
 
 impl AppSession {
@@ -1685,6 +1846,9 @@ impl AppSession {
         self.session_token = self.session_token.saturating_add(1).max(1);
         self.active_project_id = Some(snap.project_id.clone());
         self.last_draft_client_seq.clear();
+        if let Ok(mut reg) = self.report_registry.lock() {
+            reg.clear();
+        }
         snap.session_token = self.session_token;
         self.active = Some(store);
         Ok(snap)
@@ -2123,10 +2287,111 @@ impl AppSession {
         self.snapshot()
     }
 
+    /// Server-verified, idempotent adoption of Temporary Candidate B (`3BR01`, `3BR02`, `ADR 4.2`).
+    ///
+    /// Strict ordering:
+    /// 1) Check `operation_receipts` FIRST (BEFORE candidate/report lookup) so lost-receipt retries
+    ///    always replay original `CommitReceipt` even after B is consumed or session reopened.
+    /// 2) Validate active candidate identity/digest, base revision, `V3AdoptionPlan`, AND live
+    ///    full-scope evaluation (rejecting syntax/budget errors & broken anchors with zero writes).
+    /// 3) Require a valid, full-scope, session-registered `reviewed_report_id` whose semantic
+    ///    `dependency_digest` matches the live project state (rejecting missing/forged/partial/stale).
+    /// 4) Commit atomically inside `ProjectStore::adopt_temp_candidate`'s `BEGIN IMMEDIATE` tx.
     pub fn adopt_temp_candidate(
         &mut self,
         req: AdoptCandidateRequest,
     ) -> Result<CommitReceipt, Diagnostic> {
+        // 1. Idempotent replay BEFORE candidate lookup (`ADR 4.2` #4, `3BR02`).
+        if let Some(replayed) = self.store()?.lookup_adopt_receipt(&req)? {
+            return Ok(replayed);
+        }
+
+        // 2. Read live snapshot outside write lock and verify candidate identity/revision.
+        let snap = self.snapshot()?;
+        let cand = snap.temp_candidate.as_ref().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "no_temp_candidate")
+        })?;
+        if cand.id != req.candidate_id || cand.digest != req.candidate_digest {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "candidate_changed")
+                .with_param("expectedCandidate", req.candidate_id.as_str())
+                .with_param("actualCandidate", cand.id.as_str()));
+        }
+        if snap.current_revision != req.expected_revision
+            || cand.base_revision != snap.current_revision
+        {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("candidateBase", cand.base_revision.as_str())
+                .with_param("currentFormal", snap.current_revision.as_str()));
+        }
+
+        // 3. Recompute full-scope server evaluation on live snapshot (NEVER trust client counts!).
+        let live_report = evaluate_project_evolution_on_snapshot(&snap, None);
+        if let V3AdoptionPlan::SingleStepTrialOnly { reason } = &live_report.v3_adoption_plan {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", reason.clone()));
+        }
+        if live_report.formal_a_error.is_some()
+            || live_report.candidate_b_error.is_some()
+            || live_report.eval_error_count > 0
+            || live_report.homophony_baseline_incomplete
+        {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "adoption_eval_error_blocked"));
+        }
+        if live_report.needs_anchor_review_count > 0 {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "adoption_anchor_review_blocked"));
+        }
+
+        // 4. Verify session-registered, full-scope `reviewed_report_id` and live dependency digest.
+        let report_id = req.reviewed_report_id.as_deref().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "missing_reviewed_report")
+        })?;
+        let registered = self
+            .report_registry
+            .lock()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?
+            .get(report_id)
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                    .with_param("detail", "unknown_or_cross_session_report")
+            })?;
+        if registered.project_id != snap.project_id
+            || registered.session_token != self.session_token
+        {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "unknown_or_cross_session_report"));
+        }
+        if !registered.full_scope {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "partial_report_cannot_adopt"));
+        }
+        let live_dep_digest = compute_adoption_dependency_digest(&snap, cand);
+        if registered.base_revision != snap.current_revision
+            || registered.candidate_id != cand.id
+            || registered.candidate_digest != cand.digest
+            || registered.dependency_digest != live_dep_digest
+        {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "report_dependencies_changed"));
+        }
+        if matches!(
+            registered.v3_adoption_plan,
+            V3AdoptionPlan::SingleStepTrialOnly { .. }
+        ) || registered.formal_a_error.is_some()
+            || registered.candidate_b_error.is_some()
+            || registered.eval_error_count > 0
+            || registered.needs_anchor_review_count > 0
+            || registered.homophony_baseline_incomplete
+        {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "adoption_eval_error_blocked"));
+        }
+
+        // 5. Commit inside storage transaction (re-verifies receipt, base revision, candidate, plan, budget).
         self.store_mut()?.adopt_temp_candidate(req)
     }
 
@@ -2135,16 +2400,96 @@ impl AppSession {
         Ok(evaluate_watched_passages_on_snapshot(&snap))
     }
 
-    /// Unified project-scoped Formal A vs Candidate B comparison (`Step 5` / `Step 6`).
+    /// Unified project-scoped Formal A vs Candidate B comparison (`Step 5` / `Step 6` / `3BR02`).
+    /// Registers an immutable full-scope `report_id` whenever the evaluated target aligns with the
+    /// persisted Temporary Candidate B.
     pub fn evaluate_project_evolution(
         &self,
         candidate_override: Option<&CandidateRuleOverride>,
     ) -> Result<ProjectEvolutionReport, Diagnostic> {
         let snap = self.snapshot()?;
-        Ok(evaluate_project_evolution_on_snapshot(
-            &snap,
-            candidate_override,
-        ))
+        let mut report = evaluate_project_evolution_on_snapshot(&snap, candidate_override);
+        if let Some(temp) = snap.temp_candidate.as_ref() {
+            if report.evaluated_candidate_id.as_ref() == Some(&temp.id)
+                && report.evaluated_candidate_digest.as_deref() == Some(temp.digest.as_str())
+            {
+                let dep_digest = compute_adoption_dependency_digest(&snap, temp);
+                let entry = RegisteredEvolutionReport {
+                    project_id: snap.project_id.clone(),
+                    session_token: self.session_token,
+                    base_revision: snap.current_revision.clone(),
+                    candidate_id: temp.id.clone(),
+                    candidate_digest: temp.digest.clone(),
+                    dependency_digest: dep_digest.clone(),
+                    full_scope: true,
+                    v3_adoption_plan: report.v3_adoption_plan.clone(),
+                    formal_a_error: report.formal_a_error.clone(),
+                    candidate_b_error: report.candidate_b_error.clone(),
+                    eval_error_count: report.eval_error_count,
+                    needs_anchor_review_count: report.needs_anchor_review_count,
+                    homophony_baseline_incomplete: report.homophony_baseline_incomplete,
+                };
+                if let Ok(mut reg) = self.report_registry.lock() {
+                    report.report_id = Some(reg.register(entry));
+                    report.dependency_digest = Some(dep_digest);
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    /// Subset/partial-scope preview (`3BR02`): registers a report explicitly flagged
+    /// `full_scope = false` so `adopt_temp_candidate` strictly refuses partial-scope adoption.
+    pub fn evaluate_project_evolution_subset(
+        &self,
+        candidate_override: Option<&CandidateRuleOverride>,
+        max_lexemes: usize,
+    ) -> Result<ProjectEvolutionReport, Diagnostic> {
+        let mut snap = self.snapshot()?;
+        let full_active_count = snap.lexemes.iter().filter(|l| !l.retired).count();
+        let is_partial = max_lexemes < full_active_count;
+        if is_partial {
+            let mut kept = 0usize;
+            snap.lexemes.retain(|l| {
+                if l.retired {
+                    return true;
+                }
+                if kept < max_lexemes {
+                    kept += 1;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        let mut report = evaluate_project_evolution_on_snapshot(&snap, candidate_override);
+        if let Some(temp) = snap.temp_candidate.as_ref() {
+            if report.evaluated_candidate_id.as_ref() == Some(&temp.id)
+                && report.evaluated_candidate_digest.as_deref() == Some(temp.digest.as_str())
+            {
+                let dep_digest = compute_adoption_dependency_digest(&snap, temp);
+                let entry = RegisteredEvolutionReport {
+                    project_id: snap.project_id.clone(),
+                    session_token: self.session_token,
+                    base_revision: snap.current_revision.clone(),
+                    candidate_id: temp.id.clone(),
+                    candidate_digest: temp.digest.clone(),
+                    dependency_digest: dep_digest.clone(),
+                    full_scope: !is_partial,
+                    v3_adoption_plan: report.v3_adoption_plan.clone(),
+                    formal_a_error: report.formal_a_error.clone(),
+                    candidate_b_error: report.candidate_b_error.clone(),
+                    eval_error_count: report.eval_error_count,
+                    needs_anchor_review_count: report.needs_anchor_review_count,
+                    homophony_baseline_incomplete: report.homophony_baseline_incomplete,
+                };
+                if let Ok(mut reg) = self.report_registry.lock() {
+                    report.report_id = Some(reg.register(entry));
+                    report.dependency_digest = Some(dep_digest);
+                }
+            }
+        }
+        Ok(report)
     }
 
     /// Unified multi-step project-scoped Formal A vs Candidate B chain comparison with
@@ -2458,6 +2803,9 @@ impl AppSession {
     pub fn close_project(&mut self) -> Result<(), Diagnostic> {
         self.active_project_id = None;
         self.last_draft_client_seq.clear();
+        if let Ok(mut reg) = self.report_registry.lock() {
+            reg.clear();
+        }
         // Bump token on close so any late async save from the closed session is permanently rejected.
         self.session_token = self.session_token.saturating_add(1);
         if let Some(store) = self.active.take() {
@@ -2579,6 +2927,8 @@ mod tests {
                 expected_revision: bad_cand.base_revision,
                 candidate_id: bad_cand.id,
                 candidate_digest: bad_cand.digest,
+                reviewed_report_id: None,
+                acknowledged_canon_ids: Vec::new(),
             })
             .unwrap_err();
         assert_eq!(adopt_err.code, DiagnosticCode::InvalidInput);
@@ -3363,11 +3713,14 @@ mod tests {
                 expected_revision: cand_b1.base_revision.clone(),
                 candidate_id: cand_b1.id,
                 candidate_digest: cand_b1.digest,
+                reviewed_report_id: staged_rep.report_id.clone(),
+                acknowledged_canon_ids: Vec::new(),
             })
             .unwrap_err();
         assert_eq!(stale_err.code, DiagnosticCode::StalePreviewRejected);
 
-        // 4. Adopting B2 with identical `operation_id` twice replays cleanly without double-mutation.
+        // 4. Adopting B2 with its reviewed report & identical `operation_id` twice replays cleanly.
+        let b2_rep = session.evaluate_project_evolution(None).unwrap();
         let op_adopt = OperationId::generate();
         let r1 = session
             .adopt_temp_candidate(AdoptCandidateRequest {
@@ -3375,6 +3728,8 @@ mod tests {
                 expected_revision: cand_b2.base_revision.clone(),
                 candidate_id: cand_b2.id.clone(),
                 candidate_digest: cand_b2.digest.clone(),
+                reviewed_report_id: b2_rep.report_id.clone(),
+                acknowledged_canon_ids: Vec::new(),
             })
             .unwrap();
         assert!(!r1.replayed);
@@ -3384,6 +3739,8 @@ mod tests {
                 expected_revision: cand_b2.base_revision,
                 candidate_id: cand_b2.id,
                 candidate_digest: cand_b2.digest,
+                reviewed_report_id: b2_rep.report_id,
+                acknowledged_canon_ids: Vec::new(),
             })
             .unwrap();
         assert!(r2.replayed);

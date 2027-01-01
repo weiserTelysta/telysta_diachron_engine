@@ -710,6 +710,8 @@ mod tests {
                 expected_revision: stale_b.base_revision.clone(),
                 candidate_id: stale_b.id.clone(),
                 candidate_digest: stale_b.digest.clone(),
+                reviewed_report_id: None,
+                acknowledged_canon_ids: Vec::new(),
             })
             .expect_err("stale temp candidate must be rejected");
         assert_eq!(stale_err.code, DiagnosticCode::StalePreviewRejected);
@@ -750,6 +752,8 @@ mod tests {
                 expected_revision: bad_b.base_revision.clone(),
                 candidate_id: bad_b.id.clone(),
                 candidate_digest: bad_b.digest.clone(),
+                reviewed_report_id: None,
+                acknowledged_canon_ids: Vec::new(),
             })
             .expect_err("broken candidate must never enter formal revision");
         assert_eq!(bad_adopt.code, DiagnosticCode::InvalidInput);
@@ -775,6 +779,8 @@ mod tests {
                 expected_revision: b1.base_revision.clone(),
                 candidate_id: b1.id.clone(),
                 candidate_digest: b1.digest.clone(),
+                reviewed_report_id: None,
+                acknowledged_canon_ids: Vec::new(),
             })
             .expect_err("adopting replaced B1 must be rejected");
         assert_eq!(swap_err.code, DiagnosticCode::StalePreviewRejected);
@@ -786,6 +792,8 @@ mod tests {
             expected_revision: b2.base_revision.clone(),
             candidate_id: b2.id.clone(),
             candidate_digest: b2.digest.clone(),
+            reviewed_report_id: None,
+            acknowledged_canon_ids: Vec::new(),
         };
         let receipt = store.adopt_temp_candidate(adopt_req.clone()).unwrap();
         assert!(!receipt.replayed);
@@ -808,6 +816,8 @@ mod tests {
                 expected_revision: b1.base_revision,
                 candidate_id: b1.id,
                 candidate_digest: b1.digest,
+                reviewed_report_id: None,
+                acknowledged_canon_ids: Vec::new(),
             })
             .expect_err("mismatched payload for reused op_id must be rejected");
         assert_eq!(mismatch.code, DiagnosticCode::IdempotentKeyPayloadMismatch);

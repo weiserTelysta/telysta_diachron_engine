@@ -226,6 +226,8 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
                 expected_revision: cand_b1.base_revision,
                 candidate_id: cand_b1.id,
                 candidate_digest: cand_b1.digest,
+                reviewed_report_id: aligned_rep.report_id.clone(),
+                acknowledged_canon_ids: Vec::new(),
             })
             .unwrap_err()
             .code,
@@ -238,6 +240,8 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
             expected_revision: cand_b2.base_revision.clone(),
             candidate_id: cand_b2.id.clone(),
             candidate_digest: cand_b2.digest.clone(),
+            reviewed_report_id: aligned_rep.report_id.clone(),
+            acknowledged_canon_ids: Vec::new(),
         })
         .unwrap();
     assert!(!rec1.replayed);
@@ -247,6 +251,8 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
             expected_revision: cand_b2.base_revision,
             candidate_id: cand_b2.id,
             candidate_digest: cand_b2.digest,
+            reviewed_report_id: aligned_rep.report_id,
+            acknowledged_canon_ids: Vec::new(),
         })
         .unwrap();
     assert!(rec2.replayed);

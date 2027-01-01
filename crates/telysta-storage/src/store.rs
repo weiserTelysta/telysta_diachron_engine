@@ -24,7 +24,7 @@ use telysta_core::id::{
     OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, WatchId,
 };
 use telysta_core::phonology::PhonologyProfile;
-use telysta_core::sound_change::SoundChangeRule;
+use telysta_core::sound_change::{apply_diachronic_chain, SoundChangeRule, MAX_OUTPUT_SEGMENTS};
 
 pub const MAX_SESSION_UNDO: usize = 50;
 
@@ -64,7 +64,7 @@ pub struct CommitReceipt {
     pub replayed: bool,
 }
 
-/// Strictly bound candidate adoption request (`C04`, `C12`, `C16`).
+/// Strictly bound candidate adoption request (`C04`, `C12`, `C16`, `3BR02`, `3BR07`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AdoptCandidateRequest {
@@ -72,6 +72,12 @@ pub struct AdoptCandidateRequest {
     pub expected_revision: RevisionId,
     pub candidate_id: CandidateId,
     pub candidate_digest: String,
+    /// Session-registered full-scope evolution report ID reviewed prior to adoption (`3BR02`).
+    #[serde(default)]
+    pub reviewed_report_id: Option<String>,
+    /// Canon constraint IDs explicitly acknowledged against `reviewed_report_id` (`3BR07`).
+    #[serde(default)]
+    pub acknowledged_canon_ids: Vec<ConstraintId>,
 }
 
 /// Validates that a formal stage sound-change rule parses cleanly with non-empty vowel class
@@ -730,13 +736,23 @@ impl ProjectStore {
         Ok(rows > 0)
     }
 
-    /// Atomically and idempotently adopt Temporary Candidate B into Formal A (`C04`, `C10`, `C12`, `C16`).
+    /// Check `operation_receipts` for an existing adoption receipt BEFORE inspecting `temp_candidates`
+    /// or `current_revision` (`3BR02`, `ADR 4.2`). Supports both `v2` and legacy `v1` adopt digests.
+    pub fn lookup_adopt_receipt(
+        &self,
+        req: &AdoptCandidateRequest,
+    ) -> Result<Option<CommitReceipt>, Diagnostic> {
+        lookup_adopt_receipt_on_conn(&self.conn, req)
+    }
+
+    /// Atomically and idempotently adopt Temporary Candidate B into Formal A (`C04`, `C10`, `C12`, `C16`, `3BR01`, `3BR02`).
     ///
     /// Executes in a SINGLE SQLite `BEGIN IMMEDIATE` transaction:
     /// 1) Checks `operation_receipts` FIRST so lost-receipt retries return the original `CommitReceipt`
     ///    even after `temp_candidates` has been consumed.
     /// 2) Verifies `(expected_revision, candidate_id, candidate_digest)` match the active candidate.
-    /// 3) Validates formal rule syntax/completeness so broken drafts can NEVER enter Formal A.
+    /// 3) Validates formal rule syntax/completeness, lossless `V3AdoptionPlan`, AND full active-lexeme
+    ///    execution budget so broken/overflowing rules can NEVER enter Formal A.
     /// 4) Writes `stage_rules`, `revisions`, `project_meta`, `operation_receipts`, and deletes the
     ///    exact adopted `candidate_id` atomically.
     pub fn adopt_temp_candidate(
@@ -751,29 +767,8 @@ impl ProjectStore {
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
 
         // 1. Check idempotency receipt BEFORE reading temp_candidates!
-        let existing: Option<(String, String)> = tx
-            .query_row(
-                "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
-                params![req.operation_id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-
-        if let Some((stored_digest, stored_rev)) = existing {
-            if stored_digest != receipt_digest {
-                return Err(Diagnostic::error(
-                    DiagnosticCode::IdempotentKeyPayloadMismatch,
-                ));
-            }
-            let revision_id = RevisionId::new(stored_rev).map_err(|e| {
-                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e)
-            })?;
-            return Ok(CommitReceipt {
-                operation_id: req.operation_id,
-                revision_id,
-                replayed: true,
-            });
+        if let Some(replayed) = lookup_adopt_receipt_on_conn(&tx, &req)? {
+            return Ok(replayed);
         }
 
         // 2. Read current candidate & verify exact identity + content digest (prevents adopting swapped B2!)
@@ -817,6 +812,43 @@ impl ProjectStore {
             return Err(
                 Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", reason)
             );
+        }
+
+        // 6. Transaction-level full active-lexeme evaluation budget check (`3BR02`, `R02`):
+        //    even direct `ProjectStore::adopt_temp_candidate` calls can NEVER persist a rule that
+        //    overflows `MAX_OUTPUT_SEGMENTS` (e.g. 129 `a`s doubled to 258 segments).
+        if !candidate.paused {
+            let vowel_set: BTreeSet<String> = candidate
+                .vowels
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let parsed_rule = SoundChangeRule::parse_minimal(
+                RuleId::new("rul_primary").unwrap(),
+                EventId::new("evt_adopt_check").unwrap(),
+                &candidate.rule_source,
+                &vowel_set,
+            )?;
+            let rules_slice = [parsed_rule];
+            for lex in before_state.lexemes.iter().filter(|l| !l.retired) {
+                let Some(raw_ipa) = lex.underlying_ipa.as_deref() else {
+                    continue;
+                };
+                let segs = before_state.phonology.segment_ipa(raw_ipa);
+                if segs.is_empty() {
+                    continue;
+                }
+                if segs.len() > MAX_OUTPUT_SEGMENTS {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "adoption_eval_error_blocked"));
+                }
+                let deriv = apply_diachronic_chain(&rules_slice, &segs);
+                if deriv.truncated_by_budget {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "adoption_eval_error_blocked"));
+                }
+            }
         }
         let new_rev = RevisionId::generate();
         let rule_id = RuleId::new("rul_primary").unwrap();
@@ -2091,15 +2123,17 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
     })
 }
 
-fn compute_adopt_receipt_digest(req: &AdoptCandidateRequest) -> Result<String, Diagnostic> {
+fn compute_adopt_receipt_digest_v1_legacy(
+    req: &AdoptCandidateRequest,
+) -> Result<String, Diagnostic> {
     #[derive(Serialize)]
-    struct AdoptDigestPayload<'a> {
+    struct AdoptDigestPayloadV1<'a> {
         kind: &'a str,
         expected_revision: &'a str,
         candidate_id: &'a str,
         candidate_digest: &'a str,
     }
-    let bytes = serde_json::to_vec(&AdoptDigestPayload {
+    let bytes = serde_json::to_vec(&AdoptDigestPayloadV1 {
         kind: "adopt_temp_candidate_v1",
         expected_revision: req.expected_revision.as_str(),
         candidate_id: req.candidate_id.as_str(),
@@ -2109,6 +2143,72 @@ fn compute_adopt_receipt_digest(req: &AdoptCandidateRequest) -> Result<String, D
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn compute_adopt_receipt_digest(req: &AdoptCandidateRequest) -> Result<String, Diagnostic> {
+    let mut ack: Vec<&str> = req
+        .acknowledged_canon_ids
+        .iter()
+        .map(ConstraintId::as_str)
+        .collect();
+    ack.sort_unstable();
+    ack.dedup();
+    #[derive(Serialize)]
+    struct AdoptDigestPayloadV2<'a> {
+        kind: &'a str,
+        expected_revision: &'a str,
+        candidate_id: &'a str,
+        candidate_digest: &'a str,
+        reviewed_report_id: Option<&'a str>,
+        acknowledged_canon_ids: Vec<&'a str>,
+    }
+    let bytes = serde_json::to_vec(&AdoptDigestPayloadV2 {
+        kind: "adopt_temp_candidate_v2",
+        expected_revision: req.expected_revision.as_str(),
+        candidate_id: req.candidate_id.as_str(),
+        candidate_digest: &req.candidate_digest,
+        reviewed_report_id: req.reviewed_report_id.as_deref(),
+        acknowledged_canon_ids: ack,
+    })
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn lookup_adopt_receipt_on_conn(
+    conn: &Connection,
+    req: &AdoptCandidateRequest,
+) -> Result<Option<CommitReceipt>, Diagnostic> {
+    let existing: Option<(String, String)> = conn
+        .query_row(
+            "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
+            params![req.operation_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+    let Some((stored_digest, stored_rev)) = existing else {
+        return Ok(None);
+    };
+    let digest_v2 = compute_adopt_receipt_digest(req)?;
+    let matches_v2 = stored_digest == digest_v2;
+    let matches_legacy_v1 = req.reviewed_report_id.is_none()
+        && req.acknowledged_canon_ids.is_empty()
+        && stored_digest == compute_adopt_receipt_digest_v1_legacy(req)?;
+    if !matches_v2 && !matches_legacy_v1 {
+        return Err(Diagnostic::error(
+            DiagnosticCode::IdempotentKeyPayloadMismatch,
+        ));
+    }
+    let revision_id = RevisionId::new(stored_rev)
+        .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?;
+    Ok(Some(CommitReceipt {
+        operation_id: req.operation_id.clone(),
+        revision_id,
+        replayed: true,
+    }))
 }
 
 fn read_temp_candidate(conn: &Connection) -> Result<Option<PersistedTempCandidate>, Diagnostic> {

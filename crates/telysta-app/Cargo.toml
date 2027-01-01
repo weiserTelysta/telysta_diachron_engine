@@ -10,7 +10,11 @@ description = "Application service orchestrating drafts, previews, idempotent co
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 telysta-core = { path = "../telysta-core" }
 telysta-data = { path = "../telysta-data" }
 telysta-storage = { path = "../telysta-storage" }
 thiserror.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

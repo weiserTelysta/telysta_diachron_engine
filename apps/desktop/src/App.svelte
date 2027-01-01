@@ -1424,6 +1424,8 @@
   async function handleAdoptTempB(
     expectedCandidateId?: string,
     expectedCandidateDigest?: string,
+    reviewedReportId?: string | null,
+    acknowledgedCanonIds: string[] = [],
   ): Promise<CandidateAdoptOutcome | null> {
     if (!snapshot?.tempCandidate) return null;
     const cand = snapshot.tempCandidate;
@@ -1440,6 +1442,8 @@
         expectedRevision: cand.baseRevision,
         candidateId: cand.id,
         candidateDigest: cand.digest,
+        reviewedReportId: reviewedReportId ?? null,
+        acknowledgedCanonIds,
       },
       async (req) => {
         let receipt;
@@ -1842,7 +1846,8 @@
             onRecoverPreRevertDraft={handleRecoverPreRevertDraft}
             onStartTempB={handleStartTempB}
             onDiscardTempB={handleDiscardTempB}
-            onAdoptTempB={(candId, candDigest) => void handleAdoptTempB(candId, candDigest)}
+            onAdoptTempB={(candId, candDigest, reportId, ackIds) =>
+              void handleAdoptTempB(candId, candDigest, reportId, ackIds)}
             onRetryAdoptRefresh={() => void handleRetryAdoptRefresh()}
             onJumpToLexeme={(id) => {
               const found = snapshot?.lexemes.find((l) => l.id === id);
