@@ -52,6 +52,18 @@ a p => a p
 
 In Evolve, choose **Edit rule text** to edit the rule directly. **Save draft** keeps your work in progress. Review the candidate before adoption.
 
+### Probability and linked changes in the rule editor
+
+For an ordinary rule, pick a preset such as **Velar palatalization · ki → t͡ʃi**. Expand **Adjust segments, context and vowels** to refine it. Presets fill your draft. Adoption still requires review.
+
+Choose a primary rule in **Evolve**. In a narrow window, click **Edit Rule** first. Expand **Probability and linked changes** for a trial of 1–8 rounds. Choosing a rule updates the usual draft. The trial uses that draft for round one. Trial settings and results stay in memory. Candidate adoption uses only the deterministic rule in the editor. Collapsing the editor or resizing the window retains the trial. Changing the rule, its vowel set or paused state, or leaving Evolve clears it.
+
+1. In **More sound changes**, pick **Final nasal loss** and expand **Probability and linked changes**. This rule targets only final `an`. With **Primary only**, `pan` can become `pa`.
+2. Select **Retain vowel nasality**. Set the primary probability to `60` and the conditional probability to `25`. Each eligible position has a 15% chance of both, 45% of the primary alone and 40% of neither. The initial 100% values make the examples predictable. These are author settings.
+3. Choose **Per site**, seed `2`, then **Run history**. With the original round key 1 you should see `pan → pã`, `dan → da` and `ka → ka`. Expand the first word to see the draws 30 and 22. The last word has no match. **Per round** shares one decision across all matches in a round.
+4. Add **Initial stop devoicing**. It targets initial `da` in the actual output of the previous round. An earlier `dã` will escape it. The first round stays fixed. Reordering later rounds preserves their keys. Deleting and recreating a round gives it a new key.
+5. **Evidence** explains the scope of the research. In **Advanced · IPA and rules**, inspect the first rule, set the full joint replacement or edit later rules with one nonempty target. Under **Use my words**, enter one word per line with spaces between segments, e.g. `k i kʲ i`. The trial supports up to 32 words and 256 segments per word at each step. Insertions and parallel mappings are unsupported. See the [source index](../../CHANGE_EVIDENCE.md).
+
 ## 4. Watched Passages, Temp Candidate `B`, Immutable `E1` Reader & Backup
 
 - **Inline Click-to-Bind, Watches & Canon Constraints**: Bound surface tokens appear directly inside prose with a subtle Camellia dashed underline; click any token to edit its lexeme/referent binding, click **+ Watch** to monitor selected attributes against observed baselines without fabricating missing IPA, or click **+ Add Canon** to attach orthogonal spelling or pronunciation constraints (all with one-click Undo). Splitting preserves `OccurrenceId`s, duplicating allocates fresh IDs, and ambiguous edits mark `Needs Review` instead of guessing nearest matches.
