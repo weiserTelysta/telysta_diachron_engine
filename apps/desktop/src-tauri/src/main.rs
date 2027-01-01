@@ -110,6 +110,14 @@ fn commit_operation(
 }
 
 #[tauri::command]
+fn commit_forge_root(
+    state: tauri::State<'_, AppState>,
+    req: CommitRequest,
+) -> Result<CommitReceipt, Diagnostic> {
+    lock_session(&state)?.commit_forge_root(req)
+}
+
+#[tauri::command]
 fn check_commit_receipt(
     state: tauri::State<'_, AppState>,
     req: CommitRequest,
@@ -522,6 +530,7 @@ fn main() {
             get_snapshot,
             save_draft,
             commit_operation,
+            commit_forge_root,
             check_commit_receipt,
             undo_formal,
             redo_formal,

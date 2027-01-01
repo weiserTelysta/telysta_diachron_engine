@@ -66,7 +66,7 @@
     onScratchEdited: () => void;
     onGenerateCandidatesDone: (meta: ForgeReportMeta, items: ForgeCandidateItem[]) => void;
     onSavePhonology: (profile: PhonologyProfile) => Promise<boolean>;
-    onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => void;
+    onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => Promise<void>;
     onAdoptForgeRoot: (item: ForgeCandidateItem, concept: CoreConcept | null) => Promise<boolean>;
     onRetryForgeRootRefresh: () => void;
     onReloadCheckForgeRoot: () => void;
@@ -126,6 +126,7 @@
   const draftRecipe = $derived(buildWordShapeV2FromDraft(phonologyDraft));
   const fixedLength = $derived(draftRecipe?.enabled ? draftRecipe.fixedSyllableSequence.length : 0);
   const sylRangeValidationKey = $derived(fixedLength ? null : validateSyllableRange(minSyl, maxSyl));
+  let filling = $state(false);
   let generationSeq = 0;
   $effect(() => () => { generationSeq += 1; });
 
@@ -242,7 +243,7 @@
   );
 
   $effect(() => {
-    if (uncoveredConcepts.length > 0 && !uncoveredConcepts.some((c) => c.id === selectedConceptId)) {
+    if (!forgeRootOutcomeUncertain && !forgeRootSubmitting && uncoveredConcepts.length > 0 && !uncoveredConcepts.some((c) => c.id === selectedConceptId)) {
       selectedConceptId = uncoveredConcepts[0].id;
     }
   });
@@ -304,7 +305,7 @@
   }
 
   async function runGenerateRoots(saveFirst = false) {
-    if (forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+    if (filling || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
     const input = generationInputs(saveFirst, false);
     if (!input) return;
     const seq = ++generationSeq;
@@ -336,16 +337,21 @@
     }
   }
 
-  function runAutoSeed() {
-    if (phonologyDirty || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+  async function runAutoSeed() {
+    if (filling || phonologyDirty || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
     const input = generationInputs(false, true);
     if (!input) return;
     generationSeq += 1;
-    onAutoSeedCore(input.seed, input.count, input.minSyllables, input.maxSyllables);
+    filling = true;
+    try {
+      await onAutoSeedCore(input.seed, input.count, input.minSyllables, input.maxSyllables);
+    } finally {
+      filling = false;
+    }
   }
 
   async function adoptSelectedRoot() {
-    if (!selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev) return;
+    if (filling || !selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev) return;
     const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId) ?? null;
     await onAdoptForgeRoot(selectedCandidateItem, concept);
   }
@@ -698,7 +704,7 @@
             <span>{copy.forgeGenerateBtn}</span>
           </Button>
         {/if}
-        <Button variant="secondary" size="md" disabled={phonologyDirty} onclick={runAutoSeed}>
+        <Button variant="secondary" size="md" disabled={filling || phonologyDirty || forgeRootSubmitting || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain} onclick={runAutoSeed}>
           <Icons name="plus" size={14} />
           <span>{copy.forgeAutoSeedBtn}</span>
         </Button>
@@ -807,7 +813,7 @@
             <Button
               variant="primary"
               size="md"
-              disabled={forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
+              disabled={filling || forgeRootOutcomeUncertain || forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
               onclick={() => void adoptSelectedRoot()}
             >
               {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})

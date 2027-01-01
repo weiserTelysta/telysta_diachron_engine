@@ -36,6 +36,8 @@
   } from './lib/leaveGuard';
   import {
     consumeCandidateById,
+    isConceptCovered,
+    computePhonologyDigest,
     createPhonologyDraft,
     isPhonologyDraftDirty,
     nextSelectedCandidateId,
@@ -938,6 +940,13 @@
       snapshot.projectId !== next.projectId ||
       (snapshot.sessionToken ?? 0) !== (next.sessionToken ?? 0);
     snapshot = next;
+    if (forgeReportMeta && !forgeRootOutcomeUncertain && !forgeRootSubmitting &&
+        forgeReportMeta.lexiconRev !== next.currentRevision) {
+      const used = new Set(next.lexemes.map((l) => l.citationSpelling.trim().toLowerCase()));
+      forgeCandidates = forgeCandidates.filter((c) => !used.has(c.candidate.spelling.trim().toLowerCase()));
+      forgeSelectedCandidateId = nextSelectedCandidateId(forgeCandidates, forgeSelectedCandidateId);
+      if (!forgeCandidates.length && !forgeRootLockedRev) forgeReportMeta = null;
+    }
     diskConfirmed = true;
     phonologyDraft = switchingProject
       ? createPhonologyDraft(next.phonology)
@@ -1781,7 +1790,12 @@
     item: ForgeCandidateItem,
     concept: CoreConcept | null,
   ): Promise<boolean> {
-    if (!snapshot) return false;
+    if (!snapshot || forgeRootSubmitting || forgeRootLockedRev) return false;
+    if (!forgeRootOutcomeUncertain && (!forgeReportMeta || !phonologyDraft ||
+        forgeReportMeta.phonologyDigest !== computePhonologyDigest(snapshot.phonology) ||
+        isPhonologyDraftDirty(phonologyDraft, snapshot.phonology) ||
+        !forgeCandidates.some((candidate) => candidate.id === item.id) ||
+        (concept && isConceptCovered(concept, snapshot.senses)))) return false;
     const snap = snapshot;
     const cleanSpelling = item.candidate.spelling.trim();
     if (!cleanSpelling) return false;
@@ -1803,7 +1817,7 @@
           let committedRevision: string;
           try {
             notice = null;
-            const receipt = await ipc.commitOperation(req);
+            const receipt = await ipc.commitForgeRoot(req);
             committedRevision = receipt.revisionId;
           } catch (err) {
             showError(err);

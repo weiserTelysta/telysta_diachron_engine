@@ -760,6 +760,7 @@ export const ipc = {
     key: string,
     content: string,
   ) => invoke<WorkingDraft>('save_draft', { projectId, sessionToken, clientSeq, key, content }),
+  commitForgeRoot: (req: CommitRequest) => invoke<CommitReceipt>('commit_forge_root', { req }),
   commitOperation: (req: CommitRequest) => invoke<CommitReceipt>('commit_operation', { req }),
   checkCommitReceipt: (req: CommitRequest) =>
     invoke<OperationReceiptStatus>('check_commit_receipt', { req }),

@@ -2301,6 +2301,64 @@ impl AppSession {
         self.store_mut()?.commit_operation(req)
     }
 
+    /// Only generated roots require novelty. Manual dictionary edits permit homographs.
+    /// The desktop holds the session mutex across the check and the revision-checked write.
+    pub fn commit_forge_root(&mut self, req: CommitRequest) -> Result<CommitReceipt, Diagnostic> {
+        if self.check_commit_receipt(&req)? != OperationReceiptStatus::NotFound {
+            return self.commit(req);
+        }
+        let invalid = || {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "forge_candidate_conflict")
+        };
+        let [Mutation::UpsertLexeme(lex), Mutation::UpsertSense(sense)] = req.mutations.as_slice()
+        else {
+            return Err(invalid());
+        };
+        let snap = self.snapshot()?;
+        let key = lex.citation_spelling.trim().to_lowercase();
+        if lex.id != sense.lexeme_id
+            || lex.retired
+            || sense.retired
+            || key.is_empty()
+            || snap
+                .lexemes
+                .iter()
+                .any(|l| l.id == lex.id || l.citation_spelling.trim().to_lowercase() == key)
+            || snap.senses.iter().any(|s| s.id == sense.id)
+        {
+            return Err(invalid());
+        }
+        for lang in ["zh-CN", "en"] {
+            let Some(gloss) = sense
+                .glosses
+                .get(lang)
+                .map(|v| v.trim())
+                .filter(|v| !v.is_empty())
+            else {
+                continue;
+            };
+            let normalize = |s: &str| {
+                if lang == "en" {
+                    s.trim().to_lowercase()
+                } else {
+                    s.trim().to_owned()
+                }
+            };
+            let target = normalize(gloss);
+            if snap
+                .senses
+                .iter()
+                .filter(|s| !s.retired)
+                .filter_map(|s| s.glosses.get(lang))
+                .any(|g| normalize(g) == target)
+            {
+                return Err(invalid());
+            }
+        }
+        self.commit(req)
+    }
+
     pub fn check_commit_receipt(
         &self,
         req: &CommitRequest,
