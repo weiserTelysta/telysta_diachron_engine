@@ -47,6 +47,6 @@ jobs:
       - name: Rust format, clippy, desktop build, and workspace tests
         run: |
           cargo fmt --all --check
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
-          cargo build -p telysta-desktop
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+          cargo build --locked -p telysta-desktop
