@@ -60,6 +60,7 @@
     type ProjectSnapshot,
     type ReferenceCatalog,
     type Sense,
+    type UpdateBlockTextRequest,
     type WatchedPassageEval,
   } from './lib/ipc';
 
@@ -281,7 +282,7 @@
   let editBlockSubmitting = $state(false);
   let editBlockLockedRev = $state<string | null>(null);
   let editBlockOutcomeUncertain = $state(false);
-  const editBlockCommitGuard = createFrozenCommitGuard<{ blockId: string; newText: string }>();
+  const editBlockCommitGuard = createFrozenCommitGuard<UpdateBlockTextRequest>();
   const forgeAdoptCommitGuard = createFrozenCommitGuard<CommitRequest>();
 
   function isDeterministicDomainRejection(err: unknown): boolean {
@@ -905,20 +906,27 @@
 
   async function handleSaveBlockEdit(): Promise<boolean> {
     if (!snapshot || !editBlockDraft.blockId || !editBlockDraft.text.trim()) return false;
+    const snap = snapshot;
     const blockId = editBlockDraft.blockId;
     const newText = editBlockDraft.text;
-    const fingerprint = `${snapshot.projectId}|${blockId}|${newText}`;
+    const fingerprint = `${snap.projectId}|${blockId}|${newText}`;
 
     editBlockSubmitting = true;
     try {
       const outcome = await editBlockCommitGuard.submit(
         fingerprint,
-        () => ({ blockId, newText }),
+        () => ({
+          operationId: generateId('op'),
+          expectedRevision: snap.currentRevision,
+          blockId,
+          newText,
+        }),
         async (req) => {
-          let nextSnap: ProjectSnapshot;
+          let committedRevision: string;
           try {
             notice = null;
-            nextSnap = await ipc.updateBlockText(req.blockId, req.newText);
+            const receipt = await ipc.updateBlockText(req);
+            committedRevision = receipt.revisionId;
           } catch (err) {
             showError(err);
             return {
@@ -928,13 +936,13 @@
             };
           }
           try {
-            await applySnapshot(nextSnap);
-            return { status: 'committed', revisionId: nextSnap.currentRevision };
+            await refreshSnapshot();
+            return { status: 'committed', revisionId: committedRevision };
           } catch (err) {
             showError(err);
             return {
               status: 'committed_refresh_failed',
-              revisionId: nextSnap.currentRevision,
+              revisionId: committedRevision,
               error: err,
             };
           }
@@ -974,9 +982,38 @@
   }
 
   async function handleReloadCheckEditBlock() {
-    const ok = await handleRetryRefreshSnapshot();
-    if (ok) {
+    const res = await editBlockCommitGuard.reconcile(
+      (req) => ipc.checkUpdateBlockReceipt(req),
+      () => refreshSnapshot(),
+    );
+    if (res.status === 'reconciled_committed') {
+      editBlockLockedRev = null;
+      editBlockOutcomeUncertain = false;
+      if (res.shouldClearForm) {
+        editBlockDraft = { blockId: null, text: '' };
+      }
+      notice = {
+        tone: 'ok',
+        text: interpolate(copy.submitReconcileCommitted, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'committed_refresh_failed') {
+      editBlockLockedRev = res.revisionId;
+      editBlockOutcomeUncertain = false;
+      showError(res.error);
+    } else if (res.status === 'not_found_keep_frozen') {
+      editBlockOutcomeUncertain = true;
       notice = { tone: 'warn', text: copy.submitReconcileNotFound };
+    } else if (res.status === 'payload_mismatch') {
+      editBlockOutcomeUncertain = true;
+      notice = {
+        tone: 'danger',
+        text: interpolate(copy.submitReconcileMismatch, { rev: res.revisionId.slice(0, 12) }),
+      };
+    } else if (res.status === 'in_flight') {
+      notice = { tone: 'warn', text: copy.submitReconcileInFlight };
+    } else if (res.status === 'check_failed') {
+      editBlockOutcomeUncertain = true;
+      showError(res.error);
     }
   }
 

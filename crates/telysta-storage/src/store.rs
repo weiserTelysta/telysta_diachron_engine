@@ -64,6 +64,16 @@ pub struct CommitReceipt {
     pub replayed: bool,
 }
 
+/// Frozen idempotent inline block text edit request (`3BR04`, `R04`, `C08`, `C16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateBlockTextRequest {
+    pub operation_id: OperationId,
+    pub expected_revision: RevisionId,
+    pub block_id: BlockId,
+    pub new_text: String,
+}
+
 /// Read-only reconciliation outcome for an idempotent operation key (`3BR03`, `3BR04`, `C16`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -1111,33 +1121,89 @@ impl ProjectStore {
         })
     }
 
-    /// Update block raw text while honoring `C08` anti-guessing rules:
-    /// - If `(char_start..char_end)` still matches `occ.surface`, keep it untouched.
-    /// - Else if `occ.surface` appears unambiguously ONCE in `new_text`, re-anchor to that span.
-    /// - Else (missing or ambiguous multiple matches like two `Apa`s), mark `needs_review = true`
-    ///   and clear stale span rather than guessing nearest match!
-    pub fn update_block_text(
+    /// Read-only lookup of `operation_receipts` for an idempotent block text edit (`3BR04`, `C16`).
+    pub fn lookup_update_block_receipt(
+        &self,
+        req: &UpdateBlockTextRequest,
+    ) -> Result<OperationReceiptStatus, Diagnostic> {
+        lookup_update_block_receipt_on_conn(&self.conn, req)
+    }
+
+    /// Idempotent block text update (`3BR04`, `R04`, `C08`, `C16`, `C18`):
+    /// 1) Checks `operation_receipts` FIRST (BEFORE re-slicing occurrences, rebuilding mutations,
+    ///    or checking CAS revision) so lost-receipt retries and late replays after newer edits
+    ///    return the original `CommitReceipt` (`replayed = true`) without clobbering newer text.
+    /// 2) Enforces `expected_revision` CAS (rejecting stale bases with different `operation_id`).
+    /// 3) Honors `C08` anti-guessing rules: exact span stays; single unambiguous match re-anchors;
+    ///    missing or ambiguous multiple matches preserve original bindings with `needs_review = true`.
+    /// 4) Commits atomically with ONE formal revision and ONE undo entry.
+    pub fn update_block_text_idempotent(
         &mut self,
-        block_id: &BlockId,
-        new_text: String,
+        req: UpdateBlockTextRequest,
     ) -> Result<CommitReceipt, Diagnostic> {
-        let snap = self.snapshot()?;
-        let target = snap
+        let receipt_digest = compute_update_block_digest_v1(&req)?;
+
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        // 1. Check receipt BEFORE re-slicing, rebuilding mutations, or CAS revision check!
+        match lookup_update_block_receipt_on_conn(&tx, &req)? {
+            OperationReceiptStatus::NotFound => {}
+            OperationReceiptStatus::CommittedMatched { revision_id } => {
+                return Ok(CommitReceipt {
+                    operation_id: req.operation_id,
+                    revision_id,
+                    replayed: true,
+                });
+            }
+            OperationReceiptStatus::CommittedPayloadMismatch { .. } => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::IdempotentKeyPayloadMismatch,
+                ));
+            }
+        }
+
+        // 2. CAS check against current revision.
+        let current_rev_raw: String = tx
+            .query_row(
+                "SELECT current_revision FROM project_meta WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        let current_rev = RevisionId::new(current_rev_raw)
+            .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?;
+        if current_rev != req.expected_revision {
+            return Err(Diagnostic::error(DiagnosticCode::StaleRevisionConflict)
+                .with_param("expected", req.expected_revision.as_str())
+                .with_param("actual", current_rev.as_str()));
+        }
+
+        // 3. Read authoritative state & re-anchor occurrences with `C08` anti-guessing rules.
+        let before_state = read_authoritative_state(&tx)?;
+        let target = before_state
             .blocks
             .iter()
-            .find(|b| &b.id == block_id)
+            .find(|b| b.id == req.block_id)
             .cloned()
             .ok_or_else(|| {
                 Diagnostic::error(DiagnosticCode::InvalidInput)
                     .with_param("detail", "block_not_found")
             })?;
-        let new_chars: Vec<char> = new_text.chars().collect();
+
+        let new_chars: Vec<char> = req.new_text.chars().collect();
         let mut mutations = vec![Mutation::UpsertBlock(DocumentBlock {
-            raw_text: new_text.clone(),
+            raw_text: req.new_text.clone(),
             ..target
         })];
 
-        for occ in snap.occurrences.iter().filter(|o| &o.block_id == block_id) {
+        for occ in before_state
+            .occurrences
+            .iter()
+            .filter(|o| o.block_id == req.block_id)
+        {
             let mut updated = occ.clone();
             let surf_chars: Vec<char> = occ.surface.chars().collect();
             let still_exact = match (occ.char_start, occ.char_end) {
@@ -1169,11 +1235,70 @@ impl ProjectStore {
             }
         }
 
-        self.commit_operation(CommitRequest {
+        let new_rev = RevisionId::generate();
+        for mutation in &mutations {
+            apply_mutation(&tx, mutation)?;
+        }
+
+        tx.execute(
+            "INSERT INTO revisions (revision_id, parent_revision_id, operation_id, summary)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                new_rev.as_str(),
+                current_rev.as_str(),
+                req.operation_id.as_str(),
+                "update block text"
+            ],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "UPDATE project_meta SET current_revision = ?1 WHERE singleton = 1",
+            params![new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        tx.execute(
+            "INSERT INTO operation_receipts (operation_id, input_digest, resulting_revision)
+             VALUES (?1, ?2, ?3)",
+            params![req.operation_id.as_str(), receipt_digest, new_rev.as_str()],
+        )
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+        let after_state = read_authoritative_state(&tx)?;
+        tx.commit()
+            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+        self.passive_checkpoint();
+
+        self.undo_stack.push(UndoEntry {
+            before_revision: current_rev,
+            after_revision: new_rev.clone(),
+            before_state,
+            after_state,
+        });
+        if self.undo_stack.len() > MAX_SESSION_UNDO {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+
+        Ok(CommitReceipt {
+            operation_id: req.operation_id,
+            revision_id: new_rev,
+            replayed: false,
+        })
+    }
+
+    /// Convenience non-idempotent wrapper for internal tests; desktop & service paths MUST use
+    /// `update_block_text_idempotent` (`3BR04`).
+    pub fn update_block_text(
+        &mut self,
+        block_id: &BlockId,
+        new_text: String,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        let expected_revision = self.current_revision()?;
+        self.update_block_text_idempotent(UpdateBlockTextRequest {
             operation_id: OperationId::generate(),
-            expected_revision: snap.current_revision,
-            summary: "update block text".into(),
-            mutations,
+            expected_revision,
+            block_id: block_id.clone(),
+            new_text,
         })
     }
 
@@ -2178,6 +2303,50 @@ fn read_authoritative_state(conn: &Connection) -> Result<AuthoritativeState, Dia
         watched_passages,
         phonology,
     })
+}
+
+fn compute_update_block_digest_v1(req: &UpdateBlockTextRequest) -> Result<String, Diagnostic> {
+    #[derive(Serialize)]
+    struct UpdateBlockDigestV1<'a> {
+        kind: &'a str,
+        expected_revision: &'a str,
+        block_id: &'a str,
+        new_text: &'a str,
+    }
+    let bytes = serde_json::to_vec(&UpdateBlockDigestV1 {
+        kind: "update_block_text_v1",
+        expected_revision: req.expected_revision.as_str(),
+        block_id: req.block_id.as_str(),
+        new_text: &req.new_text,
+    })
+    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+    Ok(format!("{:x}", Sha256::digest(&bytes)))
+}
+
+fn lookup_update_block_receipt_on_conn(
+    conn: &Connection,
+    req: &UpdateBlockTextRequest,
+) -> Result<OperationReceiptStatus, Diagnostic> {
+    let existing: Option<(String, String)> = conn
+        .query_row(
+            "SELECT input_digest, resulting_revision FROM operation_receipts WHERE operation_id = ?1",
+            params![req.operation_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
+
+    let Some((stored_digest, stored_rev)) = existing else {
+        return Ok(OperationReceiptStatus::NotFound);
+    };
+    let revision_id = RevisionId::new(stored_rev)
+        .map_err(|e| Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", e))?;
+    let digest = compute_update_block_digest_v1(req)?;
+    if stored_digest == digest {
+        Ok(OperationReceiptStatus::CommittedMatched { revision_id })
+    } else {
+        Ok(OperationReceiptStatus::CommittedPayloadMismatch { revision_id })
+    }
 }
 
 fn compute_adopt_receipt_digest_v1_legacy(

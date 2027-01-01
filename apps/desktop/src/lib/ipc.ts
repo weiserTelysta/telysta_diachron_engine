@@ -277,6 +277,13 @@ export interface CommitReceipt {
   replayed: boolean;
 }
 
+export interface UpdateBlockTextRequest {
+  operationId: string;
+  expectedRevision: string;
+  blockId: string;
+  newText: string;
+}
+
 export type OperationReceiptStatus =
   | { status: 'not_found' }
   | { status: 'committed_matched'; revisionId: string }
@@ -571,8 +578,10 @@ export const ipc = {
   duplicateBlock: (blockId: string) => invoke<ProjectSnapshot>('duplicate_block', { blockId }),
   moveBlock: (blockId: string, moveUp: boolean) =>
     invoke<ProjectSnapshot>('move_block', { blockId, moveUp }),
-  updateBlockText: (blockId: string, newText: string) =>
-    invoke<ProjectSnapshot>('update_block_text', { blockId, newText }),
+  updateBlockText: (req: UpdateBlockTextRequest) =>
+    invoke<CommitReceipt>('update_block_text', { req }),
+  checkUpdateBlockReceipt: (req: UpdateBlockTextRequest) =>
+    invoke<OperationReceiptStatus>('check_update_block_receipt', { req }),
   retireSense: (senseId: string) => invoke<ProjectSnapshot>('retire_sense', { senseId }),
   splitSense: (
     senseId: string,

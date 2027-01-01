@@ -7,7 +7,7 @@ pub mod store;
 pub use schema::SUPPORTED_SCHEMA_VERSION;
 pub use store::{
     AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, OperationReceiptStatus,
-    ProjectSnapshot, ProjectStore,
+    ProjectSnapshot, ProjectStore, UpdateBlockTextRequest,
 };
 
 #[cfg(test)]

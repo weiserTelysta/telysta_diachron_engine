@@ -33,7 +33,7 @@ use telysta_core::variant::VariantRuleSet;
 use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
 pub use telysta_storage::{
     AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, OperationReceiptStatus,
-    ProjectSnapshot, ProjectStore,
+    ProjectSnapshot, ProjectStore, UpdateBlockTextRequest,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2241,6 +2241,20 @@ impl AppSession {
     ) -> Result<ProjectSnapshot, Diagnostic> {
         self.store_mut()?.move_block(block_id, move_up)?;
         self.snapshot()
+    }
+
+    pub fn update_block_text_idempotent(
+        &mut self,
+        req: UpdateBlockTextRequest,
+    ) -> Result<CommitReceipt, Diagnostic> {
+        self.store_mut()?.update_block_text_idempotent(req)
+    }
+
+    pub fn check_update_block_receipt(
+        &self,
+        req: &UpdateBlockTextRequest,
+    ) -> Result<OperationReceiptStatus, Diagnostic> {
+        self.store()?.lookup_update_block_receipt(req)
     }
 
     pub fn update_block_text(

@@ -9,7 +9,7 @@ use telysta_app::{
     AdoptCandidateRequest, ApaSandboxReport, AppSession, AutoSeedReport, CandidateChainOverride,
     CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, OperationReceiptStatus,
     ProjectEvolutionReport, ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode,
-    ScratchpadPreviewReport, WatchedPassageEval,
+    ScratchpadPreviewReport, UpdateBlockTextRequest, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
@@ -188,13 +188,17 @@ fn move_block(
 #[tauri::command]
 fn update_block_text(
     state: tauri::State<'_, AppState>,
-    block_id: String,
-    new_text: String,
-) -> Result<ProjectSnapshot, Diagnostic> {
-    let id = BlockId::new(block_id).map_err(|detail| {
-        Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", detail)
-    })?;
-    lock_session(&state)?.update_block_text(&id, new_text)
+    req: UpdateBlockTextRequest,
+) -> Result<CommitReceipt, Diagnostic> {
+    lock_session(&state)?.update_block_text_idempotent(req)
+}
+
+#[tauri::command]
+fn check_update_block_receipt(
+    state: tauri::State<'_, AppState>,
+    req: UpdateBlockTextRequest,
+) -> Result<OperationReceiptStatus, Diagnostic> {
+    lock_session(&state)?.check_update_block_receipt(&req)
 }
 
 #[tauri::command]
@@ -510,6 +514,7 @@ fn main() {
             duplicate_block,
             move_block,
             update_block_text,
+            check_update_block_receipt,
             retire_sense,
             split_sense,
             merge_senses,
