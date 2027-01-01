@@ -25,7 +25,7 @@
 
 ## 当前阶段
 
-正在推进 **v2/v3 开放核心重构**（`M0 → M0.5 Apa 改稿闭环 → M1a-1 限量试用版`）。早期闭集原型完整保留于只读历史标签 `archive/alpha-v0.1`。
+**开发预览 · SQLite v3。** 从[快速上手](docs/guide/zh/01-quickstart.md)开始。[门禁 1 复核](docs/phase-3b-step-12/evidence/GATE1_REVIEW.md)列出文稿定位、候选核对、构词和旧版回存风险。换版本前请独立备份，旧版 v3 回存可能丢失新配方。[v4 迁移提案](docs/ADR-0001-storage-v4-migration.md)尚未启用。早期原型保留在 `archive/alpha-v0.1`。
 
 ## 许可证
 

@@ -1,6 +1,6 @@
-# Telysta Quickstart (M0 & `Apa` Golden Example)
+# Telysta quickstart · SQLite v3
 
-This guide matches the implemented M0 foundation and pure-Rust `Apa` domain kernel on `v2/open-core`. Every documented rule and test case below is automatically verified by `crates/telysta-core/tests/docs_examples.rs`.
+This is a development preview. Use a copy for experiments. Before changing builds, make an independent backup. Older v3 apps can drop a new sound recipe when saving phonology. The automated documentation test checks the `Apa` rule and its fenced examples. It does not exercise desktop interactions.
 
 ## 1. Create an Offline `.telysta` Project
 
@@ -24,8 +24,9 @@ Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain work
 
 Use **Forge**, **Lexicon**, and **Evolve** from the left navigation rail:
 
-- In **Forge**, configure open phonology (presets edit the session draft only, surviving unrelated commits and tab switches, while empty templates fail explicitly rather than falling back to `CV`), deterministic `1–6` syllable root generation (preserving seed `0`), collapsible `v2` positional phonotactics & cluster/weight recipes (e.g. `VC.CCV` yielding `as·tra` with separate segment-boundary vs. orthographic bans), and the live scratchpad (preserving spaces in multi-word spellings; inputs, modes, unique root candidate IDs, and concept selections survive tab switches; if a commit lands while list refresh fails, the banner explicitly reports the committed revision and locks writes until reload succeeds).
-- In **Lexicon**, add the ancient lexeme `apa` (underlying `/a p a/`, `zh-CN`: `渡口`, `en`: `ford`) with provenance-tracked IPA guessing (clears stale auto-guesses on spelling edits while respecting manual IPA), three search modes (with one-click fallback to exact spelling), bidirectional sense-to-text jump/return (scrolls and focuses the exact occurrence ID and restores filter/page on return), and the right-hand read-only **Morphology (Preview)** lab (coexisting agglutinative, fusional, hybrid stem-alternation, and verb paradigms in the same language, single-source Matrix/Slot views, and derivation/compounding preview with `New Entries: 0` and zero DB writes).
+- In **Forge**, save the phonology you want to use. Try a small batch before filling the lexicon. Use a blank fixed sequence to control length with the 1–6 selectors. A fixed recipe such as `VC.CCV` currently overrides both selectors. Use positive integer weights. Regenerate after a batch write to avoid reusing old candidates.
+- In **Lexicon**, enter `apa` with IPA `a p a` and meaning “ford”. In Morphology, choose the current entry to see its paradigm. Examples are separate. The preview creates no entries. Derivation and compounding currently fail on the native desktop build at `fc785b9`.
+- After editing repeated names, recheck the actual passage and its binding. If a rule deletes the entire pronunciation, look at the changed word directly. An alert can be missing before adoption. See the [Gate 1 review](../../phase-3b-step-12/evidence/GATE1_REVIEW.md).
 - In **Evolve**, keep exploratory edits in the session-lived working draft (strict parser rejects multi-arrow/multi-slash/multi-underscore syntax; advanced parallel rules lock simple controls behind an explicit diff confirmation; auto-saves after 2s, isolated from formal undo), inspect common-underlying A/B aligned diffs with filter/expansion state preserved across tab switches, while the top Review Bar separates **Canon deviations / unknown** from **Watched alerts** and requires report-bound Canon acknowledgment before adoption without altering Canon or prose; multi-step or non-primary `v3` chains display **Single-step trial only** and lock direct adoption.
 - **Unified Leave Guard**: closing the window or switching projects checks all pending work (rule draft, new lexeme, new passage, inline edit, root adopt, scratchpad, and candidate refresh), disabling direct discard whenever any write is in flight or outcome-uncertain.
 

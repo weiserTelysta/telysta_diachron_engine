@@ -25,7 +25,7 @@ Design, revise, evolve, and use a human-realizable language over years while alw
 
 ## Status
 
-Currently executing **v2/v3 open-core reconstruction** (`M0 → M0.5 Apa Vertical Slice → M1a-1 Trial Release`). Previous closed-enum alpha history is preserved under Git tag `archive/alpha-v0.1`.
+**Development preview · SQLite v3.** Start with the [quickstart](docs/guide/en/01-quickstart.md). The [Gate 1 review](docs/phase-3b-step-12/evidence/GATE1_REVIEW.md) tracks known issues in manuscript links, candidate review and word formation. Keep backups before changing versions. Older v3 writers can drop new phonology recipes. The [v4 migration ADR](docs/ADR-0001-storage-v4-migration.md) is a proposal. Previous alpha history is tagged `archive/alpha-v0.1`.
 
 ## License
 
