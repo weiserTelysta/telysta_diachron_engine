@@ -467,6 +467,7 @@
             ipa
           />
         </div>
+        <div class="morph-note">{copy.morphIpaHint}</div>
       {/if}
 
       <div class="morph-two-col">
@@ -483,6 +484,7 @@
           </select>
         </label>
       </div>
+      <div class="morph-note">{copy.morphAnchorHint}</div>
 
       <ChipToggle
         label={copy.morphApplySoundChange}
@@ -750,17 +752,31 @@
     gap: 8px;
   }
 
+  .morph-two-col :global(.field) {
+    min-width: 0;
+  }
+
+  .morph-two-col .morph-label {
+    line-height: 18px;
+  }
+
   .morph-select {
+    width: 100%;
     min-width: 0;
     max-width: 100%;
-    height: var(--h-control-sm, 32px);
-    padding: 0 8px;
+    height: var(--h-control-md);
+    padding: 0 28px 0 10px;
+    appearance: none;
+    cursor: pointer;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline-strong);
-    background: var(--surface-elevated);
+    background:
+      linear-gradient(45deg, transparent 44%, var(--ink-secondary) 45% 65%, transparent 66%) right 15px center / 5px 5px no-repeat,
+      linear-gradient(-45deg, transparent 44%, var(--ink-secondary) 45% 65%, transparent 66%) right 11px center / 5px 5px no-repeat,
+      var(--surface-elevated);
     color: var(--ink-primary);
     font-family: var(--font-ui);
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .span-pill {

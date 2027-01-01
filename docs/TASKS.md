@@ -7,7 +7,7 @@
 
 > **版本口径声明**：产品代际 `Telysta v2`｜仓库契约基线 `v3.0`｜当前 SQLite 存档格式 `v3`（在安全基线与多步语义全部验证前不升 `v4`）。
 
-> **门禁 1 已返修至 `657e82a`。** [独立复核](phase-3b-step-12/evidence/GATE1_REVIEW.md)记录原始反例，[复验](phase-3b-step-12/evidence/GATE1_RECHECK.md)记录修复、旧版回存风险与未运行项。复验甲原有结论保留。`verified` 表示执行方自验记录，负责人签收独立登记。见[第四节](#repair-step12)。
+> **门禁 1 已完成 `657e82a` 及双语控件返修。** [独立复核](phase-3b-step-12/evidence/GATE1_REVIEW.md)记录原始反例，[复验](phase-3b-step-12/evidence/GATE1_RECHECK.md)记录修复、旧版回存风险与未运行项。复验甲原有结论保留。`verified` 表示执行方自验记录，负责人签收独立登记。见[第四节](#repair-step12)。
 
 ---
 
