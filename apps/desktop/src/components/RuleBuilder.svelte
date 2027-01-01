@@ -1024,7 +1024,7 @@
       {locale}
       report={projectReport}
       loading={evalLoading}
-      error={ruleError}
+      error={effectiveRuleError}
       bind:activeFilter={evoFilter}
       bind:expandedLexemeId={evoExpandedLexemeId}
       bind:page={evoPage}
@@ -1153,7 +1153,9 @@
     <section class="narrow-rule-summary">
       <div class="narrow-summary-main">
         <code class="dsl-code">{ruleDsl}</code>
-        <span class="narrow-summary-text">{plainRuleSummary}</span>
+        {#if plainRuleSummary !== ruleDsl}
+          <span class="narrow-summary-text">{plainRuleSummary}</span>
+        {/if}
       </div>
       <div class="narrow-summary-actions">
         <StatusBadge
@@ -1214,6 +1216,7 @@
   }
 
   .narrow-summary-main {
+    overflow-wrap: anywhere;
     display: flex;
     align-items: baseline;
     gap: 8px;
@@ -1229,6 +1232,7 @@
 
   .narrow-summary-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
   }
@@ -1499,13 +1503,31 @@
     border-radius: var(--radius-md);
   }
 
+  .composer-card .step-block :global(.segmented) {
+    flex-wrap: wrap;
+    height: auto;
+    overflow: visible;
+  }
+
+  .composer-card .step-block :global(.seg-item) {
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: calc(var(--h-control-md) - 8px);
+    padding-inline: 8px;
+  }
+
   .dsl-left {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     display: flex;
     flex-direction: column;
     gap: 2px;
   }
 
   .dsl-code {
+    max-width: 100%;
+    overflow-wrap: anywhere;
     font-size: 13px;
     font-weight: 600;
     color: var(--brand-ink);
@@ -1538,8 +1560,18 @@
 
   .dsl-actions {
     display: flex;
+    max-width: 100%;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+
+  .dsl-actions :global(.btn) {
+    height: auto;
+    min-height: var(--h-control-sm);
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .advanced-box {
@@ -1765,7 +1797,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    min-width: 240px;
+    min-width: min(240px, 100%);
     flex: 1;
   }
 
@@ -1780,6 +1812,7 @@
 
   .review-plain-line {
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: 12.5px;
     color: var(--brand-ink);
     font-weight: 500;
@@ -1789,9 +1822,7 @@
     margin: 0;
     font-size: 11.5px;
     color: var(--status-warn);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .impact-metrics-row {

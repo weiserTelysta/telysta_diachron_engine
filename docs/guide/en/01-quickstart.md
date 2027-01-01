@@ -50,6 +50,8 @@ a p => a p
 - A late borrowing anchored `After(R)` remains `/a p a/`, strictly independent of UI entry order.
 - A city constrained only on spelling (`⟨Apa⟩`) coexists cleanly with predicted pronunciation `/a b a/` without raising a false cross-attribute spelling conflict.
 
+In Evolve, choose **Edit rule text** to edit the rule directly. **Save draft** keeps your work in progress. Review the candidate before adoption.
+
 ## 4. Watched Passages, Temp Candidate `B`, Immutable `E1` Reader & Backup
 
 - **Inline Click-to-Bind & Block Editing**: Bound surface tokens appear directly inside prose with a subtle Camellia dashed underline; click any token to edit its lexeme or referent in the Context Inspector. Splitting preserves `OccurrenceId`s, duplicating allocates fresh IDs, and ambiguous edits mark `Needs Review` instead of guessing nearest matches.
