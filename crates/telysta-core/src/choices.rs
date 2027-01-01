@@ -216,12 +216,7 @@ pub fn evaluate_entry_in_stage(
                 continue;
             }
             if let Some(rule) = variant.active_rule_for_event(evt_id) {
-                let res = rule.apply(&current);
-                if res.output.len() > MAX_OUTPUT_SEGMENTS {
-                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
-                        .with_param("detail", "execution_budget_exceeded")
-                        .with_param("maxSegments", MAX_OUTPUT_SEGMENTS.to_string()));
-                }
+                let res = rule.apply_bounded(&current, MAX_OUTPUT_SEGMENTS)?;
                 for &idx in &res.changed_input_indices {
                     changed_set.insert(idx);
                 }

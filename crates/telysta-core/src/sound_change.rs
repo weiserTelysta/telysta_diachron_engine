@@ -174,16 +174,59 @@ impl SoundChangeRule {
         vowels: &BTreeSet<String>,
     ) -> Result<Self, Diagnostic> {
         let trimmed = source.trim();
-        let (core, env_part) = trimmed.split_once('/').ok_or_else(|| {
+        let scalar_col = |byte_offset: usize| -> String {
+            (trimmed[..byte_offset].chars().count() + 1).to_string()
+        };
+
+        let slash_idx = trimmed.find('/').ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "missing_slash")
         })?;
-        let (lhs, rhs) = core.split_once("->").ok_or_else(|| {
+        let core = &trimmed[..slash_idx];
+        let env_part = &trimmed[slash_idx + 1..];
+        if let Some(extra_slash) = env_part.find('/') {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "multiple_slashes")
+                .with_param("col", scalar_col(slash_idx + 1 + extra_slash)));
+        }
+
+        let arrow_idx = core.find("->").ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "missing_arrow")
         })?;
-        let (left_raw, right_raw) = env_part.split_once('_').ok_or_else(|| {
+        let lhs = &core[..arrow_idx];
+        let rhs = &core[arrow_idx + 2..];
+        if let Some(extra_arrow) = rhs.find("->") {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "multiple_arrows")
+                .with_param("col", scalar_col(arrow_idx + 2 + extra_arrow)));
+        }
+        if let Some(ctx_arrow) = env_part.find("->") {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "reserved_operator_in_context")
+                .with_param("col", scalar_col(slash_idx + 1 + ctx_arrow)));
+        }
+        if let Some(core_under) = core.find('_') {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "reserved_operator_in_rule")
+                .with_param("col", scalar_col(core_under)));
+        }
+
+        let under_idx = env_part.find('_').ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InvalidInput)
                 .with_param("detail", "missing_underscore")
         })?;
+        let left_raw = &env_part[..under_idx];
+        let right_raw = &env_part[under_idx + 1..];
+        if let Some(extra_under) = right_raw.find('_') {
+            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "multiple_underscores")
+                .with_param(
+                    "col",
+                    scalar_col(slash_idx + 1 + under_idx + 1 + extra_under),
+                ));
+        }
+
+        let has_reserved_op =
+            |tok: &str| tok.contains("->") || tok.contains('/') || tok.contains('_');
 
         let parse_seq = |s: &str| -> Result<Vec<String>, Diagnostic> {
             let tokens: Vec<String> = s.split_whitespace().map(str::to_string).collect();
@@ -193,6 +236,16 @@ impl SoundChangeRule {
             }
             if tokens.len() == 1 && (tokens[0] == "0" || tokens[0] == "∅") {
                 return Ok(Vec::new());
+            }
+            for tok in &tokens {
+                if has_reserved_op(tok) {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "reserved_operator_in_segment"));
+                }
+                if tok == "0" || tok == "∅" {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "mixed_zero_in_sequence"));
+                }
             }
             Ok(tokens)
         };
@@ -220,7 +273,11 @@ impl SoundChangeRule {
                         return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
                             .with_param("detail", "empty_context_class_member"));
                     }
-                    if item == "#" || item == "*" || item.contains(char::is_whitespace) {
+                    if item == "#"
+                        || item == "*"
+                        || item.contains(char::is_whitespace)
+                        || has_reserved_op(item)
+                    {
                         return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
                             .with_param("detail", "invalid_context"));
                     }
@@ -242,7 +299,7 @@ impl SoundChangeRule {
                     class_name: t.to_string(),
                     members,
                 })
-            } else if !t.contains(char::is_whitespace) {
+            } else if !t.contains(char::is_whitespace) && !has_reserved_op(t) {
                 Ok(ContextMatcher::Literal {
                     segment: t.to_string(),
                 })
@@ -325,11 +382,31 @@ impl SoundChangeRule {
         })
     }
 
-    /// Execute the rule simultaneously against `input` (context is ALWAYS inspected on pre-step `input`,
-    /// never mutated left-to-right output; parallel candidates resolve strictly Longest-Match First).
+    /// Execute the rule simultaneously against `input` without an output ceiling.
+    /// Production callers that enforce bounded execution (`MAX_OUTPUT_SEGMENTS`) should call
+    /// [`SoundChangeRule::apply_bounded`].
     pub fn apply(&self, input: &[String]) -> StepResult {
+        self.apply_bounded(input, usize::MAX)
+            .expect("unbounded apply cannot exceed usize::MAX")
+    }
+
+    /// Execute the rule simultaneously against `input`, verifying the exact projected output
+    /// length with checked arithmetic BEFORE allocating output segments or correspondences (`P03`).
+    pub fn apply_bounded(
+        &self,
+        input: &[String],
+        max_output_segments: usize,
+    ) -> Result<StepResult, Diagnostic> {
+        let budget_err = || {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "execution_budget_exceeded")
+                .with_param("maxSegments", max_output_segments.to_string())
+        };
+        if input.len() > max_output_segments {
+            return Err(budget_err());
+        }
         if self.parallel_mappings.is_empty() && self.target.is_empty() {
-            return self.apply_epenthesis(input);
+            return self.apply_epenthesis_bounded(input, max_output_segments);
         }
 
         // Engine Invariant 1 (Longest-Match First): sort by descending target length, then
@@ -345,25 +422,33 @@ impl SoundChangeRule {
         mappings.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(b.0)));
 
         let mut saw_target = false;
-        let mut matches: Vec<(usize, usize, Vec<String>)> = Vec::new();
+        let mut matches: Vec<(usize, usize, &[String])> = Vec::new();
+        let mut projected_len: usize = input.len();
 
         // Phase 1 (Engine Invariant 2 — Simultaneous Single-Pass): locate non-overlapping
-        // matches strictly against unmodified `input`.
+        // matches strictly against unmodified `input` and verify bounded output size pre-alloc.
         let mut i = 0usize;
         while i < input.len() {
-            let mut matched_here: Option<(usize, Vec<String>)> = None;
+            let mut matched_here: Option<(usize, &[String])> = None;
             for &(t_seq, r_seq) in &mappings {
                 let tlen = t_seq.len();
                 if tlen > 0 && i + tlen <= input.len() && input[i..i + tlen] == *t_seq {
                     saw_target = true;
                     if self.left.matches_left(input, i) && self.right.matches_right(input, i + tlen)
                     {
-                        matched_here = Some((tlen, r_seq.to_vec()));
+                        matched_here = Some((tlen, r_seq));
                         break;
                     }
                 }
             }
             if let Some((tlen, rep)) = matched_here {
+                projected_len = projected_len
+                    .checked_sub(tlen)
+                    .and_then(|v| v.checked_add(rep.len()))
+                    .ok_or_else(budget_err)?;
+                if projected_len > max_output_segments {
+                    return Err(budget_err());
+                }
                 matches.push((i, tlen, rep));
                 i += tlen;
             } else {
@@ -371,10 +456,10 @@ impl SoundChangeRule {
             }
         }
 
-        // Phase 2: Materialize output & exact correspondences.
-        let mut output: Vec<String> = Vec::new();
+        // Phase 2: Materialize output & exact correspondences within verified ceiling.
+        let mut output: Vec<String> = Vec::with_capacity(projected_len);
         let mut changed_input_indices: Vec<usize> = Vec::new();
-        let mut correspondences: Vec<StepCorrespondence> = Vec::new();
+        let mut correspondences: Vec<StepCorrespondence> = Vec::with_capacity(input.len());
 
         let mut cursor = 0usize;
         let mut match_iter = matches.iter().peekable();
@@ -399,7 +484,7 @@ impl SoundChangeRule {
                         CorrespondenceKind::Replaced
                     };
 
-                    if in_segments != *rep {
+                    if in_segments.as_slice() != *rep {
                         changed_input_indices.extend(in_positions.iter().copied());
                     }
 
@@ -408,7 +493,7 @@ impl SoundChangeRule {
                         input_positions: in_positions,
                         output_positions: out_positions,
                         input_segments: in_segments,
-                        output_segments: rep.clone(),
+                        output_segments: rep.to_vec(),
                     });
                     cursor += tlen;
                     continue;
@@ -436,7 +521,7 @@ impl SoundChangeRule {
             Some(NonMatchReason::ContextUnsatisfied)
         };
 
-        StepResult {
+        Ok(StepResult {
             rule_id: self.id.clone(),
             event_id: self.event_id.clone(),
             input: input.to_vec(),
@@ -444,18 +529,45 @@ impl SoundChangeRule {
             changed_input_indices,
             correspondences,
             non_match_reason,
-        }
+        })
     }
 
-    fn apply_epenthesis(&self, input: &[String]) -> StepResult {
-        let mut output: Vec<String> = Vec::new();
-        let mut correspondences: Vec<StepCorrespondence> = Vec::new();
-        let mut matched = false;
+    fn apply_epenthesis_bounded(
+        &self,
+        input: &[String],
+        max_output_segments: usize,
+    ) -> Result<StepResult, Diagnostic> {
+        let budget_err = || {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "execution_budget_exceeded")
+                .with_param("maxSegments", max_output_segments.to_string())
+        };
 
+        // Pre-pass: locate matching insertion boundaries and verify total size before allocating output.
+        let mut insert_boundaries: Vec<usize> = Vec::new();
+        let mut projected_len = input.len();
         for boundary in 0..=input.len() {
             if self.left.matches_left(input, boundary) && self.right.matches_right(input, boundary)
             {
-                matched = true;
+                projected_len = projected_len
+                    .checked_add(self.replacement.len())
+                    .ok_or_else(budget_err)?;
+                if projected_len > max_output_segments {
+                    return Err(budget_err());
+                }
+                insert_boundaries.push(boundary);
+            }
+        }
+
+        let matched = !insert_boundaries.is_empty();
+        let mut output: Vec<String> = Vec::with_capacity(projected_len);
+        let mut correspondences: Vec<StepCorrespondence> =
+            Vec::with_capacity(input.len() + insert_boundaries.len());
+        let mut ins_iter = insert_boundaries.iter().copied().peekable();
+
+        for boundary in 0..=input.len() {
+            if ins_iter.peek() == Some(&boundary) {
+                ins_iter.next();
                 let out_start = output.len();
                 output.extend(self.replacement.iter().cloned());
                 let out_positions: Vec<usize> = (out_start..output.len()).collect();
@@ -481,7 +593,7 @@ impl SoundChangeRule {
             }
         }
 
-        StepResult {
+        Ok(StepResult {
             rule_id: self.id.clone(),
             event_id: self.event_id.clone(),
             input: input.to_vec(),
@@ -489,7 +601,7 @@ impl SoundChangeRule {
             changed_input_indices: Vec::new(),
             correspondences,
             non_match_reason: (!matched).then_some(NonMatchReason::ContextUnsatisfied),
-        }
+        })
     }
 }
 
@@ -509,7 +621,7 @@ pub struct ChainDerivation {
 }
 
 /// Applies an ordered sequence of sound-change rules (`Rule 1 -> Rule 2 -> ...`) with explicit
-/// `MAX_CHAIN_STEPS` and `MAX_OUTPUT_SEGMENTS` budget protection.
+/// `MAX_CHAIN_STEPS` and `MAX_OUTPUT_SEGMENTS` pre-allocation budget protection.
 pub fn apply_diachronic_chain(rules: &[SoundChangeRule], input: &[String]) -> ChainDerivation {
     let mut current = input.to_vec();
     let mut steps = Vec::with_capacity(rules.len().min(MAX_CHAIN_STEPS));
@@ -520,11 +632,10 @@ pub fn apply_diachronic_chain(rules: &[SoundChangeRule], input: &[String]) -> Ch
             truncated_by_budget = true;
             break;
         }
-        let step = rule.apply(&current);
-        if step.output.len() > MAX_OUTPUT_SEGMENTS {
+        let Ok(step) = rule.apply_bounded(&current, MAX_OUTPUT_SEGMENTS) else {
             truncated_by_budget = true;
             break;
-        }
+        };
         current = step.output.clone();
         steps.push(step);
     }

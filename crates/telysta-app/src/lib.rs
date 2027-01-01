@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::Mutex;
 use telysta_core::choices::{
@@ -1849,22 +1849,29 @@ struct RegisteredEvolutionReport {
 #[derive(Default)]
 struct ReportRegistry {
     next_seq: u64,
+    order: VecDeque<String>,
     reports: BTreeMap<String, RegisteredEvolutionReport>,
 }
 
 impl ReportRegistry {
+    const MAX_ENTRIES: usize = 64;
+
     fn clear(&mut self) {
+        self.order.clear();
         self.reports.clear();
     }
 
     fn register(&mut self, entry: RegisteredEvolutionReport) -> String {
         self.next_seq = self.next_seq.saturating_add(1);
         let id = format!("rep_s{}_{}", entry.session_token, self.next_seq);
-        if self.reports.len() >= 64 {
-            if let Some(oldest) = self.reports.keys().next().cloned() {
+        while self.reports.len() >= Self::MAX_ENTRIES {
+            if let Some(oldest) = self.order.pop_front() {
                 self.reports.remove(&oldest);
+            } else {
+                break;
             }
         }
+        self.order.push_back(id.clone());
         self.reports.insert(id.clone(), entry);
         id
     }

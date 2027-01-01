@@ -3307,8 +3307,10 @@ dependencies = [
 name = "telysta-app"
 version = "0.2.0-dev"
 dependencies = [
+ "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "telysta-core",
  "telysta-data",
  "telysta-storage",
