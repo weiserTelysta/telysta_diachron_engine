@@ -8,6 +8,12 @@
 //!   watched strictly for pronunciation (`baseline = /a g i/`)
 //! - Second independent empty-formal-chain project verifying zero-prose / pure-conlang baseline.
 
+mod common;
+
+use common::{
+    build_s0_fixture, slice_unicode_scalar, temp_dir, BLOCK_40_FIRST_SPAN, BLOCK_40_SECOND_SPAN,
+    BLOCK_40_TEXT,
+};
 use std::collections::BTreeMap;
 use telysta_app::{
     AdoptCandidateRequest, AnchorResolutionNote, AppSession, CandidateChainOverride,
@@ -15,26 +21,11 @@ use telysta_app::{
     ProjectEvolutionEntryStatus, ScratchpadInputMode,
 };
 use telysta_core::diagnostic::DiagnosticCode;
-use telysta_core::entity::{
-    BlockKind, Document, DocumentBlock, EditionFolioV1, FrozenPronStatus, Lexeme, Occurrence,
-    PersistedRuleConfig, Sense, WatchedPassage, EDITION_FOLIO_V1_VERSION,
-};
+use telysta_core::entity::{EditionFolioV1, FrozenPronStatus, Lexeme, EDITION_FOLIO_V1_VERSION};
 use telysta_core::history::FormationAnchor;
-use telysta_core::id::{
-    BlockId, DocumentId, EditionId, EventId, LexemeId, OccurrenceId, OperationId, RuleId, SenseId,
-    WatchId,
-};
+use telysta_core::id::{EditionId, EventId, LexemeId, OperationId};
 use telysta_core::phonology::RootGenerationStatus;
 use telysta_storage::schema::{probe_sqlite_user_version_readonly, SUPPORTED_SCHEMA_VERSION};
-
-fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "telysta_gate_a_{tag}_{}",
-        OperationId::generate().as_str()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
@@ -44,136 +35,47 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
     let path_empty = dir.join("gate_a_empty_formal.telysta");
 
     let mut session = AppSession::default();
-    let initial = session
-        .create_project(&path_a, "复验甲统一合成档", "zh-CN")
+    let s0 = build_s0_fixture(&mut session, &path_a, false);
+    let lex_aki = s0.lex_aki;
+    let lex_neve = s0.lex_neve;
+    let blk_40 = s0.blk_40;
+    let occ_40_first = s0.occ_40_first;
+    let occ_40_second = s0.occ_40_second;
+    let e1_id = s0.e1_id;
+
+    // 3BR00: Assert Block 40 spans slice exact `"aki"` and watched occurrence is strictly the 2nd one.
+    let snap_init = session.snapshot().unwrap();
+    let b40 = snap_init.blocks.iter().find(|b| b.id == blk_40).unwrap();
+    assert_eq!(b40.raw_text, BLOCK_40_TEXT);
+    let o1 = snap_init
+        .occurrences
+        .iter()
+        .find(|o| o.id == occ_40_first)
+        .unwrap();
+    let o2 = snap_init
+        .occurrences
+        .iter()
+        .find(|o| o.id == occ_40_second)
         .unwrap();
     assert_eq!(
-        SUPPORTED_SCHEMA_VERSION, 3,
-        "Phase 3B MUST remain on SQLite v3"
+        (o1.char_start, o1.char_end),
+        (Some(BLOCK_40_FIRST_SPAN.0), Some(BLOCK_40_FIRST_SPAN.1))
     );
-
-    let doc_id = DocumentId::generate();
-    let lex_aki = LexemeId::generate();
-    let lex_neve = LexemeId::generate();
-    let sense_aki = SenseId::generate();
-    let occ_40_first = OccurrenceId::generate();
-    let occ_40_second = OccurrenceId::generate();
-    let blk_40 = BlockId::generate();
-
-    let mut mutations = vec![
-        Mutation::UpsertDocument(Document {
-            id: doc_id.clone(),
-            titles: BTreeMap::from([
-                ("zh-CN".into(), "四十段长文夹具".into()),
-                ("en".into(), "40-Block Gate A Fixture".into()),
-            ]),
-            default_lang: "zh-CN".into(),
-        }),
-        Mutation::UpsertStageRule(PersistedRuleConfig {
-            id: RuleId::new("rul_primary").unwrap(),
-            label: "Formal A Voicing".into(),
-            rule_source: "k -> g / V _ V".into(),
-            vowels: vec!["a".into(), "u".into(), "i".into()],
-            active: true,
-        }),
-        Mutation::UpsertLexeme(Lexeme {
-            id: lex_aki.clone(),
-            citation_spelling: "aki".into(),
-            underlying_ipa: Some("a k i".into()),
-            pos: Some("noun".into()),
-            retired: false,
-            private_note: None,
-        }),
-        Mutation::UpsertSense(Sense {
-            id: sense_aki.clone(),
-            lexeme_id: lex_aki.clone(),
-            glosses: BTreeMap::from([
-                ("zh-CN".into(), "岬角".into()),
-                ("en".into(), "headland".into()),
-            ]),
-            register: Some("archaic".into()),
-            semantic_note: None,
-            retired: false,
-        }),
-        Mutation::UpsertLexeme(Lexeme {
-            id: lex_neve.clone(),
-            citation_spelling: "Neve".into(),
-            underlying_ipa: None,
-            pos: Some("proper_noun".into()),
-            retired: false,
-            private_note: None,
-        }),
-    ];
-
-    for idx in 0..39u32 {
-        mutations.push(Mutation::UpsertBlock(DocumentBlock {
-            id: BlockId::generate(),
-            document_id: doc_id.clone(),
-            position: idx,
-            kind: BlockKind::Paragraph,
-            raw_text: format!("第 {} 段背景记述：海雾尚未散去。", idx + 1),
-            lang_tag: "zh-CN".into(),
-        }));
-    }
-    // Block 40 has TWO occurrences of `aki`: only the SECOND is watched for pronunciation `/a g i/`.
-    let blk40_text = "第 40 段：先提 aki，再望远处 aki。";
-    mutations.push(Mutation::UpsertBlock(DocumentBlock {
-        id: blk_40.clone(),
-        document_id: doc_id,
-        position: 39,
-        kind: BlockKind::Paragraph,
-        raw_text: blk40_text.into(),
-        lang_tag: "zh-CN".into(),
-    }));
-    mutations.push(Mutation::UpsertOccurrence(Occurrence {
-        id: occ_40_first,
-        block_id: blk_40.clone(),
-        surface: "aki".into(),
-        char_start: Some(9),
-        char_end: Some(12),
-        spelling_confirmed: true,
-        lexeme_id: Some(lex_aki.clone()),
-        sense_id: Some(sense_aki.clone()),
-        referent_id: None,
-        needs_review: false,
-    }));
-    mutations.push(Mutation::UpsertOccurrence(Occurrence {
-        id: occ_40_second.clone(),
-        block_id: blk_40.clone(),
-        surface: "aki".into(),
-        char_start: Some(18),
-        char_end: Some(21),
-        spelling_confirmed: true,
-        lexeme_id: Some(lex_aki.clone()),
-        sense_id: Some(sense_aki),
-        referent_id: None,
-        needs_review: false,
-    }));
-    mutations.push(Mutation::UpsertWatchedPassage(WatchedPassage {
-        id: WatchId::generate(),
-        occurrence_id: occ_40_second.clone(),
-        label: "第40段第2处 aki 读音".into(),
-        watch_spelling: false,
-        watch_pronunciation: true,
-        watch_referent: false,
-        baseline_spelling: "aki".into(),
-        baseline_pronunciation: Some("a g i".into()),
-        baseline_referent_id: None,
-    }));
-
-    session
-        .commit(CommitRequest {
-            operation_id: OperationId::generate(),
-            expected_revision: initial.current_revision,
-            summary: "seed unified Gate A 40-block fixture".into(),
-            mutations,
-        })
-        .unwrap();
-
-    // Pin immutable Edition E1 when Formal A = `k -> g / V _ V` => `/a g i/`
-    let e1 = session
-        .publish_edition(EditionId::new("ed_e1_gate_a").unwrap(), "E1 · 初始正式卷")
-        .unwrap();
+    assert_eq!(
+        (o2.char_start, o2.char_end),
+        (Some(BLOCK_40_SECOND_SPAN.0), Some(BLOCK_40_SECOND_SPAN.1))
+    );
+    assert_eq!(
+        slice_unicode_scalar(&b40.raw_text, o1.char_start.unwrap(), o1.char_end.unwrap()),
+        o1.surface
+    );
+    assert_eq!(
+        slice_unicode_scalar(&b40.raw_text, o2.char_start.unwrap(), o2.char_end.unwrap()),
+        o2.surface
+    );
+    assert_ne!(o1.id, o2.id);
+    assert_eq!(snap_init.watched_passages.len(), 1);
+    assert_eq!(snap_init.watched_passages[0].occurrence_id, occ_40_second);
 
     // --- QA01: Monotonic session draft seq & cross-project isolation ---
     let snap_a = session.snapshot().unwrap();
@@ -419,7 +321,7 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
 
     session.open_project(&path_a).unwrap();
     let reopened = session.snapshot().unwrap();
-    let e1_reopened = reopened.editions.iter().find(|e| e.id == e1.id).unwrap();
+    let e1_reopened = reopened.editions.iter().find(|e| e.id == e1_id).unwrap();
     let e1_folio: EditionFolioV1 = serde_json::from_str(&e1_reopened.snapshot_json).unwrap();
     assert_eq!(e1_folio.folio_version, EDITION_FOLIO_V1_VERSION);
     let e1_aki = e1_folio
@@ -506,6 +408,59 @@ fn gate_a_qa01_to_qa07_unified_40_block_fixture_and_empty_chain_project() {
         .iter()
         .all(|l| l.formal_pron_status == FrozenPronStatus::UnderlyingOnly));
 
+    session.close_project().unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn step3br00_s0_exact_spans_and_non_bmp_scalar_offset_contract() {
+    // Counterexample 1: legacy off-by-one [9,12) & [18,21) sliced `" ak"` instead of `"aki"`.
+    assert_eq!(slice_unicode_scalar(BLOCK_40_TEXT, 9, 12), " ak");
+    assert_eq!(slice_unicode_scalar(BLOCK_40_TEXT, 18, 21), " ak");
+
+    // Corrected scalar spans [10,13) and [19,22) slice exact `"aki"`.
+    assert_eq!(
+        slice_unicode_scalar(BLOCK_40_TEXT, BLOCK_40_FIRST_SPAN.0, BLOCK_40_FIRST_SPAN.1),
+        "aki"
+    );
+    assert_eq!(
+        slice_unicode_scalar(
+            BLOCK_40_TEXT,
+            BLOCK_40_SECOND_SPAN.0,
+            BLOCK_40_SECOND_SPAN.1
+        ),
+        "aki"
+    );
+
+    // Counterexample 2: non-BMP emoji prefix shifts Unicode scalar index by +1 (NOT +2 UTF-16).
+    let with_emoji = format!("🌊{BLOCK_40_TEXT}");
+    assert_eq!(
+        with_emoji.encode_utf16().count(),
+        with_emoji.chars().count() + 1
+    );
+    assert_eq!(slice_unicode_scalar(&with_emoji, 11, 14), "aki");
+    assert_eq!(slice_unicode_scalar(&with_emoji, 20, 23), "aki");
+
+    // S0 full 42-lexeme seeded fixture contract (seed 2468, exactly 1 missing IPA: Neve).
+    let dir = temp_dir("s0_42");
+    let path = dir.join("s0_42.telysta");
+    let mut session = AppSession::default();
+    let s0 = build_s0_fixture(&mut session, &path, true);
+    let snap = session.snapshot().unwrap();
+    assert_eq!(snap.lexemes.len(), 42);
+    assert_eq!(snap.blocks.len(), 40);
+    assert_eq!(snap.editions.len(), 1);
+    let b40 = snap.blocks.iter().find(|b| b.id == s0.blk_40).unwrap();
+    for occ in snap.occurrences.iter().filter(|o| o.block_id == s0.blk_40) {
+        assert_eq!(
+            slice_unicode_scalar(
+                &b40.raw_text,
+                occ.char_start.unwrap(),
+                occ.char_end.unwrap()
+            ),
+            occ.surface
+        );
+    }
     session.close_project().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
