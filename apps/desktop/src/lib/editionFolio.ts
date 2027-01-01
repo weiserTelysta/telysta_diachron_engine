@@ -109,3 +109,17 @@ export function parseEditionSnapshot(snapshotJson: string): ParsedEditionFolio |
 
   return null;
 }
+
+/** Count legacy titles too. Persisted IDs may contain gaps or use an older naming scheme. */
+export function nextEdition(editions: readonly { id: string; label: string }[]) {
+  let highest = editions.length;
+  for (const ed of editions) {
+    for (const token of [/^ed_e(\d+)$/.exec(ed.id), /^E(\d+)(?!\d)/.exec(ed.label)]) {
+      if (!token) continue;
+      const n = Number(token[1]);
+      if (Number.isSafeInteger(n) && n < Number.MAX_SAFE_INTEGER) highest = Math.max(highest, n);
+    }
+  }
+  const n = highest + 1;
+  return { id: `ed_e${n}`, label: `E${n}` };
+}

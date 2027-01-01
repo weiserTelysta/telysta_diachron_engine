@@ -5,6 +5,7 @@
   import Icons, { type IconName } from './components/Icons.svelte';
   import MorphologyLabPanel from './components/MorphologyLabPanel.svelte';
   import PassageLocation from './components/PassageLocation.svelte';
+  import { nextEdition } from './lib/editionFolio';
   import { backupName } from './lib/backup';
   import { passageRepairOptions } from './lib/inlineSpans';
   import RuleBuilder from './components/RuleBuilder.svelte';
@@ -2209,17 +2210,28 @@
     }
   }
 
+  const upcomingEdition = $derived(nextEdition(snapshot?.editions ?? []));
+  let publishing = $state(false);
+
   async function handlePublishEdition() {
-    if (!snapshot) return;
+    if (!snapshot || publishing) return;
+    const { projectId, sessionToken } = snapshot;
+    const { id, label } = upcomingEdition;
+    publishing = true;
     try {
       notice = null;
-      const nextNum = snapshot.editions.length + 1;
-      const label = `E${nextNum}`;
-      await ipc.publishEdition(`ed_e${nextNum}`, label);
-      await refreshSnapshot();
-      notice = { tone: 'ok', text: interpolate(copy.noticePublishedOk, { label }) };
+      const published = await ipc.publishEdition(id, label);
+      if (snapshot?.projectId !== projectId || snapshot.sessionToken !== sessionToken) return;
+      // Publication only appends a frozen edition. Use the committed row directly
+      // instead of fetching all previously published bodies a second time.
+      if (!snapshot.editions.some((ed) => ed.id === published.id)) {
+        snapshot.editions.push(published);
+      }
+      notice = { tone: 'ok', text: interpolate(copy.noticePublishedOk, { label: published.label }) };
     } catch (err) {
-      showError(err);
+      if (snapshot?.projectId === projectId && snapshot.sessionToken === sessionToken) showError(err);
+    } finally {
+      publishing = false;
     }
   }
 
@@ -2489,9 +2501,9 @@
           {:else if activeSection === 'editions' && snapshot.editions.length > 0}
             <div class="nav-heading">{copy.navOutlineEditions}</div>
             {#each snapshot.editions as ed}
-              <div class="outline-item">
-                <StatusBadge tone="ok" label={ed.label} />
-                <code>{ed.pinnedRevision.slice(0, 10)}</code>
+              <div class="outline-item edition-link">
+                <bdi title={ed.label}>{ed.label}</bdi>
+                <code title={ed.pinnedRevision}>{ed.pinnedRevision.slice(0, 10)}</code>
               </div>
             {/each}
           {/if}
@@ -2684,6 +2696,8 @@
           <EditionsView
             {locale}
             editions={snapshot.editions}
+            nextLabel={upcomingEdition.label}
+            {publishing}
             onPublish={handlePublishEdition}
             {backupBusy}
             onExportBackup={handleExportBackup}
@@ -3253,6 +3267,21 @@
     background: transparent;
     text-align: left;
   }
+
+  .edition-link {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .edition-link bdi {
+    color: var(--ink-primary);
+    font-weight: 550;
+    max-width: 100%;
+  }
+
+  .edition-link code { color: var(--ink-muted); font-size: 11px; }
 
   .outline-idx {
     color: var(--ink-muted);

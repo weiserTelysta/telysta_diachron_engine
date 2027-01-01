@@ -32,3 +32,7 @@
 | `design-system/tokens.css:111`、`components/PhonologyPresetPicker.svelte:162` | 依赖阴影的焦点易受样式覆盖。空列表留白 | 独立描边和无预设说明。减少动态效果时过渡为 0，按钮无按压缩放 |
 
 测试边界。上表文稿流程为隔离的 macOS Tauri WebView 和程序化输入。预设与定位控件另取生产组件及合成内容，通过 WebKit 在 1080、1279、1280、1440、1680 宽、700 高和 95/100/110% CSS 缩放跑 7 种场景。含同形词、无匹配、提交中、超长内容、260 处、英文、空预设。105 组未见横向溢出。核过 12 → 24 条、禁用、End、Esc、Enter 和减少动态效果。当前 macOS WebKit 默认 Tab 可能跳过非文本控件，Option+Tab 可到单选框。此处不等于完整工作台在所有分辨率、读屏、物理键盘、IME 或多屏实测。
+
+### 出版卷操作补查
+
+C10/C18/C24 的既有出版操作需要让按钮和实际创建的卷号一致，迅速重复点击只能执行一次，窄窗保留完整标题。反例为 E1 已存在仍显示发布 E1、非连续旧卷引发 ID 冲突、并发提交、1080 宽侧栏和卡片横向溢出。影响 App、EditionsView、editionFolio、双语文案、上手指南及前端单测。既有 publishEdition → publish_edition → ProjectStore::publish_edition 的返回值已给出完整冻结卷，无需修改 IPC、DDL 或历史记录。

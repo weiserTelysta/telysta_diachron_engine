@@ -2,19 +2,21 @@
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
-  import { t, type UiLocale } from '../lib/i18n';
+  import { interpolate, t, type UiLocale } from '../lib/i18n';
   import { parseEditionSnapshot, type ParsedEditionFolio } from '../lib/editionFolio';
   import type { PublishedEdition } from '../lib/ipc';
 
   interface Props {
     locale: UiLocale;
     editions: PublishedEdition[];
+    publishing: boolean;
+    nextLabel: string;
     onPublish: () => void;
     backupBusy: boolean;
     onExportBackup: () => void;
   }
 
-  let { locale, editions, onPublish, backupBusy, onExportBackup }: Props = $props();
+  let { locale, editions, publishing, nextLabel, onPublish, backupBusy, onExportBackup }: Props = $props();
 
   const copy = $derived(t(locale));
   let viewingEdition = $state<PublishedEdition | null>(null);
@@ -120,9 +122,9 @@
     <article class="action-panel">
       <h2 class="panel-title">{copy.editionsPublishCard}</h2>
       <p class="panel-desc">{copy.editionsPublishDesc}</p>
-      <Button variant="primary" onclick={onPublish}>
+      <Button variant="primary" disabled={publishing} onclick={(event) => { if (event.detail < 2) onPublish(); }}>
         <Icons name="bookmark" size={14} />
-        <span>{copy.topbarPublish}</span>
+        <span>{interpolate(copy.topbarPublish, { label: nextLabel })}</span>
       </Button>
     </article>
 
@@ -143,8 +145,8 @@
       {#each editions as ed}
         <article class="edition-card">
           <div class="edition-top">
-            <StatusBadge tone="ok" label={ed.label} />
-            <code>{ed.pinnedRevision.slice(0, 14)}</code>
+            <bdi class="edition-title">{ed.label}</bdi>
+            <code title={ed.pinnedRevision}>{ed.pinnedRevision.slice(0, 14)}</code>
           </div>
           <p class="edition-meta">{ed.id}</p>
           <div class="edition-actions">
@@ -237,18 +239,31 @@
 
   .editions-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
     gap: 14px;
   }
 
+  .editions-grid { align-items: stretch; }
+  .action-panel .panel-desc { flex: 1; }
   .edition-top {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px 12px;
+    overflow-wrap: anywhere;
+  }
+  .edition-title {
+    font: 600 16px/1.45 var(--font-serif);
+    color: var(--brand-ink);
+  }
+  .edition-top code {
+    font-size: 11px;
+    color: var(--ink-secondary);
   }
 
   .edition-meta {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 12px;
     color: var(--ink-muted);
