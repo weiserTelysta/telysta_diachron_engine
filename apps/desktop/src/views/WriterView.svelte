@@ -149,9 +149,17 @@
     });
   });
 
-  function getBlockOccs(blockId: string): Occurrence[] {
-    return snapshot.occurrences.filter((o) => o.blockId === blockId);
-  }
+  // One pass per snapshot. Editing a paragraph should not rescan the entire
+  // project for each block, its inline tokens and its review strip.
+  const occurrencesByBlock = $derived.by(() => {
+    const result = new Map<string, Occurrence[]>();
+    for (const occ of snapshot.occurrences) {
+      const group = result.get(occ.blockId);
+      if (group) group.push(occ);
+      else result.set(occ.blockId, [occ]);
+    }
+    return result;
+  });
 
   function jumpToWatched(occurrenceId: string) {
     const found = snapshot.occurrences.find((o) => o.id === occurrenceId);
@@ -213,7 +221,8 @@
     {#if snapshot.blocks.length === 0}
       <div class="empty-card">{copy.emptyBlocks}</div>
     {:else}
-      {#each snapshot.blocks as blk, idx}
+      {#each snapshot.blocks as blk, idx (blk.id)}
+        {@const blockOccurrences = occurrencesByBlock.get(blk.id) ?? []}
         <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']} data-block-id={blk.id}>
           <div class="prose-meta">
             <div class="meta-left">
@@ -304,7 +313,7 @@
             </div>
           {:else}
             <p class="prose-body ipa-text">
-              {#each sliceBlockInlineSpans(blk.rawText, getBlockOccs(blk.id)) as seg}
+              {#each sliceBlockInlineSpans(blk.rawText, blockOccurrences) as seg}
                 {#if seg.kind === 'text'}
                   {seg.text}
                 {:else}
@@ -325,9 +334,9 @@
             </p>
           {/if}
 
-          {#if getBlockOccs(blk.id).length > 0}
+          {#if blockOccurrences.length > 0}
             <div class="occ-strip">
-              {#each getBlockOccs(blk.id) as occ}
+              {#each blockOccurrences as occ}
                 <button
                   type="button"
                   data-occ-pill-id={occ.id}

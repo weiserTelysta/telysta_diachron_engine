@@ -4,6 +4,8 @@
   import GlossaryModal from './components/GlossaryModal.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
   import MorphologyLabPanel from './components/MorphologyLabPanel.svelte';
+  import PassageLocation from './components/PassageLocation.svelte';
+  import { passageRepairOptions } from './lib/inlineSpans';
   import RuleBuilder from './components/RuleBuilder.svelte';
   import SegmentedControl from './components/SegmentedControl.svelte';
   import StatusBadge from './components/StatusBadge.svelte';
@@ -461,6 +463,9 @@
   let bindLexemeId = $state('');
   let bindSenseId = $state('');
   let bindReferentId = $state('');
+  let locationStart = $state<number | null>(null);
+  let bindingSaving = $state(false);
+  let bindingReload = $state(false);
   let extraSenseZh = $state('');
   let extraSenseEn = $state('');
   let extraSenseNote = $state('');
@@ -647,6 +652,19 @@
       ? (snapshot?.occurrences.find((o) => o.id === selectedOccurrenceId) ?? null)
       : null,
   );
+  const repairNeeded = $derived(Boolean(selectedOccurrence && (
+    selectedOccurrence.needsReview || selectedOccurrence.charStart == null || selectedOccurrence.charEnd == null
+  )));
+  const locations = $derived.by(() => {
+    const occ = selectedOccurrence;
+    if (!occ || !snapshot || !repairNeeded) return [];
+    const block = snapshot.blocks.find((b) => b.id === occ.blockId);
+    return block ? passageRepairOptions(block.rawText, occ, snapshot.occurrences) : [];
+  });
+  const chosenLocation = $derived(locations.find((hit) => hit.start === locationStart));
+  const invalidSense = $derived(Boolean(bindSenseId && !snapshot?.senses.some(
+    (sense) => sense.id === bindSenseId && !sense.retired && sense.lexemeId === bindLexemeId,
+  )));
   const selectedLexeme = $derived(
     selectedLexemeId
       ? (snapshot?.lexemes.find((l) => l.id === selectedLexemeId) ?? null)
@@ -776,6 +794,7 @@
   function selectOccurrence(occ: Occurrence) {
     selectedOccurrenceId = occ.id;
     selectedLexemeId = null;
+    locationStart = null;
     bindLexemeId = occ.lexemeId ?? '';
     bindSenseId = occ.senseId ?? '';
     bindReferentId = occ.referentId ?? '';
@@ -829,6 +848,7 @@
     activeSection = 'story';
     selectedOccurrenceId = occ.id;
     selectedLexemeId = null;
+    locationStart = null;
     bindLexemeId = occ.lexemeId ?? '';
     bindSenseId = occ.senseId ?? '';
     bindReferentId = occ.referentId ?? '';
@@ -939,6 +959,19 @@
       !snapshot ||
       snapshot.projectId !== next.projectId ||
       (snapshot.sessionToken ?? 0) !== (next.sessionToken ?? 0);
+    if (switchingProject || next.currentRevision !== snapshot?.currentRevision) {
+      locationStart = null;
+      bindingReload = false;
+      const occ = next.occurrences.find((o) => o.id === selectedOccurrenceId);
+      if (occ) {
+        const old = selectedOccurrence;
+        if (old?.lexemeId !== occ.lexemeId || old?.senseId !== occ.senseId || old?.referentId !== occ.referentId) {
+          bindLexemeId = occ.lexemeId ?? '';
+          bindSenseId = occ.senseId ?? '';
+          bindReferentId = occ.referentId ?? '';
+        }
+      }
+    }
     snapshot = next;
     if (forgeReportMeta && !forgeRootOutcomeUncertain && !forgeRootSubmitting &&
         forgeReportMeta.lexiconRev !== next.currentRevision) {
@@ -1404,35 +1437,42 @@
   }
 
   async function handleSaveBinding() {
-    if (!snapshot || !selectedOccurrence) return;
+    if (!snapshot || !selectedOccurrence || bindingSaving || invalidSense || bindingReload) return;
+    if (repairNeeded && !chosenLocation) return;
+    const session = snapshot.sessionToken;
+    const projectId = snapshot.projectId;
+    const current = () => snapshot?.sessionToken === session && snapshot?.projectId === projectId;
+    const confirmed: Occurrence = {
+      ...selectedOccurrence,
+      ...(chosenLocation && {
+        charStart: chosenLocation.start, charEnd: chosenLocation.end, spellingConfirmed: true,
+      }),
+      lexemeId: bindLexemeId || null,
+      senseId: bindSenseId || null,
+      referentId: bindReferentId || null,
+      needsReview: false,
+    };
+    bindingSaving = true;
+    notice = null;
     try {
-      notice = null;
-      const validSense =
-        bindLexemeId &&
-        bindSenseId &&
-        snapshot.senses.some((s) => s.id === bindSenseId && s.lexemeId === bindLexemeId)
-          ? bindSenseId
-          : null;
       await ipc.commitOperation({
         operationId: generateId('op'),
         expectedRevision: snapshot.currentRevision,
-        summary: `update binding ${selectedOccurrence.surface}`,
-        mutations: [
-          {
-            op: 'upsert_occurrence',
-            data: {
-              ...selectedOccurrence,
-              lexemeId: bindLexemeId || null,
-              senseId: validSense,
-              referentId: bindReferentId || null,
-              needsReview: false,
-            },
-          },
-        ],
+        summary: `update binding ${confirmed.surface}`,
+        mutations: [{ op: 'upsert_occurrence', data: confirmed }],
       });
-      await refreshSnapshot();
+      if (!current()) return;
+      bindingReload = true;
+      const refreshed = await ipc.getSnapshot();
+      if (!current()) return;
+      await applySnapshot(refreshed);
+      if (current()) notice = { tone: 'ok', text: copy.bindSaved };
     } catch (err) {
-      showError(err);
+      if (!current()) return;
+      if (bindingReload) notice = { tone: 'warn', text: copy.bindReload };
+      else showError(err);
+    } finally {
+      bindingSaving = false;
     }
   }
 
@@ -2661,10 +2701,17 @@
                 {/if}
               </div>
 
+              {#if repairNeeded}
+                {#key selectedOccurrence.id}
+                  <PassageLocation {locale} matches={locations} bind:start={locationStart} disabled={bindingSaving || bindingReload} />
+                {/key}
+              {/if}
+
               <label class="insp-field">
                 <span>{copy.bindLexemeLabel}</span>
                 <select
                   class="insp-select"
+                  disabled={bindingSaving || bindingReload}
                   bind:value={bindLexemeId}
                   onchange={() => {
                     if (
@@ -2687,7 +2734,7 @@
               {#if bindLexemeId}
                 <label class="insp-field">
                   <span>{copy.bindSenseLabel}</span>
-                  <select class="insp-select" bind:value={bindSenseId}>
+                  <select class="insp-select" disabled={bindingSaving || bindingReload} bind:value={bindSenseId}>
                     <option value="">{copy.bindUnbound}</option>
                     {#each findSensesForLexeme(bindLexemeId, true) as sense}
                       {#if !sense.retired || sense.id === bindSenseId}
@@ -2700,7 +2747,7 @@
 
               <label class="insp-field">
                 <span>{copy.bindReferentLabel}</span>
-                <select class="insp-select" bind:value={bindReferentId}>
+                <select class="insp-select" disabled={bindingSaving || bindingReload} bind:value={bindReferentId}>
                   <option value="">{copy.bindUnbound}</option>
                   {#each snapshot.referents as ref}
                     <option value={ref.id}>{findReferentLabel(ref.id) ?? ref.id}</option>
@@ -2708,9 +2755,19 @@
                 </select>
               </label>
 
-              <Button variant="primary" size="sm" fullWidth onclick={handleSaveBinding}>
-                {copy.bindSaveBtn}
-              </Button>
+              {#if invalidSense}
+                <div class="binding-hint" role="status">{copy.bindRetired}</div>
+              {/if}
+              {#if bindingReload && !bindingSaving}
+                <Button variant="secondary" size="md" fullWidth onclick={() => refreshSnapshot().catch(showError)}>
+                  {copy.lexRetryRefreshBtn}
+                </Button>
+              {:else}
+                <Button variant="primary" size="md" fullWidth onclick={handleSaveBinding}
+                  disabled={bindingSaving || invalidSense || (repairNeeded && !chosenLocation)}>
+                  {bindingSaving ? copy.bindSaving : repairNeeded ? copy.bindConfirm : copy.bindSaveBtn}
+                </Button>
+              {/if}
 
               <div class="insp-kv">
                 <span>ID</span>
@@ -3277,7 +3334,10 @@
     gap: 6px;
   }
 
+  .binding-hint { color: var(--ink-secondary); font-size: 12px; }
+
   .insp-field {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -3287,7 +3347,9 @@
 
   .insp-select,
   .insp-input {
-    height: var(--h-control-sm);
+    width: 100%;
+    min-width: 0;
+    height: var(--h-control-md);
     padding: 0 8px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline-strong);

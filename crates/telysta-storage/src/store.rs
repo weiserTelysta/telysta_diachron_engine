@@ -262,6 +262,73 @@ struct AuthoritativeState {
     phonology: PhonologyProfile,
 }
 
+/// An explicit repair must point to the confirmed spelling in the current text.
+/// The author may choose a subword, but may not silently claim another binding.
+fn validate_repaired_locations(
+    before: &AuthoritativeState,
+    after: &AuthoritativeState,
+    changes: &[Mutation],
+) -> Result<(), Diagnostic> {
+    if !changes
+        .iter()
+        .any(|m| matches!(m,Mutation::UpsertOccurrence(o) if !o.needs_review))
+    {
+        return Ok(());
+    }
+    let pending: BTreeMap<_, _> = before
+        .occurrences
+        .iter()
+        .filter(|o| o.needs_review || o.char_start.is_none() || o.char_end.is_none())
+        .map(|o| (&o.id, o))
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for o in after.occurrences.iter().filter(|o| !o.needs_review) {
+        let Some(original) = pending.get(&o.id) else {
+            continue;
+        };
+        if *original == o {
+            continue;
+        }
+        let invalid = || {
+            Diagnostic::error(DiagnosticCode::InvalidInput)
+                .with_param("detail", "invalid_passage_location")
+        };
+        let (Some(start), Some(end)) = (o.char_start, o.char_end) else {
+            return Err(invalid());
+        };
+        let block = after
+            .blocks
+            .iter()
+            .find(|b| b.id == o.block_id)
+            .ok_or_else(invalid)?;
+        if o.surface != original.surface
+            || o.block_id != original.block_id
+            || !o.spelling_confirmed
+            || start >= end
+            || (end - start) as usize != o.surface.chars().count()
+            || !block
+                .raw_text
+                .chars()
+                .skip(start as usize)
+                .take((end - start) as usize)
+                .eq(o.surface.chars()) || after.occurrences.iter().any(|other| {
+            other.id != o.id
+                && other.block_id == o.block_id
+                && matches!((other.char_start,other.char_end),(Some(a),Some(b)) if a<end && b>start)
+        }) || o.sense_id.as_ref().is_some_and(|id| {
+            !after
+                .senses
+                .iter()
+                .any(|s| &s.id == id && !s.retired && Some(&s.lexeme_id) == o.lexeme_id.as_ref())
+        }) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
 pub struct ProjectStore {
     path: PathBuf,
     conn: Connection,
@@ -517,11 +584,12 @@ impl ProjectStore {
         )
         .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
 
+        let after_state = read_authoritative_state(&tx)?;
+        validate_repaired_locations(&before_state, &after_state, &req.mutations)?;
         tx.commit()
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         self.passive_checkpoint();
 
-        let after_state = read_authoritative_state(&self.conn)?;
         self.undo_stack.push(UndoEntry {
             before_revision: current_rev,
             after_revision: new_rev.clone(),
