@@ -3,7 +3,9 @@
   import Button from './components/Button.svelte';
   import GlossaryModal from './components/GlossaryModal.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
+  import LexemeEditPanel from './components/LexemeEditPanel.svelte';
   import MorphologyLabPanel from './components/MorphologyLabPanel.svelte';
+  import OccurrenceGuardControls from './components/OccurrenceGuardControls.svelte';
   import PassageLocation from './components/PassageLocation.svelte';
   import { nextEdition } from './lib/editionFolio';
   import { backupName } from './lib/backup';
@@ -31,6 +33,7 @@
   } from './lib/draftController';
   import { RULE_PRESETS } from './lib/ruleBuilder';
   import { createFrozenCommitGuard } from './lib/idempotentSubmit';
+  import { buildUpdateSenseCommitRequest } from './lib/authoringControls';
   import {
     createLeaveGuardCoordinator,
     type LeaveGuardBlockState,
@@ -472,7 +475,13 @@
   let extraSenseEn = $state('');
   let extraSenseNote = $state('');
 
-  // Inline split / merge sense state (`Step 9`)
+  // Inline edit / split / merge state (`Step 9` + `13A1`)
+  let editingLexeme = $state(false);
+  let editingSenseId = $state<string | null>(null);
+  let editSenseZh = $state('');
+  let editSenseEn = $state('');
+  let editSenseReg = $state('');
+  let editSenseNote = $state('');
   let splittingSenseId = $state<string | null>(null);
   let splitFirstText = $state('');
   let splitSecondText = $state('');
@@ -484,6 +493,7 @@
   const EMPTY_LEX_DRAFT: LexemeDraftInput = {
     spelling: '',
     ipa: '',
+    pos: 'noun',
     zh: '',
     en: '',
     register: '',
@@ -806,6 +816,8 @@
   function selectLexeme(lex: Lexeme) {
     selectedLexemeId = lex.id;
     selectedOccurrenceId = null;
+    editingLexeme = false;
+    editingSenseId = null;
     showInspector = true;
   }
 
@@ -1489,7 +1501,47 @@
     }
   }
 
+  function beginEditSense(sense: Sense) {
+    splittingSenseId = null;
+    mergingSenseId = null;
+    if (editingSenseId === sense.id) {
+      editingSenseId = null;
+      return;
+    }
+    editingSenseId = sense.id;
+    editSenseZh = sense.glosses['zh-CN'] ?? '';
+    editSenseEn = sense.glosses.en ?? '';
+    editSenseReg = sense.register ?? '';
+    editSenseNote = sense.semanticNote ?? '';
+  }
+
+  async function confirmEditSense(sense: Sense) {
+    if (!snapshot) return;
+    const req = buildUpdateSenseCommitRequest({
+      operationId: generateId('op'),
+      expectedRevision: snapshot.currentRevision,
+      existing: sense,
+      edits: {
+        zh: editSenseZh,
+        en: editSenseEn,
+        register: editSenseReg,
+        semanticNote: editSenseNote,
+      },
+    });
+    if (!req) return;
+    try {
+      notice = null;
+      await ipc.commitOperation(req);
+      await refreshSnapshot();
+      editingSenseId = null;
+      notice = { tone: 'ok', text: copy.senseEditSavedNotice };
+    } catch (err) {
+      showError(err);
+    }
+  }
+
   function beginSplitSense(sense: Sense) {
+    editingSenseId = null;
     mergingSenseId = null;
     splittingSenseId = splittingSenseId === sense.id ? null : sense.id;
     splitFirstText = sense.glosses[locale] ?? sense.glosses['zh-CN'] ?? sense.glosses.en ?? '';
@@ -1517,6 +1569,7 @@
   }
 
   function beginMergeSense(sense: Sense, siblings: Sense[]) {
+    editingSenseId = null;
     splittingSenseId = null;
     if (mergingSenseId === sense.id) {
       mergingSenseId = null;
@@ -1548,6 +1601,7 @@
       snap.projectId,
       payload.spelling.trim(),
       payload.ipa.trim(),
+      (payload.pos ?? 'noun').trim(),
       payload.zh.trim(),
       payload.en.trim(),
       payload.register.trim(),
@@ -1576,7 +1630,7 @@
                   id: lexId,
                   citationSpelling: payload.spelling.trim(),
                   underlyingIpa: payload.ipa.trim() ? payload.ipa.trim() : null,
-                  pos: 'noun',
+                  pos: (payload.pos ?? 'noun').trim() || 'noun',
                   retired: false,
                   privateNote: payload.privateNote.trim() ? payload.privateNote.trim() : null,
                 },
@@ -2808,6 +2862,25 @@
                 </Button>
               {/if}
 
+              <OccurrenceGuardControls
+                {locale}
+                occurrence={selectedOccurrence}
+                currentRevision={snapshot.currentRevision}
+                watchedPassages={snapshot.watchedPassages}
+                {watchedEvals}
+                canonRules={snapshot.canonRules}
+                boundLexemeUnderlyingIpa={
+                  selectedOccurrence.lexemeId
+                    ? (snapshot.lexemes.find((l) => l.id === selectedOccurrence.lexemeId)?.underlyingIpa ?? null)
+                    : null
+                }
+                onCommitted={async (msg) => {
+                  await refreshSnapshot();
+                  notice = { tone: 'ok', text: msg };
+                }}
+                onError={showError}
+              />
+
               <div class="insp-kv">
                 <span>ID</span>
                 <code>{selectedOccurrence.id.slice(0, 14)}</code>
@@ -2815,14 +2888,39 @@
             </section>
           {:else if selectedLexeme}
             <section class="insp-card highlight-card">
-              <div class="insp-label">{copy.inspectorSelectedLexeme}</div>
+              <div class="insp-head-row">
+                <div class="insp-label">{copy.inspectorSelectedLexeme}</div>
+                <button
+                  type="button"
+                  class="sense-action-link"
+                  onclick={() => (editingLexeme = !editingLexeme)}
+                >
+                  {editingLexeme ? copy.blockCancelBtn : copy.lexEditBtn}
+                </button>
+              </div>
               <div class="insp-hero">{selectedLexeme.citationSpelling}</div>
               <div class="insp-kv">
-                <span>IPA</span>
+                <span>IPA · {copy.posLabel}</span>
                 <span class="ipa-text">
                   {selectedLexeme.underlyingIpa ? `/${selectedLexeme.underlyingIpa}/` : '—'}
+                  {#if selectedLexeme.pos}
+                    · {copy.posLabels[selectedLexeme.pos] ?? selectedLexeme.pos}
+                  {/if}
                 </span>
               </div>
+              {#if editingLexeme}
+                <LexemeEditPanel
+                  {locale}
+                  lexeme={selectedLexeme}
+                  currentRevision={snapshot.currentRevision}
+                  onCommitted={async (msg) => {
+                    await refreshSnapshot();
+                    notice = { tone: 'ok', text: msg };
+                  }}
+                  onError={showError}
+                  onCancel={() => (editingLexeme = false)}
+                />
+              {/if}
               <SegmentedControl
                 options={[
                   { value: 'senses' as const, label: copy.inspTabSenses },
@@ -2853,6 +2951,13 @@
                       <button
                         type="button"
                         class="sense-action-link"
+                        onclick={() => beginEditSense(sense)}
+                      >
+                        {copy.senseEditBtn}
+                      </button>
+                      <button
+                        type="button"
+                        class="sense-action-link"
                         onclick={() => beginSplitSense(sense)}
                       >
                         {copy.senseSplitBtn}
@@ -2876,6 +2981,48 @@
                       </button>
                     </div>
                   </div>
+                  {#if editingSenseId === sense.id}
+                    <div class="sense-inline-op">
+                      <span class="refs-title">{copy.senseEditTitle}</span>
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={editSenseZh}
+                        placeholder={copy.glossZhPlaceholder}
+                      />
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={editSenseEn}
+                        placeholder={copy.glossEnPlaceholder}
+                      />
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={editSenseReg}
+                        placeholder={copy.registerPlaceholder}
+                      />
+                      <input
+                        type="text"
+                        class="insp-input"
+                        bind:value={editSenseNote}
+                        placeholder={copy.semanticNotePlaceholder}
+                      />
+                      <div class="sense-op-btns">
+                        <Button variant="ghost" size="sm" onclick={() => (editingSenseId = null)}>
+                          {copy.blockCancelBtn}
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={!editSenseZh.trim() && !editSenseEn.trim()}
+                          onclick={() => void confirmEditSense(sense)}
+                        >
+                          {copy.senseEditSaveBtn}
+                        </Button>
+                      </div>
+                    </div>
+                  {/if}
                   {#if splittingSenseId === sense.id}
                     <div class="sense-inline-op">
                       <span class="refs-title">{copy.senseSplitTitle}</span>
@@ -3379,6 +3526,13 @@
   .highlight-card {
     border-color: var(--brand-border);
     background: var(--surface-raised);
+  }
+
+  .insp-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .insp-label {

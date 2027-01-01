@@ -19,7 +19,17 @@ export interface VisualRuleConfig {
 }
 
 export interface RulePreset {
-  id: 'intervocalic_voicing' | 'final_stop_loss' | 'diphthong_coalescence' | 'hiatus_glide' | 'final_lengthening';
+  id:
+    | 'intervocalic_voicing'
+    | 'velar_palatalization'
+    | 'intervocalic_lenition'
+    | 'final_devoicing'
+    | 'final_stop_loss'
+    | 'final_apocope'
+    | 'diphthong_coalescence'
+    | 'hiatus_glide'
+    | 'nasal_assimilation'
+    | 'final_lengthening';
   config: VisualRuleConfig;
 }
 
@@ -41,10 +51,62 @@ export const RULE_PRESETS: RulePreset[] = [
     },
   },
   {
+    id: 'velar_palatalization',
+    config: {
+      action: 'replace',
+      target: 'k',
+      replacement: 't͡ʃ',
+      leftKind: 'any',
+      leftLiteral: '',
+      rightKind: 'literal',
+      rightLiteral: 'i',
+      vowels: ['a', 'e', 'i', 'o', 'u'],
+    },
+  },
+  {
+    id: 'intervocalic_lenition',
+    config: {
+      action: 'replace',
+      target: 'b',
+      replacement: 'v',
+      leftKind: 'vowel',
+      leftLiteral: '',
+      rightKind: 'vowel',
+      rightLiteral: '',
+      vowels: ['a', 'e', 'i', 'o', 'u'],
+    },
+  },
+  {
+    id: 'final_devoicing',
+    config: {
+      action: 'replace',
+      target: 'd',
+      replacement: 't',
+      leftKind: 'any',
+      leftLiteral: '',
+      rightKind: 'word_end',
+      rightLiteral: '',
+      vowels: ['a', 'e', 'i', 'o', 'u'],
+    },
+  },
+  {
     id: 'final_stop_loss',
     config: {
       action: 'delete',
       target: 'p',
+      replacement: '',
+      leftKind: 'any',
+      leftLiteral: '',
+      rightKind: 'word_end',
+      rightLiteral: '',
+      vowels: ['a', 'e', 'i', 'o', 'u'],
+    },
+  },
+  {
+    id: 'final_apocope',
+    config: {
+      action: 'delete',
+      target: 'i',
       replacement: '',
       leftKind: 'any',
       leftLiteral: '',
@@ -76,6 +138,19 @@ export const RULE_PRESETS: RulePreset[] = [
       leftLiteral: 'a',
       rightKind: 'literal',
       rightLiteral: 'i',
+      vowels: ['a', 'e', 'i', 'o', 'u'],
+    },
+  },
+  {
+    id: 'nasal_assimilation',
+    config: {
+      action: 'replace',
+      target: 'n',
+      replacement: 'm',
+      leftKind: 'any',
+      leftLiteral: '',
+      rightKind: 'literal',
+      rightLiteral: 'p',
       vowels: ['a', 'e', 'i', 'o', 'u'],
     },
   },

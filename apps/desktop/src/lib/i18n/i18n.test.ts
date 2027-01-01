@@ -61,9 +61,14 @@ describe('bilingual i18n parity, diagnostics, and visual rule builder', () => {
   it('synthesizes valid DSL strings from every visual rule preset', () => {
     const expected: Record<string, string> = {
       intervocalic_voicing: 'p -> b / V _ V',
+      velar_palatalization: 'k -> t͡ʃ / * _ i',
+      intervocalic_lenition: 'b -> v / V _ V',
+      final_devoicing: 'd -> t / * _ #',
       final_stop_loss: 'p -> 0 / * _ #',
+      final_apocope: 'i -> 0 / * _ #',
       diphthong_coalescence: 'a i -> eː / * _ *',
       hiatus_glide: '0 -> j / a _ i',
+      nasal_assimilation: 'n -> m / * _ p',
       final_lengthening: 'a -> a a / * _ #',
     };
     for (const preset of RULE_PRESETS) {

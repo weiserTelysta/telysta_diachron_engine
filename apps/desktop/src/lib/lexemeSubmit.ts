@@ -12,6 +12,7 @@
 export interface LexemeDraftInput {
   spelling: string;
   ipa: string;
+  pos?: string;
   zh: string;
   en: string;
   register: string;

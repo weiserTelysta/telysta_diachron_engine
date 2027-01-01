@@ -22,6 +22,7 @@
     createIpaGuessTracker,
   } from '../lib/formProvenance';
   import type { LexemeDraftInput } from '../lib/lexemeSubmit';
+  import { LEXEME_POS_OPTIONS } from '../lib/authoringControls';
   import {
     createJumpNonceGuard,
     resolvePageForItem,
@@ -502,6 +503,23 @@
     {/if}
 
     <div class="lex-meta-grid">
+      <label class="pos-field">
+        <span>{copy.posLabel}</span>
+        <select
+          id="lex-pos"
+          class="mode-select pos-select"
+          value={draft.pos ?? 'noun'}
+          disabled={Boolean(lockedRevisionId) || outcomeUncertain}
+          onchange={(e) => {
+            draft.pos = (e.currentTarget as HTMLSelectElement).value;
+            onDraftEdited();
+          }}
+        >
+          {#each LEXEME_POS_OPTIONS as opt}
+            <option value={opt}>{copy.posLabels[opt] ?? opt}</option>
+          {/each}
+        </select>
+      </label>
       <TextInput
         id="lex-reg"
         label={copy.registerLabel}
@@ -826,8 +844,23 @@
 
   .lex-meta-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(120px, 0.8fr) repeat(3, minmax(0, 1fr));
     gap: 10px;
+    align-items: end;
+  }
+
+  .pos-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-secondary);
+  }
+
+  .pos-select {
+    width: 100%;
+    height: var(--h-control-md);
   }
 
   .panel-actions {
