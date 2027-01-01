@@ -94,6 +94,12 @@ export const RULE_PRESETS: RulePreset[] = [
   },
 ];
 
+export type VisualFieldError =
+  | 'missing_target'
+  | 'missing_replacement'
+  | 'missing_left_literal'
+  | 'missing_right_literal';
+
 function formatContext(kind: ContextKind, literal: string): string {
   switch (kind) {
     case 'any':
@@ -104,30 +110,99 @@ function formatContext(kind: ContextKind, literal: string): string {
     case 'vowel':
       return 'V';
     case 'literal':
-      return literal.trim() || '*';
+      // U01: NEVER substitute '*' when the author explicitly cleared a literal context box!
+      return literal.trim();
   }
+}
+
+/**
+ * Validate required visual fields BEFORE staging or adoption (`U01`).
+ * Empty required boxes remain empty instead of silently filling defaults (`p`, `b`, `j`, `*`).
+ */
+export function validateVisualConfig(cfg: VisualRuleConfig): VisualFieldError[] {
+  const errors: VisualFieldError[] = [];
+  if (cfg.action !== 'insert' && !cfg.target.trim()) {
+    errors.push('missing_target');
+  }
+  if (cfg.action !== 'delete' && !cfg.replacement.trim()) {
+    errors.push('missing_replacement');
+  }
+  if (cfg.leftKind === 'literal' && !cfg.leftLiteral.trim()) {
+    errors.push('missing_left_literal');
+  }
+  if (cfg.rightKind === 'literal' && !cfg.rightLiteral.trim()) {
+    errors.push('missing_right_literal');
+  }
+  return errors;
 }
 
 export function buildDslFromVisual(cfg: VisualRuleConfig): string {
   const cleanTarget = cfg.target.trim();
   const cleanReplacement = cfg.replacement.trim();
-  let lhs = cleanTarget || 'p';
-  let rhs = cleanReplacement || 'b';
+  let lhs = cleanTarget;
+  let rhs = cleanReplacement;
 
   if (cfg.action === 'delete') {
     rhs = '0';
   } else if (cfg.action === 'insert') {
     lhs = '0';
-    rhs = cleanReplacement || 'j';
-  } else if (cfg.action === 'duplicate') {
-    const unit = cleanTarget || 'a';
-    lhs = unit;
-    rhs = cleanReplacement || `${unit} ${unit}`;
   }
 
   const left = formatContext(cfg.leftKind, cfg.leftLiteral);
   const right = formatContext(cfg.rightKind, cfg.rightLiteral);
   return `${lhs} -> ${rhs} / ${left} _ ${right}`;
+}
+
+/**
+ * Insert an IPA segment at the tracked cursor/selection range (`U10`), preserving clean
+ * single-space token separation and returning the exact post-insert cursor offset.
+ */
+export function insertSegmentAtSelection(
+  current: string,
+  segment: string,
+  selStart: number | null,
+  selEnd: number | null,
+): { value: string; nextCursor: number } {
+  const start = selStart === null ? current.length : Math.max(0, Math.min(selStart, current.length));
+  const end = selEnd === null ? start : Math.max(start, Math.min(selEnd, current.length));
+  const before = current.slice(0, start);
+  const after = current.slice(end);
+  const needSpaceBefore = before.length > 0 && !/\s$/.test(before);
+  const needSpaceAfter = after.length > 0 && !/^\s/.test(after);
+  const prefix = needSpaceBefore ? `${before} ` : before;
+  const inserted = `${prefix}${segment}`;
+  const value = needSpaceAfter ? `${inserted} ${after}` : `${inserted}${after}`;
+  return { value, nextCursor: inserted.length };
+}
+
+export interface DebouncedEvalScheduler {
+  schedule: (fn: () => void) => void;
+  cancel: () => void;
+}
+
+/**
+ * Debounced evaluator scheduler (`P02`): collapses rapid typing bursts into at most one trailing
+ * full-project evaluation and cleanly cancels pending work on unmount or project switch.
+ */
+export function createDebouncedEvalScheduler(delayMs = 150): DebouncedEvalScheduler {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return {
+    schedule(fn: () => void) {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        fn();
+      }, delayMs);
+    },
+    cancel() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+  };
 }
 
 export function tokenizeIpaWord(raw: string): string[] {
@@ -142,6 +217,8 @@ export function tokenizeIpaWord(raw: string): string[] {
 export interface VisualParseResult {
   config: VisualRuleConfig;
   exactVisual: boolean;
+  /** True when raw DSL uses non-visual / parallel / malformed syntax that MUST lock simple visual controls (`U02`). */
+  visualModeLocked: boolean;
   limitation: 'parallel_or_class_syntax' | 'incomplete_or_custom_syntax' | null;
   matchedPresetId: RulePreset['id'] | null;
 }
@@ -200,6 +277,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
       limitation: 'incomplete_or_custom_syntax',
       matchedPresetId: null,
     };
@@ -208,6 +286,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
       limitation: 'parallel_or_class_syntax',
       matchedPresetId: null,
     };
@@ -218,6 +297,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
       limitation: 'incomplete_or_custom_syntax',
       matchedPresetId: null,
     };
@@ -228,6 +308,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
       limitation: 'incomplete_or_custom_syntax',
       matchedPresetId: null,
     };
@@ -235,21 +316,34 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
 
   const lhs = normalizeWhitespace(arrowParts[0]);
   const rhs = normalizeWhitespace(arrowParts[1]);
-  if (!lhs || !rhs) {
-    return {
-      config: fallback,
-      exactVisual: false,
-      limitation: 'incomplete_or_custom_syntax',
-      matchedPresetId: null,
-    };
-  }
-
   const leftParsed = parseContextSide(envParts[0], 'left');
   const rightParsed = parseContextSide(envParts[1], 'right');
   if (!leftParsed || !rightParsed) {
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
+      limitation: 'incomplete_or_custom_syntax',
+      matchedPresetId: null,
+    };
+  }
+
+  if (!lhs || !rhs) {
+    const partialAction: RuleAction =
+      lhs === '0' || lhs === '∅' ? 'insert' : rhs === '0' || rhs === '∅' ? 'delete' : 'replace';
+    return {
+      config: {
+        action: partialAction,
+        target: partialAction === 'insert' ? '' : lhs,
+        replacement: partialAction === 'delete' ? '' : rhs,
+        leftKind: leftParsed.kind,
+        leftLiteral: leftParsed.literal,
+        rightKind: rightParsed.kind,
+        rightLiteral: rightParsed.literal,
+        vowels: [...vowels],
+      },
+      exactVisual: false,
+      visualModeLocked: false,
       limitation: 'incomplete_or_custom_syntax',
       matchedPresetId: null,
     };
@@ -266,6 +360,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
       return {
         config: fallback,
         exactVisual: false,
+        visualModeLocked: true,
         limitation: 'incomplete_or_custom_syntax',
         matchedPresetId: null,
       };
@@ -300,6 +395,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
     return {
       config: fallback,
       exactVisual: false,
+      visualModeLocked: true,
       limitation: 'incomplete_or_custom_syntax',
       matchedPresetId: null,
     };
@@ -315,6 +411,7 @@ export function parseVisualFromDsl(dsl: string, vowels: string[]): VisualParseRe
   return {
     config: parsedConfig,
     exactVisual: true,
+    visualModeLocked: false,
     limitation: null,
     matchedPresetId: matchedPreset,
   };
@@ -538,7 +635,8 @@ export function evaluateAdoptEligibility(
   if (
     report.evaluatedCandidateId !== tempCandidate.id ||
     report.evaluatedCandidateDigest !== tempCandidate.digest ||
-    report.reportId === null
+    !report.reportId ||
+    !report.reportId.trim()
   ) {
     return { allowed: false, reason: 'candidate_mismatch' };
   }

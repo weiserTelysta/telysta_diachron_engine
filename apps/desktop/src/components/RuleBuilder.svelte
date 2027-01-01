@@ -7,7 +7,14 @@
   import StatusBadge from './StatusBadge.svelte';
   import TextInput from './TextInput.svelte';
   import type { DraftControllerStatus } from '../lib/draftController';
-  import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
+  import {
+    formatDiagnostic,
+    formatRuleDetail,
+    interpolate,
+    t,
+    type UiLocale,
+  } from '../lib/i18n';
+  import { createImeGuard } from '../lib/ime';
   import {
     ipc,
     isDiagnostic,
@@ -21,11 +28,14 @@
     collectRequiredCanonAckIds,
     COMMON_CONSONANTS,
     COMMON_VOWELS,
+    createDebouncedEvalScheduler,
     describeRulePlain,
     evaluateAdoptEligibility,
+    insertSegmentAtSelection,
     isDraftAlignedWithCandidate,
     parseVisualFromDsl,
     RULE_PRESETS,
+    validateVisualConfig,
     type CanonAckBinding,
     type ContextKind,
     type RuleAction,
@@ -97,10 +107,15 @@
   });
   let activePresetId = $state<RulePreset['id'] | null>(null);
   let rawDslInput = $state('');
-  let visualExact = $state(true);
+  let visualModeLocked = $state(false);
+  let pendingSwitchToVisual = $state(false);
   let showAdvancedDsl = $state(false);
   let showTechDetails = $state(false);
   let activeField = $state<'target' | 'replacement'>('target');
+  let targetSelection = { start: null as number | null, end: null as number | null };
+  let replacementSelection = { start: null as number | null, end: null as number | null };
+  const imeGuard = createImeGuard();
+  const evalScheduler = createDebouncedEvalScheduler(150);
 
   let extraPronCanon = $state(false);
   let showApaTutorial = $state(false);
@@ -162,15 +177,24 @@
   }
 
   // Sync visual controls whenever session rule draft changes (including tab re-entry!).
-  // Parallel or incomplete syntax sets `visualExact = false` and NEVER clobbers `ruleDsl`.
+  // Parallel/malformed syntax sets `visualModeLocked = true` and locks simple controls (`U02`).
+  // Incomplete visual edits (cleared box in `U01`) preserve the empty field without locking!
   $effect(() => {
     rawDslInput = ruleDsl;
     const parsed = parseVisualFromDsl(ruleDsl, ruleVowels);
-    visualExact = parsed.exactVisual;
+    visualModeLocked = parsed.visualModeLocked;
     activePresetId = parsed.matchedPresetId;
-    if (parsed.exactVisual) {
+    if (!parsed.visualModeLocked) {
+      pendingSwitchToVisual = false;
+      // Preserve explicit `literal` kind when author cleared literal input box (`U01`)
+      const keepLeftLit = config.leftKind === 'literal' && parsed.config.leftKind === 'any' && !config.leftLiteral.trim();
+      const keepRightLit = config.rightKind === 'literal' && parsed.config.rightKind === 'any' && !config.rightLiteral.trim();
       config = {
         ...parsed.config,
+        leftKind: keepLeftLit ? 'literal' : parsed.config.leftKind,
+        leftLiteral: keepLeftLit ? '' : parsed.config.leftLiteral,
+        rightKind: keepRightLit ? 'literal' : parsed.config.rightKind,
+        rightLiteral: keepRightLit ? '' : parsed.config.rightLiteral,
         vowels: [...ruleVowels],
       };
     } else {
@@ -178,6 +202,13 @@
       showAdvancedDsl = true;
     }
   });
+
+  const visualFieldErrors = $derived(visualModeLocked ? [] : validateVisualConfig(config));
+  const effectiveRuleError = $derived(
+    visualFieldErrors.length > 0
+      ? formatRuleDetail(locale, visualFieldErrors[0])
+      : formatRuleDetail(locale, ruleError),
+  );
 
   const candidateAligned = $derived(
     isDraftAlignedWithCandidate(
@@ -195,7 +226,7 @@
       draft: { ruleSource: ruleDsl, vowels: ruleVowels, paused: rulePaused },
       tempCandidate,
       evalLoading,
-      ruleError,
+      ruleError: effectiveRuleError,
       canonAck: canonAckBinding,
       report: projectReport,
     }),
@@ -232,12 +263,16 @@
     });
   }
 
-  function syncDslFromControls() {
+  function syncDslFromControls(forceUnlock = false) {
+    if (visualModeLocked && !forceUnlock) return;
+    pendingSwitchToVisual = false;
     const built = buildDslFromVisual(config);
     emitDraft(built, config.vowels, rulePaused);
   }
 
   function applyPreset(preset: RulePreset) {
+    if (visualModeLocked) return;
+    activePresetId = null;
     activePresetId = preset.id;
     config = {
       ...preset.config,
@@ -247,14 +282,14 @@
   }
 
   function setAction(next: string) {
+    if (visualModeLocked) return;
     activePresetId = null;
     config.action = next as RuleAction;
     if (config.action === 'delete') {
       config.replacement = '';
     } else if (config.action === 'insert') {
       config.target = '';
-      if (!config.replacement) config.replacement = 'j';
-    } else if (config.action === 'duplicate' && config.target) {
+    } else if (config.action === 'duplicate' && config.target.trim()) {
       config.replacement = `${config.target.trim()} ${config.target.trim()}`;
     }
     syncDslFromControls();
@@ -273,16 +308,57 @@
     emitDraft(ruleDsl, nextVowels, rulePaused);
   }
 
+  function trackFieldSelection(field: 'target' | 'replacement', event: Event) {
+    activeField = field;
+    const el = event.currentTarget as HTMLInputElement | null;
+    if (!el) return;
+    const nextSel = { start: el.selectionStart, end: el.selectionEnd };
+    if (field === 'target') {
+      targetSelection = nextSel;
+    } else {
+      replacementSelection = nextSel;
+    }
+  }
+
   function insertSegmentChip(seg: string) {
+    if (visualModeLocked || imeGuard.isComposing()) return;
     activePresetId = null;
+    let targetInputId: string | null = null;
+    let nextCursor = 0;
+
     if (activeField === 'target' && config.action !== 'insert') {
-      config.target = config.target.trim() ? `${config.target.trim()} ${seg}` : seg;
+      const res = insertSegmentAtSelection(
+        config.target,
+        seg,
+        targetSelection.start,
+        targetSelection.end,
+      );
+      config.target = res.value;
+      targetSelection = { start: res.nextCursor, end: res.nextCursor };
+      targetInputId = 'rule-target';
+      nextCursor = res.nextCursor;
     } else if (config.action !== 'delete') {
-      config.replacement = config.replacement.trim()
-        ? `${config.replacement.trim()} ${seg}`
-        : seg;
+      const res = insertSegmentAtSelection(
+        config.replacement,
+        seg,
+        replacementSelection.start,
+        replacementSelection.end,
+      );
+      config.replacement = res.value;
+      replacementSelection = { start: res.nextCursor, end: res.nextCursor };
+      targetInputId = 'rule-result';
+      nextCursor = res.nextCursor;
     }
     syncDslFromControls();
+    if (targetInputId && typeof document !== 'undefined') {
+      queueMicrotask(() => {
+        const el = document.getElementById(targetInputId!) as HTMLInputElement | null;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(nextCursor, nextCursor);
+        }
+      });
+    }
   }
 
   function formatIpa(segments: string[]): string {
@@ -305,27 +381,30 @@
     return copy.sandboxUnchanged;
   }
 
-  // Live pure zero-IO project Formal A vs Candidate B evaluation (Step 6 / 3B01-02)
+  // Live pure zero-IO project Formal A vs Candidate B evaluation with 150ms debounce (`P02`):
+  // - Immediately marks `evalLoading = true` to revoke stale adoption eligibility on keystroke;
+  // - Collapses rapid typing bursts and cancels superseded/unmounted evaluations;
+  // - Does NOT re-trigger on UI locale toggles!
   let evalCounter = 0;
+  let lastEvalProjectKey = '';
   $effect(() => {
     const currentDsl = ruleDsl;
     const currentVowels = [...ruleVowels];
     const currentPauseB = rulePaused;
     const currentExtraPron = extraPronCanon;
     const wantApaTutorial = showApaTutorial;
-    const currentLocale = locale;
     const _rev = currentRevision;
     const _proj = projectId;
     const _candId = tempCandidate?.id ?? null;
     const _candDigest = tempCandidate?.digest ?? null;
-    void _rev;
-    void _proj;
-    void _candId;
-    void _candDigest;
+    const projectKey = `${_proj}|${_rev}|${_candId ?? ''}|${_candDigest ?? ''}`;
+    const immediate = projectKey !== lastEvalProjectKey;
+    lastEvalProjectKey = projectKey;
 
     const seq = ++evalCounter;
     evalLoading = true;
-    void (async () => {
+
+    const runEval = async () => {
       try {
         const nextProject = await ipc.evaluateProjectEvolution({
           ruleSource: currentDsl,
@@ -355,13 +434,26 @@
         }
       } catch (err) {
         if (seq !== evalCounter) return;
-        ruleError = isDiagnostic(err) ? formatDiagnostic(currentLocale, err) : String(err);
+        ruleError = isDiagnostic(err) ? formatDiagnostic(locale, err) : String(err);
       } finally {
         if (seq === evalCounter) {
           evalLoading = false;
         }
       }
-    })();
+    };
+
+    if (immediate) {
+      evalScheduler.cancel();
+      void runEval();
+    } else {
+      evalScheduler.schedule(() => {
+        void runEval();
+      });
+    }
+
+    return () => {
+      evalScheduler.cancel();
+    };
   });
 </script>
 
@@ -379,6 +471,7 @@
         <button
           type="button"
           class={['preset-pill', activePresetId === preset.id && 'active']}
+          disabled={visualModeLocked}
           onclick={() => applyPreset(preset)}
         >
           <Icons name="sparkle" size={13} />
@@ -395,6 +488,7 @@
         options={actionOptions}
         value={config.action}
         ariaLabel={copy.wizardStepAction}
+        disabled={visualModeLocked}
         onchange={setAction}
       />
     </div>
@@ -403,12 +497,19 @@
       <div class="step-label">{copy.wizardStepSegments}</div>
       <div class="seg-inputs">
         {#if config.action !== 'insert'}
-          <div class="seg-field" onclick={() => (activeField = 'target')} role="presentation">
+          <div class="seg-field">
             <TextInput
               id="rule-target"
               label={copy.wizardTargetLabel}
               bind:value={config.target}
               ipa
+              disabled={visualModeLocked}
+              onfocus={(e) => trackFieldSelection('target', e)}
+              onselect={(e) => trackFieldSelection('target', e)}
+              onkeyup={(e) => trackFieldSelection('target', e)}
+              onclick={(e) => trackFieldSelection('target', e)}
+              oncompositionstart={imeGuard.onCompositionStart}
+              oncompositionend={imeGuard.onCompositionEnd}
               oninput={() => {
                 activePresetId = null;
                 syncDslFromControls();
@@ -418,12 +519,19 @@
         {/if}
         <div class="arrow-glyph" aria-hidden="true">→</div>
         {#if config.action !== 'delete'}
-          <div class="seg-field" onclick={() => (activeField = 'replacement')} role="presentation">
+          <div class="seg-field">
             <TextInput
               id="rule-result"
               label={copy.wizardResultLabel}
               bind:value={config.replacement}
               ipa
+              disabled={visualModeLocked}
+              onfocus={(e) => trackFieldSelection('replacement', e)}
+              onselect={(e) => trackFieldSelection('replacement', e)}
+              onkeyup={(e) => trackFieldSelection('replacement', e)}
+              onclick={(e) => trackFieldSelection('replacement', e)}
+              oncompositionstart={imeGuard.onCompositionStart}
+              oncompositionend={imeGuard.onCompositionEnd}
               oninput={() => {
                 activePresetId = null;
                 syncDslFromControls();
@@ -437,7 +545,12 @@
 
       <div class="ipa-palette" aria-label="IPA segment picker">
         {#each COMMON_CONSONANTS as c}
-          <button type="button" class="ipa-chip ipa-text" onclick={() => insertSegmentChip(c)}>
+          <button
+            type="button"
+            class="ipa-chip ipa-text"
+            disabled={visualModeLocked}
+            onclick={() => insertSegmentChip(c)}
+          >
             {c}
           </button>
         {/each}
@@ -453,6 +566,7 @@
             <select
               class="select-control"
               value={config.leftKind}
+              disabled={visualModeLocked}
               onchange={(e) => {
                 activePresetId = null;
                 config.leftKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
@@ -468,6 +582,7 @@
                 type="text"
                 class="literal-input ipa-text"
                 bind:value={config.leftLiteral}
+                disabled={visualModeLocked}
                 placeholder={copy.wizardLiteralPlaceholder}
                 oninput={() => {
                   activePresetId = null;
@@ -486,6 +601,7 @@
             <select
               class="select-control"
               value={config.rightKind}
+              disabled={visualModeLocked}
               onchange={(e) => {
                 activePresetId = null;
                 config.rightKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
@@ -501,6 +617,7 @@
                 type="text"
                 class="literal-input ipa-text"
                 bind:value={config.rightLiteral}
+                disabled={visualModeLocked}
                 placeholder={copy.wizardLiteralPlaceholder}
                 oninput={() => {
                   activePresetId = null;
@@ -570,7 +687,7 @@
         </div>
       </div>
 
-      {#if !visualExact}
+      {#if visualModeLocked}
         <p class="advanced-limit-note">{copy.draftAdvancedOnlyNote}</p>
       {/if}
 
@@ -583,11 +700,37 @@
             mono
             oninput={() => emitDraft(rawDslInput, ruleVowels, rulePaused)}
           />
-          <div class="advanced-actions">
-            <Button variant="tinted" size="sm" onclick={syncDslFromControls}>
-              {copy.wizardApplyVisualBtn}
-            </Button>
-          </div>
+          {#if visualModeLocked}
+            <div class="advanced-actions">
+              {#if !pendingSwitchToVisual}
+                <Button variant="tinted" size="sm" onclick={() => (pendingSwitchToVisual = true)}>
+                  {copy.wizardSwitchToSimpleBtn}
+                </Button>
+              {:else}
+                <div class="switch-confirm-box" role="alert">
+                  <div class="switch-confirm-title">{copy.wizardSwitchConfirmTitle}</div>
+                  <div class="switch-confirm-diff">
+                    <span>{copy.wizardSwitchConfirmFrom}: <code>{ruleDsl}</code></span>
+                    <span>{copy.wizardSwitchConfirmTo}: <code>{buildDslFromVisual(config)}</code></span>
+                  </div>
+                  <div class="switch-confirm-btns">
+                    <Button variant="ghost" size="sm" onclick={() => (pendingSwitchToVisual = false)}>
+                      {copy.wizardSwitchConfirmCancel}
+                    </Button>
+                    <Button variant="danger" size="sm" onclick={() => syncDslFromControls(true)}>
+                      {copy.wizardSwitchConfirmApply}
+                    </Button>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <div class="advanced-actions">
+              <Button variant="tinted" size="sm" onclick={() => syncDslFromControls()}>
+                {copy.wizardApplyVisualBtn}
+              </Button>
+            </div>
+          {/if}
         </div>
       {/if}
 
@@ -599,9 +742,9 @@
         />
       </div>
 
-      {#if ruleError}
+      {#if effectiveRuleError}
         <div class="error-strip" role="alert">
-          <StatusBadge tone="danger" label={ruleError} />
+          <StatusBadge tone="danger" label={effectiveRuleError} />
         </div>
       {/if}
     </div>
@@ -730,7 +873,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={evalLoading || Boolean(ruleError)}
+                disabled={evalLoading || Boolean(effectiveRuleError)}
                 onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
               >
                 {copy.candidateStartBtn}
@@ -745,7 +888,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={evalLoading || Boolean(ruleError)}
+                disabled={evalLoading || Boolean(effectiveRuleError)}
                 onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
               >
                 {copy.candidateUpdateAndReviewBtn}
@@ -1206,6 +1349,48 @@
     font-size: 13px;
     cursor: pointer;
     transition: all var(--dur-micro) ease;
+  }
+
+  .ipa-chip:disabled,
+  .preset-pill:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .switch-confirm-box {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--warn-border, var(--brand-border));
+    background: var(--surface-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .switch-confirm-title {
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .switch-confirm-diff {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--ink-secondary);
+  }
+
+  .switch-confirm-diff code {
+    font-family: var(--font-mono);
+    color: var(--brand-ink);
+  }
+
+  .switch-confirm-btns {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 2px;
   }
 
   .ipa-chip:hover {

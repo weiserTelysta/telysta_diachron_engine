@@ -52,6 +52,7 @@ describe('3BR01 v3 single-step adoption plan UI eligibility guard', () => {
           evaluatedFormalRevision: 'rev_1',
           evaluatedCandidateId: 'cnd_1',
           evaluatedCandidateDigest: 'dig_1',
+          reportId: 'rep_s1_1',
           formalAError: null,
           candidateBError: null,
           evalErrorCount: 0,

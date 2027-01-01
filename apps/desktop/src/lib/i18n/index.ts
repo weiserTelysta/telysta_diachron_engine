@@ -305,7 +305,31 @@ const MESSAGES = {
       '当前项目含多步或非主规则链；v3 仅支持单步试算，已禁用直采以防正式结果与预览不符（原候选 B 已保留）。',
     candidateTechDetailsToggle: '查看技术依据',
     candidateTechDetailsHide: '收起技术依据',
-    draftAdvancedOnlyNote: '当前为平行类、复合环境或未完语法，已原样保留 DSL 文本，不强制覆写。',
+    draftAdvancedOnlyNote: '当前为平行类、复合环境或高级语法，已锁定简易控件以防误覆盖原文。',
+    wizardSwitchToSimpleBtn: '切回简易向导…',
+    wizardSwitchConfirmTitle: '确认将高级规则替换为简易向导内容？',
+    wizardSwitchConfirmFrom: '当前高级原文',
+    wizardSwitchConfirmTo: '替换后简易规则',
+    wizardSwitchConfirmApply: '确认替换',
+    wizardSwitchConfirmCancel: '取消并保留原文',
+    ruleDetails: {
+      multiple_arrows: '这一行包含多个替换箭头 (->)，请拆分为独立音变步骤。',
+      multiple_slashes: '这一行包含多个斜杠 (/)，请只保留一个条件分隔符。',
+      multiple_underscores: '条件环境包含多个下划线 (_)，请只保留一个目标槽位。',
+      reserved_operator_in_rule: '规则左右侧包含保留符号 (_)，请修正语法。',
+      reserved_operator_in_context: '条件环境包含保留符号 (->)，请修正语法。',
+      reserved_operator_in_segment: '音段序列包含保留操作符 (-> / _)，请移除。',
+      mixed_zero_in_sequence: '空位符 0 / ∅ 不能与其他音段混写在同一侧。',
+      empty_rule_side: '规则目标或变化结果为空，请填写音段或选择「脱落 / 插音」。',
+      missing_arrow: '缺少替换箭头 (->)。',
+      missing_slash: '缺少条件分隔斜杠 (/)。',
+      missing_underscore: '缺少条件目标槽位下划线 (_)。',
+      execution_budget_exceeded: '规则输出音段超出安全预算上限（256 音段），已阻断。',
+      missing_target: '请填入目标音段，或切换为「插音」。',
+      missing_replacement: '请填入变化结果，或切换为「脱落」。',
+      missing_left_literal: '已选择指定左侧邻音，请填入具体音段或改选「任意 (*)」。',
+      missing_right_literal: '已选择指定右侧邻音，请填入具体音段或改选「任意 (*)」。',
+    } as Record<string, string>,
     autosaveIdle: '已保存',
     autosavePending: '2 秒后自动保存草稿…',
     autosaveDirty: '有尚未保存的修改',
@@ -770,7 +794,31 @@ const MESSAGES = {
       'This project has a multi-step or non-primary formal chain; v3 supports single-step trial preview only and locks direct adoption to prevent formal/preview mismatch (Temp B preserved).',
     candidateTechDetailsToggle: 'Technical Details',
     candidateTechDetailsHide: 'Hide Technical Details',
-    draftAdvancedOnlyNote: 'Parallel class, comma context, or incomplete syntax — raw DSL preserved verbatim.',
+    draftAdvancedOnlyNote: 'Parallel class, comma context, or advanced syntax — simple controls locked to protect raw DSL.',
+    wizardSwitchToSimpleBtn: 'Switch to Simple Wizard…',
+    wizardSwitchConfirmTitle: 'Replace advanced DSL with simple wizard rule?',
+    wizardSwitchConfirmFrom: 'Current advanced DSL',
+    wizardSwitchConfirmTo: 'Simple wizard rule',
+    wizardSwitchConfirmApply: 'Confirm Replace',
+    wizardSwitchConfirmCancel: 'Cancel & Keep Raw DSL',
+    ruleDetails: {
+      multiple_arrows: 'This line has more than one "->" arrow; split it into separate steps.',
+      multiple_slashes: 'This line has more than one "/" separator; keep only one environment divider.',
+      multiple_underscores: 'Environment has more than one "_" placeholder; keep a single target slot.',
+      reserved_operator_in_rule: 'Reserved operator "_" found inside rule sides.',
+      reserved_operator_in_context: 'Reserved operator "->" found inside environment.',
+      reserved_operator_in_segment: 'Reserved operator (-> / _) cannot be used as a phoneme segment.',
+      mixed_zero_in_sequence: 'Zero marker (0 / ∅) cannot be mixed with other segments on the same side.',
+      empty_rule_side: 'Target or replacement is empty — enter a segment or pick Delete / Insert.',
+      missing_arrow: 'Missing "->" replacement arrow.',
+      missing_slash: 'Missing "/" environment divider.',
+      missing_underscore: 'Missing "_" target slot in environment.',
+      execution_budget_exceeded: 'Output exceeded the 256-segment safety budget and was blocked.',
+      missing_target: 'Enter a target segment, or switch to Insert.',
+      missing_replacement: 'Enter a replacement segment, or switch to Delete.',
+      missing_left_literal: 'Enter a left neighbor segment, or switch to Any (*).',
+      missing_right_literal: 'Enter a right neighbor segment, or switch to Any (*).',
+    } as Record<string, string>,
     autosaveIdle: 'Saved',
     autosavePending: 'Auto-saving draft in 2s…',
     autosaveDirty: 'Unsaved edits',
@@ -969,5 +1017,14 @@ export function interpolate(template: string, params: Record<string, string | nu
 }
 
 export function formatDiagnostic(locale: UiLocale, diag: Diagnostic): string {
+  const detail = diag.params.detail;
+  if (detail && detail in MESSAGES[locale].ruleDetails) {
+    return MESSAGES[locale].ruleDetails[detail];
+  }
   return interpolate(MESSAGES[locale].diag[diag.code], diag.params);
+}
+
+export function formatRuleDetail(locale: UiLocale, detail: string | null | undefined): string | null {
+  if (!detail) return null;
+  return MESSAGES[locale].ruleDetails[detail] ?? detail;
 }

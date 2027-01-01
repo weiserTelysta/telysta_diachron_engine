@@ -8,12 +8,14 @@
     options: SegmentOption[];
     value: string;
     ariaLabel: string;
+    disabled?: boolean;
     onchange?: (value: string) => void;
   }
 
-  let { options, value = $bindable(), ariaLabel, onchange }: Props = $props();
+  let { options, value = $bindable(), ariaLabel, disabled = false, onchange }: Props = $props();
 
   function select(next: string) {
+    if (disabled) return;
     value = next;
     onchange?.(next);
   }
@@ -26,6 +28,7 @@
       role="radio"
       aria-checked={value === opt.value}
       class={['seg-item', value === opt.value && 'active']}
+      {disabled}
       onclick={() => select(opt.value)}
     >
       {opt.label}

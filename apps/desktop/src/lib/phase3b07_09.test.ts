@@ -19,6 +19,7 @@ function baseEligible(): AdoptEligibilityInput {
       evaluatedFormalRevision: 'rev_10',
       evaluatedCandidateId: 'cand_1',
       evaluatedCandidateDigest: 'dig_abc',
+      reportId: 'rep_s1_1',
       formalAError: null,
       candidateBError: null,
       homophonyBaselineIncomplete: false,

@@ -11,6 +11,10 @@
     rows?: number;
     disabled?: boolean;
     oninput?: () => void;
+    onfocus?: (event: FocusEvent) => void;
+    onselect?: (event: Event) => void;
+    onkeyup?: (event: KeyboardEvent) => void;
+    onclick?: (event: MouseEvent) => void;
     onkeydown?: (event: KeyboardEvent) => void;
     oncompositionstart?: () => void;
     oncompositionend?: () => void;
@@ -28,6 +32,10 @@
     rows = 3,
     disabled = false,
     oninput,
+    onfocus,
+    onselect,
+    onkeyup,
+    onclick,
     onkeydown,
     oncompositionstart,
     oncompositionend,
@@ -45,6 +53,10 @@
       {rows}
       {disabled}
       {oninput}
+      {onfocus}
+      {onselect}
+      {onkeyup}
+      {onclick}
       {onkeydown}
       {oncompositionstart}
       {oncompositionend}
@@ -58,6 +70,10 @@
       {placeholder}
       {disabled}
       {oninput}
+      {onfocus}
+      {onselect}
+      {onkeyup}
+      {onclick}
       {onkeydown}
       {oncompositionstart}
       {oncompositionend}

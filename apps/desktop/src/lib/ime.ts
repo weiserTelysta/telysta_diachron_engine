@@ -19,6 +19,7 @@ export interface ImeKeyEventLike {
 export interface ImeGuard {
   onCompositionStart: () => void;
   onCompositionEnd: () => void;
+  isComposing: () => boolean;
   shouldIgnoreEnter: (event: ImeKeyEventLike) => boolean;
   shouldIgnoreEscape: (event: ImeKeyEventLike) => boolean;
   reset: () => void;
@@ -58,6 +59,9 @@ export function createImeGuard(
       composing = false;
       suppressTrailingConfirm = true;
       lastCompositionEndAt = nowFn();
+    },
+    isComposing() {
+      return composing;
     },
     shouldIgnoreEnter(event: ImeKeyEventLike): boolean {
       return shouldIgnoreTrailingKey(event, 'Enter');
