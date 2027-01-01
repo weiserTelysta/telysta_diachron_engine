@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PhonologyPresetPicker from '../components/PhonologyPresetPicker.svelte';
   import Button from '../components/Button.svelte';
   import ChipToggle from '../components/ChipToggle.svelte';
   import Icons from '../components/Icons.svelte';
@@ -125,7 +126,9 @@
   );
   const draftRecipe = $derived(buildWordShapeV2FromDraft(phonologyDraft));
   const fixedLength = $derived(draftRecipe?.enabled ? draftRecipe.fixedSyllableSequence.length : 0);
-  const sylRangeValidationKey = $derived(fixedLength ? null : validateSyllableRange(minSyl, maxSyl));
+  const sylRangeValidationKey = $derived(
+    fixedLength > 6 ? 'invalid_fixed_sequence' : fixedLength ? null : validateSyllableRange(minSyl, maxSyl),
+  );
   let filling = $state(false);
   let generationSeq = 0;
   $effect(() => () => { generationSeq += 1; });
@@ -406,26 +409,23 @@
   <!-- Left Column: Open Phonology Studio (B01) -->
   <section class="studio-card">
     <div class="preset-dropdown-row">
-      <label class="preset-select-wrap">
-        <span class="block-label">{copy.phonPresetSelectLabel}</span>
-        <div class="preset-controls">
-          <select class="seg-select" bind:value={selectedPresetId}>
-            {#each catalog.stylePresets as preset}
-              <option value={preset.id}>
-                {locale === 'zh-CN' ? preset.nameZh : preset.nameEn} ({preset.consonants.length}C · {preset.vowels.length}V)
-              </option>
-            {/each}
-          </select>
-          <Button
-            variant="tinted"
-            size="md"
-            disabled={!selectedPreset}
-            onclick={() => selectedPreset && applyStylePreset(selectedPreset)}
-          >
-            {copy.phonPresetApplyBtn}
-          </Button>
-        </div>
-      </label>
+      <div class="block-label">{copy.phonPresetSelectLabel}</div>
+      <div class="preset-controls">
+        <PhonologyPresetPicker
+          presets={catalog.stylePresets}
+          label={copy.phonPresetSelectLabel}
+          {locale}
+          bind:value={selectedPresetId}
+        />
+        <Button
+          variant="tinted"
+          size="md"
+          disabled={!selectedPreset}
+          onclick={() => selectedPreset && applyStylePreset(selectedPreset)}
+        >
+          {copy.phonPresetApplyBtn}
+        </Button>
+      </div>
       {#if selectedPreset}
         <p class="preset-brief">
           {locale === 'zh-CN' ? selectedPreset.descZh : selectedPreset.descEn}
@@ -625,12 +625,14 @@
                 id="forge-min-syl"
                 class="assign-select syl-select"
                 disabled={fixedLength > 0}
-                value={fixedLength || minSyl}
+                value={fixedLength > 6 ? 0 : fixedLength || minSyl}
                 onchange={(event) => {
-                  if (!fixedLength) minSyl = Number(event.currentTarget.value);
+                  if (fixedLength) event.currentTarget.value = String(fixedLength > 6 ? 0 : fixedLength);
+                  else minSyl = Number(event.currentTarget.value);
                   forgeRangeError = null;
                 }}
               >
+                {#if fixedLength > 6}<option value={0}>—</option>{/if}
                 {#each [1, 2, 3, 4, 5, 6] as n}
                   <option value={n}>{n}</option>
                 {/each}
@@ -643,12 +645,14 @@
                 id="forge-max-syl"
                 class="assign-select syl-select"
                 disabled={fixedLength > 0}
-                value={fixedLength || maxSyl}
+                value={fixedLength > 6 ? 0 : fixedLength || maxSyl}
                 onchange={(event) => {
-                  if (!fixedLength) maxSyl = Number(event.currentTarget.value);
+                  if (fixedLength) event.currentTarget.value = String(fixedLength > 6 ? 0 : fixedLength);
+                  else maxSyl = Number(event.currentTarget.value);
                   forgeRangeError = null;
                 }}
               >
+                {#if fixedLength > 6}<option value={0}>—</option>{/if}
                 {#each [1, 2, 3, 4, 5, 6] as n}
                   <option value={n}>{n}</option>
                 {/each}
@@ -1049,25 +1053,15 @@
     gap: 6px;
   }
 
-  .preset-select-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
   .preset-controls {
     display: flex;
     align-items: center;
-    gap: 8px;
-  }
-
-  .preset-controls .seg-select {
-    flex: 1;
-    min-width: 0;
+    gap: 9px;
   }
 
   .preset-brief {
-    margin: 0;
+    margin: 2px 0 0;
+    text-wrap: pretty;
     font-size: 12px;
     color: var(--ink-muted);
     line-height: 1.5;
@@ -1133,7 +1127,7 @@
     display: grid;
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.2fr);
     gap: 10px;
-    align-items: end;
+    align-items: start;
   }
 
   .attempts-txt {
@@ -1189,15 +1183,26 @@
   }
 
   .assign-select {
+    width: 100%;
     height: var(--h-control-md);
-    padding: 0 10px;
+    min-width: 0;
+    max-width: 100%;
+    appearance: none;
+    cursor: pointer;
+    padding: 0 29px 0 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline-strong);
-    background: var(--surface-elevated);
+    background:
+      linear-gradient(45deg, transparent 44%, var(--ink-secondary) 45% 65%, transparent 66%) right 15px center / 5px 5px no-repeat,
+      linear-gradient(-45deg, transparent 44%, var(--ink-secondary) 45% 65%, transparent 66%) right 11px center / 5px 5px no-repeat,
+      var(--surface-elevated);
     color: var(--ink-primary);
     font-family: var(--font-ui);
     font-size: 13px;
   }
+
+  .assign-select:disabled { cursor: default; background: var(--surface-subtle); }
+  .assign-select:hover:enabled { border-color: var(--brand-ink); }
 
   .scratch-head {
     display: flex;
@@ -1365,9 +1370,10 @@
   }
 
   .syl-select {
+    width: 54px;
     min-width: 54px;
     height: var(--h-control-sm, 32px);
-    padding: 0 6px;
+    padding: 0 23px 0 9px;
   }
 
   .syl-shortcut-row {
@@ -1410,7 +1416,7 @@
     .forge-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .forge-controls > .field-block { grid-column: 1 / -1; }
     .two-col-controls, .v2-recipe-grid { grid-template-columns: minmax(0, 1fr); }
-    .preset-controls, .footer-row, .sample-pills, .lock-banner-actions { flex-wrap: wrap; }
+    .footer-row, .sample-pills, .lock-banner-actions { flex-wrap: wrap; }
   }
 
   @container canvas (max-width: 699px) {
