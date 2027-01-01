@@ -289,6 +289,9 @@ const MESSAGES = {
     candidateComputing: '正在计算最新影响…',
     candidateStale: '内容已修改，请重新核对',
     candidateBlockedError: '存在阻断项，暂不可采纳',
+    candidateV3TrialOnlyBadge: '单步试算（不可直采）',
+    candidateV3TrialOnlyNotice:
+      '当前项目含多步或非主规则链；v3 仅支持单步试算，已禁用直采以防正式结果与预览不符（原候选 B 已保留）。',
     candidateTechDetailsToggle: '查看技术依据',
     candidateTechDetailsHide: '收起技术依据',
     draftAdvancedOnlyNote: '当前为平行类、复合环境或未完语法，已原样保留 DSL 文本，不强制覆写。',
@@ -712,6 +715,9 @@ const MESSAGES = {
     candidateComputing: 'Computing latest impact…',
     candidateStale: 'Content changed; re-evaluation required',
     candidateBlockedError: 'Blocking issue present; adoption locked',
+    candidateV3TrialOnlyBadge: 'Single-step trial only',
+    candidateV3TrialOnlyNotice:
+      'This project has a multi-step or non-primary formal chain; v3 supports single-step trial preview only and locks direct adoption to prevent formal/preview mismatch (Temp B preserved).',
     candidateTechDetailsToggle: 'Technical Details',
     candidateTechDetailsHide: 'Hide Technical Details',
     draftAdvancedOnlyNote: 'Parallel class, comma context, or incomplete syntax — raw DSL preserved verbatim.',

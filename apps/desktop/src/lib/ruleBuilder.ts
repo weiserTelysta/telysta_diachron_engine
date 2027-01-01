@@ -434,6 +434,7 @@ export interface AdoptEligibilityInput {
     homophonyBaselineIncomplete?: boolean;
     evalErrorCount: number;
     needsAnchorReviewCount?: number;
+    v3AdoptionPlan?: { kind: string; reason?: string } | null;
   } | null;
 }
 
@@ -443,6 +444,7 @@ export type AdoptBlockReason =
   | 'computing'
   | 'rule_error'
   | 'no_report'
+  | 'v3_trial_only'
   | 'stale_revision'
   | 'candidate_mismatch'
   | 'needs_anchor_review'
@@ -465,6 +467,9 @@ export function evaluateAdoptEligibility(
   if (evalLoading) return { allowed: false, reason: 'computing' };
   if (ruleError) return { allowed: false, reason: 'rule_error' };
   if (!report) return { allowed: false, reason: 'no_report' };
+  if (report.v3AdoptionPlan?.kind === 'single_step_trial_only') {
+    return { allowed: false, reason: 'v3_trial_only' };
+  }
   if (
     tempCandidate.baseRevision !== currentRevision ||
     report.evaluatedFormalRevision !== currentRevision

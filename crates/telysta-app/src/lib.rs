@@ -10,9 +10,9 @@ use telysta_core::choices::{
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
-    BlockKind, Document, DocumentBlock, Lexeme, Occurrence, PersistedCanonRule,
-    PersistedRuleConfig, ProjectSummary, PublishedEdition, Referent, ReferentKind, Sense,
-    WatchedPassage, WorkingDraft,
+    plan_v3_single_step_adoption, BlockKind, Document, DocumentBlock, Lexeme, Occurrence,
+    PersistedCanonRule, PersistedRuleConfig, ProjectSummary, PublishedEdition, Referent,
+    ReferentKind, Sense, V3AdoptionPlan, WatchedPassage, WorkingDraft,
 };
 use telysta_core::history::{FormationAnchor, HistoricalStage};
 use telysta_core::id::{
@@ -502,6 +502,8 @@ pub struct ProjectEvolutionReport {
     pub canon_deviation_count: usize,
     #[serde(default)]
     pub canon_unknown_count: usize,
+    #[serde(default)]
+    pub v3_adoption_plan: V3AdoptionPlan,
     pub rows: Vec<ProjectEvolutionRow>,
 }
 
@@ -1654,6 +1656,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         canon_checks,
         canon_deviation_count,
         canon_unknown_count,
+        v3_adoption_plan: plan_v3_single_step_adoption(&snap.stage_rules),
         rows,
     }
 }

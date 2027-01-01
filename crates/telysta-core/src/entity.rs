@@ -117,6 +117,41 @@ pub struct PersistedRuleConfig {
     pub active: bool,
 }
 
+/// Explicit v3 single-step adoption plan guaranteeing previewed Candidate B matches the exact
+/// formal chain written on adoption (`3BR01`, `C04`, `C12`, `C21`).
+///
+/// In SQLite `v3`, `temp_candidates` persists one rule and `adopt_temp_candidate` writes
+/// `rul_primary`. Therefore direct v3 adoption is lossless ONLY when Formal A is empty
+/// (`InsertFirstPrimary`) or contains solely `rul_primary` (`UpdateSolePrimary`). Any multi-step
+/// chain or non-primary sole rule is marked `SingleStepTrialOnly` so preview is clearly labeled
+/// and direct adoption is rejected without mutating Formal A or dropping Candidate B.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum V3AdoptionPlan {
+    InsertFirstPrimary,
+    UpdateSolePrimary,
+    SingleStepTrialOnly { reason: String },
+}
+
+impl Default for V3AdoptionPlan {
+    fn default() -> Self {
+        Self::InsertFirstPrimary
+    }
+}
+
+pub fn plan_v3_single_step_adoption(stage_rules: &[PersistedRuleConfig]) -> V3AdoptionPlan {
+    match stage_rules {
+        [] => V3AdoptionPlan::InsertFirstPrimary,
+        [sole] if sole.id.as_str() == "rul_primary" => V3AdoptionPlan::UpdateSolePrimary,
+        [_] => V3AdoptionPlan::SingleStepTrialOnly {
+            reason: "v3_non_primary_sole_rule".into(),
+        },
+        _ => V3AdoptionPlan::SingleStepTrialOnly {
+            reason: "v3_multi_step_formal_chain".into(),
+        },
+    }
+}
+
 /// Persisted exploratory temporary candidate B pinned to a specific formal revision (`A03` / `A06`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -590,6 +590,8 @@
               </strong>
               {#if evalLoading}
                 <StatusBadge tone="compare" label={copy.candidateComputing} />
+              {:else if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
+                <StatusBadge tone="warn" label={copy.candidateV3TrialOnlyBadge} />
               {:else if ruleError || projectReport?.homophonyBaselineIncomplete}
                 <StatusBadge tone="danger" label={copy.candidateBlockedError} />
               {:else if candidateDiverged}
@@ -599,6 +601,9 @@
               {/if}
             </div>
             <p class="review-plain-line">{plainRuleSummary}</p>
+            {#if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
+              <p class="review-diverge-note" role="status">{copy.candidateV3TrialOnlyNotice}</p>
+            {/if}
             {#if candidateDiverged && tempCandidate}
               <p class="review-diverge-note">
                 {interpolate(copy.candidateDivergedBanner, {

@@ -397,6 +397,11 @@ export interface ProjectEvolutionRow {
   secondaryReasons?: string[];
 }
 
+export type V3AdoptionPlan =
+  | { kind: 'insert_first_primary' }
+  | { kind: 'update_sole_primary' }
+  | { kind: 'single_step_trial_only'; reason: string };
+
 export interface ProjectEvolutionReport {
   activeTotal: number;
   changedAVsB: number;
@@ -430,6 +435,7 @@ export interface ProjectEvolutionReport {
   canonChecks?: CanonCheckOutcome[];
   canonDeviationCount?: number;
   canonUnknownCount?: number;
+  v3AdoptionPlan?: V3AdoptionPlan;
   rows: ProjectEvolutionRow[];
 }
 

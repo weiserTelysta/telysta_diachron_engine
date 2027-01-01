@@ -14,9 +14,10 @@ use std::path::{Path, PathBuf};
 use telysta_core::choices::FormAttribute;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{
-    build_edition_folio_v1, BlockKind, Document, DocumentBlock, Lexeme, Occurrence,
-    PersistedCanonRule, PersistedRuleConfig, PersistedTempCandidate, ProjectSummary,
-    PublishedEdition, Referent, ReferentKind, Sense, WatchedPassage, WorkingDraft,
+    build_edition_folio_v1, plan_v3_single_step_adoption, BlockKind, Document, DocumentBlock,
+    Lexeme, Occurrence, PersistedCanonRule, PersistedRuleConfig, PersistedTempCandidate,
+    ProjectSummary, PublishedEdition, Referent, ReferentKind, Sense, V3AdoptionPlan,
+    WatchedPassage, WorkingDraft,
 };
 use telysta_core::id::{
     BlockId, CandidateId, ConstraintId, DocumentId, EditionId, EventId, LexemeId, OccurrenceId,
@@ -806,8 +807,17 @@ impl ProjectStore {
         // 4. Reject illegal/broken rules BEFORE mutating any authoritative table (`C04`, `C10`)
         validate_formal_stage_rule(&candidate.rule_source, &candidate.vowels)?;
 
-        // 5. Snapshot before-state, apply stage rule, advance revision, record receipt & consume candidate atomically
+        // 5. Snapshot before-state and verify v3 single-step adoption plan is lossless (`3BR01`, `R01`).
+        //    Multi-step or non-primary formal chains MUST be rejected without mutating Formal A
+        //    or consuming Candidate B so adopted pronunciation can never diverge from preview.
         let before_state = read_authoritative_state(&tx)?;
+        if let V3AdoptionPlan::SingleStepTrialOnly { reason } =
+            plan_v3_single_step_adoption(&before_state.stage_rules)
+        {
+            return Err(
+                Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", reason)
+            );
+        }
         let new_rev = RevisionId::generate();
         let rule_id = RuleId::new("rul_primary").unwrap();
         let mutation = Mutation::UpsertStageRule(PersistedRuleConfig {
