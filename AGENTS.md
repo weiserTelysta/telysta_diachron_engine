@@ -7,6 +7,7 @@
 > - Live Task & Acceptance Ledger (`V01–M05`, `C01–C34`): [`docs/TASKS.md`](./docs/TASKS.md)
 > - Technical Boundaries & Contracts: [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)
 > - Visual System (`TELYSTA / CAMELLIA`): [`docs/DESIGN_SYSTEM.md`](./docs/DESIGN_SYSTEM.md)
+> - Workstation flows and acceptance (U0–U6): [`docs/WORKSTATION.md`](./docs/WORKSTATION.md)
 > - License Audit Ledger: [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md)
 
 ---
@@ -33,7 +34,7 @@ Every implementation or review agent working in this repository MUST follow thes
 3. **Stacked Small Diffs**: One work package (or sub-slice `≤ 12h`) per focused diff. Prefer TDD: add failing semantic/counterexample tests first, then implement the minimal reversible change.
 4. **Prove-It-Works (Hard Evidence Gate)**: Never claim completion based on "it compiles". Every delivery MUST include:
    - `cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings` + `cargo fmt --all --check`
-   - Frontend typecheck & tests (`apps/desktop`) when UI/IPC is touched
+   - Frontend typecheck & tests (`apps/desktop`) when UI/IPC is touched. Run `npm run check`, `npm test -- --run` and `npm run build`.
    - Deterministic semantic verification (where applicable) & exact test/scenario IDs (`C01..C34`) executed
    - **Docs-as-Code Sync**: Update `docs/guide/zh/` and `docs/guide/en/` for any user-visible behavior and verify runnable doc examples
    - Explicit list of unrun checks (e.g., missing Windows/Linux physical device) and rollback steps
@@ -46,11 +47,11 @@ Every implementation or review agent working in this repository MUST follow thes
 
 ## 2. Task Playbooks (`.agents/playbooks/`)
 
-Pick the matching playbook before starting work:
+Pick the matching playbook before starting work. Section 1 owns the shared checks for all four playbooks. Use the task ledger for status and the workstation plan for UI acceptance. Keep project decisions in these versioned documents so contributors can work without optional personal skills.
 
 | Task Type | Playbook |
 |---|---|
-| Implementing a work package (`F01..M05`) | [`.agents/playbooks/feature-slice.md`](./.agents/playbooks/feature-slice.md) |
+| Implementing a work package or workstation interaction | [`.agents/playbooks/feature-slice.md`](./.agents/playbooks/feature-slice.md) |
 | Fixing a bug or regression | [`.agents/playbooks/bug-root-cause.md`](./.agents/playbooks/bug-root-cause.md) |
 | Refactoring shared types, storage, or architecture | [`.agents/playbooks/refactor-blast-radius.md`](./.agents/playbooks/refactor-blast-radius.md) |
 | Independent blind review / counterexample audit | [`.agents/playbooks/linguistic-review.md`](./.agents/playbooks/linguistic-review.md) |

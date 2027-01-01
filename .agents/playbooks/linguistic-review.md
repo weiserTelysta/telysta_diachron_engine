@@ -22,4 +22,5 @@ Use this playbook when acting as the **Independent Reviewer Model** (read-only r
 Deliver a concise findings table:
 - `Severity (P0/P1/P2)` | `Scenario / Invariant` | `Repro Steps` | `Expected vs. Observed` | `Recommended Action`
 - Explicitly state which checks were **actually run** vs. **not run**. Never count "model agreement" or "compiled cleanly" as behavioral proof.
-- Escalate any spec ambiguity or scope trade-off directly to the project lead.
+- For sound changes, compare the exact eligible spans and the fate of old homophones. Separate phonetic observation, historical reconstruction and author-supplied probability. Check the [evidence index](../../docs/CHANGE_EVIDENCE.md) after deriving expectations.
+- Escalate unresolved specification or scope decisions to the project lead.
