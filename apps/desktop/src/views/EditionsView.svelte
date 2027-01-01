@@ -10,10 +10,11 @@
     locale: UiLocale;
     editions: PublishedEdition[];
     onPublish: () => void;
+    backupBusy: boolean;
     onExportBackup: () => void;
   }
 
-  let { locale, editions, onPublish, onExportBackup }: Props = $props();
+  let { locale, editions, onPublish, backupBusy, onExportBackup }: Props = $props();
 
   const copy = $derived(t(locale));
   let viewingEdition = $state<PublishedEdition | null>(null);
@@ -128,9 +129,9 @@
     <article class="action-panel">
       <h2 class="panel-title">{copy.editionsBackupCard}</h2>
       <p class="panel-desc">{copy.editionsBackupDesc}</p>
-      <Button variant="tinted" onclick={onExportBackup}>
+      <Button variant="tinted" disabled={backupBusy} onclick={onExportBackup}>
         <Icons name="download" size={14} />
-        <span>{copy.topbarBackup}</span>
+        <span>{backupBusy ? copy.backupBusy : copy.topbarBackup}</span>
       </Button>
     </article>
   </div>

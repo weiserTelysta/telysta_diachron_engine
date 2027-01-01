@@ -721,7 +721,7 @@ impl ProjectStore {
     }
 
     /// Exports a verified, self-contained single-file `.telysta` snapshot via
-    /// `VACUUM INTO <temp>` -> integrity & summary check -> atomic replace (`C13`, `C19`).
+    /// `VACUUM INTO` -> integrity, summary & E1 checks -> no-replace publication (`C13`, `C19`).
     pub fn export_standalone_backup(
         &self,
         dest: impl AsRef<Path>,

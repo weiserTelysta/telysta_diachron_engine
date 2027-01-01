@@ -5,6 +5,7 @@
   import Icons, { type IconName } from './components/Icons.svelte';
   import MorphologyLabPanel from './components/MorphologyLabPanel.svelte';
   import PassageLocation from './components/PassageLocation.svelte';
+  import { backupName } from './lib/backup';
   import { passageRepairOptions } from './lib/inlineSpans';
   import RuleBuilder from './components/RuleBuilder.svelte';
   import SegmentedControl from './components/SegmentedControl.svelte';
@@ -2222,13 +2223,19 @@
     }
   }
 
+  let backupBusy = $state(false);
+
   async function handleExportBackup() {
-    if (!snapshot) return;
+    if (!snapshot || backupBusy) return;
+    const { projectId, sessionToken, name } = snapshot;
+    const current = () => snapshot?.projectId === projectId && snapshot?.sessionToken === sessionToken;
+    backupBusy = true;
     try {
+      const dest = await pickSaveProjectPath(backupName(name), copy.topbarBackup);
+      if (!dest || !current()) return;
       notice = null;
-      const dest = await pickSaveProjectPath(`${snapshot.name}_backup`, copy.topbarBackup);
-      if (!dest) return;
       const summary = await ipc.exportBackup(dest);
+      if (!current() || summary.projectId !== projectId) return;
       notice = {
         tone: 'ok',
         text: interpolate(copy.noticeBackupOk, {
@@ -2237,7 +2244,14 @@
         }),
       };
     } catch (err) {
-      showError(err);
+      // A failed export does not change the original project's save status.
+      if (current()) notice = {
+        tone: 'danger',
+        text: isDiagnostic(err) && err.params.detail?.startsWith('backup_')
+          ? formatDiagnostic(locale, err) : copy.ruleDetails.backup_failed,
+      };
+    } finally {
+      backupBusy = false;
     }
   }
 
@@ -2423,9 +2437,9 @@
   {/if}
 
   {#if notice}
-    <div class="toast-float" role="alert">
-      <StatusBadge tone={notice.tone} label={notice.text} />
-      <button type="button" class="toast-close" onclick={() => (notice = null)} aria-label="Dismiss">
+    <div class="toast-float" role={notice.tone === 'danger' ? 'alert' : 'status'}>
+      <span class={['notice-text', notice.tone]}>{notice.text}</span>
+      <button type="button" class="toast-close" onclick={() => (notice = null)} aria-label={copy.dismissNotice}>
         <Icons name="close" size={14} />
       </button>
     </div>
@@ -2671,6 +2685,7 @@
             {locale}
             editions={snapshot.editions}
             onPublish={handlePublishEdition}
+            {backupBusy}
             onExportBackup={handleExportBackup}
           />
         {/if}
@@ -3097,6 +3112,20 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
   }
+
+  .notice-text {
+    min-width: 0;
+    max-width: min(44ch, calc(100vw - 116px));
+    max-height: 34vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    padding-inline-start: 10px;
+    border-inline-start: 3px solid var(--status-ok);
+  }
+
+  .notice-text.warn { border-color: var(--status-warn); }
+  .notice-text.danger { border-color: var(--status-danger); }
 
   .toast-close {
     border: none;
