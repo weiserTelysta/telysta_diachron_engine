@@ -417,6 +417,7 @@ export interface ProjectEvolutionRow {
   changedIndicesB: number[];
   nonMatchReasonB: NonMatchReason | null;
   occurrenceCount: number;
+  stepsA?: StepResult[];
   stepsB?: StepResult[];
   inNewHomophonyGroup?: boolean;
   anchorResolution?: AnchorResolutionNote;

@@ -164,6 +164,92 @@ pub struct EntryEvaluation {
     pub changed_indices_summary: Vec<usize>,
 }
 
+/// Trace each output segment of a multi-step derivation back to its original underlying segment
+/// indices (`U07`, `02-音变与工程评审.md`). Epenthetic segments carry an empty origin set `[]`,
+/// coalesced segments carry the sorted union of their source origins, and deleted segments leave
+/// no output position while marking their source origins as changed.
+pub fn trace_underlying_origins(steps: &[StepResult], underlying_len: usize) -> Vec<Vec<usize>> {
+    let mut current_origins: Vec<Vec<usize>> = (0..underlying_len).map(|i| vec![i]).collect();
+
+    for step in steps {
+        if step.correspondences.is_empty() {
+            if step.output.len() == current_origins.len() {
+                continue;
+            }
+            current_origins = (0..step.output.len()).map(|_| Vec::new()).collect();
+            continue;
+        }
+        let mut next_origins: Vec<Vec<usize>> = vec![Vec::new(); step.output.len()];
+        for corr in &step.correspondences {
+            let mut merged = BTreeSet::new();
+            for &in_pos in &corr.input_positions {
+                if let Some(orig) = current_origins.get(in_pos) {
+                    merged.extend(orig.iter().copied());
+                }
+            }
+            let merged_vec: Vec<usize> = merged.into_iter().collect();
+            for &out_pos in &corr.output_positions {
+                if let Some(slot) = next_origins.get_mut(out_pos) {
+                    *slot = merged_vec.clone();
+                }
+            }
+        }
+        current_origins = next_origins;
+    }
+
+    current_origins
+}
+
+/// Compute the sorted set of ORIGINAL underlying segment indices mutated, deleted, coalesced,
+/// or expanded across a multi-step derivation (`U07`). Unlike merging raw step-local
+/// `changed_input_indices`, this stays accurate after earlier insertions or deletions shift
+/// positions (e.g. `aki -> ajki -> ajgi` reports underlying index `1` (`k`), not step-local `2`).
+pub fn compute_underlying_changed_indices(
+    steps: &[StepResult],
+    underlying_len: usize,
+) -> Vec<usize> {
+    let mut current_origins: Vec<Vec<usize>> = (0..underlying_len).map(|i| vec![i]).collect();
+    let mut changed_underlying = BTreeSet::new();
+
+    for step in steps {
+        if step.correspondences.is_empty() {
+            for &idx in &step.changed_input_indices {
+                if let Some(orig) = current_origins.get(idx) {
+                    changed_underlying.extend(orig.iter().copied());
+                }
+            }
+            if step.output.len() != current_origins.len() {
+                current_origins = (0..step.output.len()).map(|_| Vec::new()).collect();
+            }
+            continue;
+        }
+
+        let mut next_origins: Vec<Vec<usize>> = vec![Vec::new(); step.output.len()];
+        for corr in &step.correspondences {
+            let mut merged = BTreeSet::new();
+            for &in_pos in &corr.input_positions {
+                if let Some(orig) = current_origins.get(in_pos) {
+                    merged.extend(orig.iter().copied());
+                }
+            }
+            if corr.kind != crate::sound_change::CorrespondenceKind::Preserved
+                && corr.kind != crate::sound_change::CorrespondenceKind::Epenthetic
+            {
+                changed_underlying.extend(merged.iter().copied());
+            }
+            let merged_vec: Vec<usize> = merged.into_iter().collect();
+            for &out_pos in &corr.output_positions {
+                if let Some(slot) = next_origins.get_mut(out_pos) {
+                    *slot = merged_vec.clone();
+                }
+            }
+        }
+        current_origins = next_origins;
+    }
+
+    changed_underlying.into_iter().collect()
+}
+
 /// Evaluate a single entry in `stage` under `variant` and `choices`.
 /// Notice that `entry_order` is intentionally absent from the function signature so insertion order
 /// can NEVER influence linguistic derivation (`C02` / `V02`).
@@ -187,9 +273,10 @@ pub fn evaluate_entry_in_stage(
     };
 
     let mut steps = Vec::new();
-    let mut changed_set = BTreeSet::new();
+    let mut base_underlying_len = 0usize;
 
     let predicted_pronunciation = if let Some(mut current) = initial_pron {
+        base_underlying_len = current.len();
         if applicable.len() > MAX_CHAIN_STEPS {
             return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
                 .with_param("detail", "execution_budget_exceeded")
@@ -217,9 +304,6 @@ pub fn evaluate_entry_in_stage(
             }
             if let Some(rule) = variant.active_rule_for_event(evt_id) {
                 let res = rule.apply_bounded(&current, MAX_OUTPUT_SEGMENTS)?;
-                for &idx in &res.changed_input_indices {
-                    changed_set.insert(idx);
-                }
                 current = res.output.clone();
                 steps.push(res);
             }
@@ -228,6 +312,8 @@ pub fn evaluate_entry_in_stage(
     } else {
         None
     };
+
+    let changed_indices_summary = compute_underlying_changed_indices(&steps, base_underlying_len);
 
     let spelling =
         match choices.resolve_display_override(lexeme_id, &stage.id, FormAttribute::Spelling) {
@@ -250,7 +336,7 @@ pub fn evaluate_entry_in_stage(
         predicted_pronunciation,
         displayed_pronunciation,
         steps,
-        changed_indices_summary: changed_set.into_iter().collect(),
+        changed_indices_summary,
     })
 }
 

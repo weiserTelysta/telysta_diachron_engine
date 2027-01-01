@@ -392,8 +392,8 @@ pub struct HomophonyMember {
 pub struct HomophonyGroupDiff {
     pub pronunciation: String,
     pub members: Vec<HomophonyMember>,
-    /// Number of unordered lexeme pairs in this B group that did NOT share a pronunciation in Formal A.
-    pub new_pair_count: usize,
+    /// Number of unordered lexeme pairs in this B group that did NOT share a pronunciation in Formal A (`P01`).
+    pub new_pair_count: u64,
     /// True if at least one member lacked a complete Formal A baseline pronunciation.
     pub baseline_incomplete: bool,
 }
@@ -438,6 +438,9 @@ pub struct ProjectEvolutionRow {
     pub changed_indices_b: Vec<usize>,
     pub non_match_reason_b: Option<NonMatchReason>,
     pub occurrence_count: usize,
+    /// Per-step derivation trace in Formal A (ordered matching Formal A active chain, `U07`).
+    #[serde(default)]
+    pub steps_a: Vec<StepResult>,
     /// Per-step derivation trace in Candidate B (ordered matching Candidate B active chain).
     #[serde(default)]
     pub steps_b: Vec<StepResult>,
@@ -510,7 +513,7 @@ pub struct ProjectEvolutionReport {
     #[serde(default)]
     pub new_homophony_group_count: usize,
     #[serde(default)]
-    pub new_homophony_pair_count: usize,
+    pub new_homophony_pair_count: u64,
     #[serde(default)]
     pub homophony_evaluated_count: usize,
     #[serde(default)]
@@ -1333,6 +1336,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                 changed_indices_b: Vec::new(),
                 non_match_reason_b: None,
                 occurrence_count,
+                steps_a: Vec::new(),
                 steps_b,
                 in_new_homophony_group: false,
                 anchor_resolution: anchor_note,
@@ -1366,6 +1370,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
                 changed_indices_b: Vec::new(),
                 non_match_reason_b: None,
                 occurrence_count,
+                steps_a: Vec::new(),
                 steps_b: Vec::new(),
                 in_new_homophony_group: false,
                 anchor_resolution: anchor_note,
@@ -1375,31 +1380,32 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         }
 
         // Formal A evaluation using the exact resolved bilateral anchor.
-        let (formal_a_segments, formal_a_entry_err) = if let Some(err) = ctx.formal_a_error.as_ref()
-        {
-            (None, Some(err.clone()))
-        } else {
-            match evaluate_entry_in_stage(
-                &lex.id,
-                &lex.citation_spelling,
-                Some(&underlying_segments),
-                &anchor,
-                &ctx.stage_a,
-                &ctx.variant_a,
-                &choices,
-            ) {
-                Ok(res) => (res.predicted_pronunciation, None),
-                Err(diag) => (
-                    None,
-                    Some(
-                        diag.params
-                            .get("detail")
-                            .cloned()
-                            .unwrap_or_else(|| "eval_error".into()),
+        let (formal_a_segments, steps_a, formal_a_entry_err) =
+            if let Some(err) = ctx.formal_a_error.as_ref() {
+                (None, Vec::new(), Some(err.clone()))
+            } else {
+                match evaluate_entry_in_stage(
+                    &lex.id,
+                    &lex.citation_spelling,
+                    Some(&underlying_segments),
+                    &anchor,
+                    &ctx.stage_a,
+                    &ctx.variant_a,
+                    &choices,
+                ) {
+                    Ok(res) => (res.predicted_pronunciation, res.steps, None),
+                    Err(diag) => (
+                        None,
+                        Vec::new(),
+                        Some(
+                            diag.params
+                                .get("detail")
+                                .cloned()
+                                .unwrap_or_else(|| "eval_error".into()),
+                        ),
                     ),
-                ),
-            }
-        };
+                }
+            };
 
         // Candidate B evaluation (honoring FormationAnchor, step traces, and execution budget).
         let (
@@ -1514,6 +1520,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
             changed_indices_b,
             non_match_reason_b,
             occurrence_count,
+            steps_a,
             steps_b,
             in_new_homophony_group: false,
             anchor_resolution: anchor_note,
@@ -1575,31 +1582,25 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
             if indices.len() < 2 {
                 continue;
             }
-            let mut new_pair_count = 0usize;
+            // O(m log k) exact new-pair counting (`P01`): for each known Formal A reading,
+            // it forms `known - same_a` new pairs with previously seen known readings.
+            let mut new_pair_count: u64 = 0;
             let mut group_incomplete = false;
-            for i in 0..indices.len() {
-                let a_i = rows[indices[i]]
+            let mut known: u64 = 0;
+            let mut by_a: BTreeMap<String, u64> = BTreeMap::new();
+            for &idx in &indices {
+                if let Some(a) = rows[idx]
                     .formal_a_segments
                     .as_ref()
                     .filter(|s| !s.is_empty())
-                    .map(|s| s.join(" "));
-                for j in (i + 1)..indices.len() {
-                    let a_j = rows[indices[j]]
-                        .formal_a_segments
-                        .as_ref()
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.join(" "));
-                    match (&a_i, &a_j) {
-                        (Some(left), Some(right)) => {
-                            if left != right {
-                                new_pair_count += 1;
-                            }
-                        }
-                        _ => {
-                            group_incomplete = true;
-                            homophony_baseline_incomplete = true;
-                        }
-                    }
+                {
+                    let seen = by_a.entry(a.join(" ")).or_default();
+                    new_pair_count = new_pair_count.saturating_add(known - *seen);
+                    *seen += 1;
+                    known += 1;
+                } else {
+                    group_incomplete = true;
+                    homophony_baseline_incomplete = true;
                 }
             }
             if new_pair_count > 0 || group_incomplete {
@@ -1648,7 +1649,9 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         .iter()
         .filter(|g| g.new_pair_count > 0)
         .count();
-    let new_homophony_pair_count: usize = homophony_groups.iter().map(|g| g.new_pair_count).sum();
+    let new_homophony_pair_count: u64 = homophony_groups
+        .iter()
+        .fold(0u64, |acc, g| acc.saturating_add(g.new_pair_count));
 
     // 4. Single-context watched passages & Canon constraint checks (`3B07`):
     //    guaranteed to evaluate the EXACT SAME Candidate B override / staged candidate!

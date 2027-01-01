@@ -54,6 +54,10 @@
     hasRecoverableDraft?: boolean;
     tempCandidate: PersistedTempCandidate | null;
     adoptedRefreshLockRev?: string | null;
+    evoFilter?: 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
+    evoExpandedLexemeId?: string | null;
+    evoPage?: number;
+    evoPageSize?: number;
     onDraftChange: (next: { ruleSource: string; vowels: string[]; paused: boolean }) => void;
     onSaveDraftNow: () => void;
     onRetryDraftSave: () => void;
@@ -84,6 +88,10 @@
     hasRecoverableDraft = false,
     tempCandidate,
     adoptedRefreshLockRev = null,
+    evoFilter = $bindable<'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review'>('all'),
+    evoExpandedLexemeId = $bindable<string | null>(null),
+    evoPage = $bindable(1),
+    evoPageSize = $bindable(25),
     onDraftChange,
     onSaveDraftNow,
     onRetryDraftSave,
@@ -1003,6 +1011,10 @@
       report={projectReport}
       loading={evalLoading}
       error={ruleError}
+      bind:activeFilter={evoFilter}
+      bind:expandedLexemeId={evoExpandedLexemeId}
+      bind:page={evoPage}
+      bind:pageSize={evoPageSize}
       {onJumpToLexeme}
       {onGoToForge}
       {onGoToLexicon}

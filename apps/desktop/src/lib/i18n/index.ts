@@ -524,7 +524,7 @@ const MESSAGES = {
       deleted: '删除',
       epenthetic: '插音',
       coalesced: '融合',
-      duplicated: '复制',
+      duplicated: '一段变多段',
     } satisfies Record<CorrespondenceKind, string>,
     canonStatus: {
       pass: '通过',
@@ -1045,7 +1045,7 @@ const MESSAGES = {
       deleted: 'Deleted',
       epenthetic: 'Inserted',
       coalesced: 'Coalesced',
-      duplicated: 'Duplicated',
+      duplicated: '1-to-many',
     } satisfies Record<CorrespondenceKind, string>,
     canonStatus: {
       pass: 'Pass',

@@ -1,17 +1,22 @@
 <script lang="ts">
   import Button from './Button.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import { alignFormalAVsCandidateB } from '../lib/diffAlignment';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
   import type { ProjectEvolutionReport, ProjectEvolutionRow } from '../lib/ipc';
   import { paginateItems } from '../lib/lexiconQuery';
 
-  type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
+  export type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
 
   interface Props {
     locale: UiLocale;
     report: ProjectEvolutionReport | null;
     loading?: boolean;
     error?: string | null;
+    activeFilter?: DiffFilter;
+    expandedLexemeId?: string | null;
+    page?: number;
+    pageSize?: number;
     onJumpToLexeme?: (lexemeId: string) => void;
     onGoToForge?: () => void;
     onGoToLexicon?: () => void;
@@ -22,17 +27,16 @@
     report,
     loading = false,
     error = null,
+    activeFilter = $bindable<DiffFilter>('all'),
+    expandedLexemeId = $bindable<string | null>(null),
+    page = $bindable(1),
+    pageSize = $bindable(25),
     onJumpToLexeme,
     onGoToForge,
     onGoToLexicon,
   }: Props = $props();
 
   const copy = $derived(t(locale));
-
-  let activeFilter = $state<DiffFilter>('all');
-  let expandedLexemeId = $state<string | null>(null);
-  let page = $state(1);
-  let pageSize = $state(25);
 
   const filteredRows = $derived.by(() => {
     const rows = report?.rows ?? [];
@@ -49,6 +53,13 @@
   });
 
   const pageSlice = $derived(paginateItems(filteredRows, page, pageSize));
+  const alignmentsByLexeme = $derived.by(() => {
+    const map = new Map<string, ReturnType<typeof alignFormalAVsCandidateB>>();
+    for (const row of pageSlice.items) {
+      map.set(row.lexemeId, alignFormalAVsCandidateB(row));
+    }
+    return map;
+  });
 
   $effect(() => {
     if (page > pageSlice.totalPages) {
@@ -90,11 +101,8 @@
     return copy.sandboxUnchanged;
   }
 
-  function segmentChanged(row: ProjectEvolutionRow, idx: number): boolean {
-    if (!row.differsAVsB) return false;
-    const a = row.formalASegments ?? [];
-    const b = row.candidateBSegments ?? [];
-    return a[idx] !== b[idx];
+  function rowAlignment(row: ProjectEvolutionRow) {
+    return alignmentsByLexeme.get(row.lexemeId) ?? alignFormalAVsCandidateB(row);
   }
 </script>
 
@@ -227,7 +235,12 @@
                 {:else if row.candidateBSegments}
                   <span class="ipa-seg-wrap">
                     /{#each row.candidateBSegments as seg, idx}<span
-                        class={['ipa-seg', segmentChanged(row, idx) && 'seg-changed']}
+                        class={[
+                          'ipa-seg',
+                          rowAlignment(row).aligned &&
+                            rowAlignment(row).candidateBChangedMask[idx] &&
+                            'seg-changed',
+                        ]}
                       >{seg}</span>{/each}/
                   </span>
                 {:else}
@@ -261,6 +274,27 @@
                           : copy.evoMissingIpa}
                       </span>
                     </div>
+                    {#if rowAlignment(row).aligned && rowAlignment(row).slots.length > 0}
+                      <div class="detail-kv">
+                        <span>A ↔ B</span>
+                        <span class="aligned-slots ipa-text">
+                          {#each rowAlignment(row).slots as slot}
+                            <span
+                              class={[
+                                'slot-chip',
+                                slot.kind === 'deleted_in_b' && 'slot-del',
+                                slot.kind === 'inserted_in_b' && 'slot-ins',
+                                slot.kind === 'changed' && 'slot-chg',
+                              ]}
+                            >
+                              {slot.underlyingSegment ?? '∅'} →
+                              {slot.formalASegments.length > 0 ? slot.formalASegments.join('') : '∅'} /
+                              {slot.candidateBSegments.length > 0 ? slot.candidateBSegments.join('') : '∅'}
+                            </span>
+                          {/each}
+                        </span>
+                      </div>
+                    {/if}
                     <div class="detail-kv">
                       <span>{copy.evoDetailTrace}</span>
                       <span>{rowReason(row)}</span>
@@ -620,5 +654,40 @@
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+  }
+
+  .aligned-slots {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .slot-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--hairline-subtle);
+    background: var(--surface-canvas);
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .slot-chip.slot-chg {
+    border-color: var(--compare-border, var(--brand-border));
+    background: var(--compare-bg, var(--brand-wash));
+    color: var(--ink-primary);
+  }
+
+  .slot-chip.slot-del {
+    border-color: color-mix(in srgb, var(--status-danger) 40%, transparent);
+    background: var(--status-danger-bg);
+    color: var(--ink-primary);
+  }
+
+  .slot-chip.slot-ins {
+    border-color: color-mix(in srgb, var(--status-ok) 40%, transparent);
+    background: var(--status-ok-bg);
+    color: var(--ink-primary);
   }
 </style>

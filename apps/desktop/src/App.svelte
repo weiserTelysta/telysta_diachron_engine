@@ -513,6 +513,12 @@
   let editBlockOutcomeUncertain = $state(false);
   const editBlockCommitGuard = createFrozenCommitGuard<UpdateBlockTextRequest>();
 
+  // Session-lifted EvolutionDiffTable filter/page/expanded state (`U09` — preserved across Lexicon/Story jumps!)
+  let evoFilter = $state<'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review'>('all');
+  let evoExpandedLexemeId = $state<string | null>(null);
+  let evoPage = $state(1);
+  let evoPageSize = $state(25);
+
   // Session-lifted Phonology Draft, Root Forge & Instant Scratchpad state (`3BR05`, `3BR13` / `U06`)
   let phonologyDraft = $state<PhonologyDraftState | null>(null);
   let forgeSeedStr = $state('42');
@@ -567,6 +573,11 @@
     editBlockLockedRev = null;
     editBlockOutcomeUncertain = false;
     editBlockCommitGuard.bindScope(`${scopePrefix}:edit_block`);
+
+    evoFilter = 'all';
+    evoExpandedLexemeId = null;
+    evoPage = 1;
+    evoPageSize = 25;
 
     forgeSeedStr = '42';
     forgeGenCountStr = '18';
@@ -2554,6 +2565,10 @@
             hasRecoverableDraft={Boolean(recoverableRuleDraft)}
             tempCandidate={snapshot.tempCandidate}
             {adoptedRefreshLockRev}
+            bind:evoFilter
+            bind:evoExpandedLexemeId
+            bind:evoPage
+            bind:evoPageSize
             onDraftChange={updateSessionRuleDraft}
             onSaveDraftNow={() => void handleManualSaveRuleDraft()}
             onRetryDraftSave={() => void ruleDraftController.flush()}
