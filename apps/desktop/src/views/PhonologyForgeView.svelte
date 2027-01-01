@@ -6,13 +6,21 @@
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
   import {
+    buildProfileFromDraft,
     buildScratchpadAdoptionPayload,
+    computeDraftPhonologyDigest,
+    computePhonologyDigest,
+    createPhonologyDraft,
+    isCandidateBatchStale,
     isConceptCovered,
+    isPhonologyDraftDirty,
     isScratchpadReportCurrent,
     parseSeedInput,
+    renderSpellingFromSegments,
     tagGeneratedCandidates,
     type ForgeCandidateItem,
     type ForgeReportMeta,
+    type PhonologyDraftState,
     type ScratchpadAdoptionPayload,
   } from '../lib/forgeHelpers';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
@@ -25,13 +33,13 @@
     type ReferenceCatalog,
     type ScratchpadInputMode,
     type ScratchpadPreviewReport,
-    type SegmentationMode,
   } from '../lib/ipc';
 
   interface Props {
     locale: UiLocale;
     snapshot: ProjectSnapshot;
     catalog: ReferenceCatalog;
+    phonologyDraft: PhonologyDraftState;
     seedStr: string;
     genCountStr: string;
     sylRange: '1-2' | '1-3' | '2-3';
@@ -49,7 +57,7 @@
     scratchOutcomeUncertain: boolean;
     onScratchEdited: () => void;
     onGenerateCandidatesDone: (meta: ForgeReportMeta, items: ForgeCandidateItem[]) => void;
-    onSavePhonology: (profile: PhonologyProfile) => void;
+    onSavePhonology: (profile: PhonologyProfile) => Promise<boolean>;
     onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => void;
     onAdoptForgeRoot: (item: ForgeCandidateItem, concept: CoreConcept | null) => Promise<boolean>;
     onRetryForgeRootRefresh: () => void;
@@ -63,6 +71,7 @@
     locale,
     snapshot,
     catalog,
+    phonologyDraft = $bindable(),
     seedStr = $bindable(),
     genCountStr = $bindable(),
     sylRange = $bindable(),
@@ -92,29 +101,17 @@
 
   const copy = $derived(t(locale));
 
-  // Editable phonology draft synced from snapshot
-  let consonants = $state<string[]>([]);
-  let vowels = $state<string[]>([]);
-  let templates = $state<string[]>([]);
-  let forbiddenRaw = $state('');
-  let forbidIdentical = $state(true);
-  let segMode = $state<SegmentationMode>('greedy_longest_first');
-  let orthMap = $state<Record<string, string>>({});
   let customSymbol = $state('');
+  let phonologyValidationError = $state<string | null>(null);
+  let presetDraftNotice = $state(false);
+  let scratchSpellingOverride = $state('');
 
-  let syncedRev = '';
-  $effect(() => {
-    if (snapshot.currentRevision !== syncedRev) {
-      syncedRev = snapshot.currentRevision;
-      consonants = [...snapshot.phonology.consonants];
-      vowels = [...snapshot.phonology.vowels];
-      templates = [...snapshot.phonology.syllableTemplates];
-      forbiddenRaw = snapshot.phonology.forbiddenSequences.join(', ');
-      forbidIdentical = snapshot.phonology.forbidIdenticalAdjacent;
-      segMode = snapshot.phonology.segmentationMode;
-      orthMap = { ...snapshot.phonology.orthographyMap };
-    }
-  });
+  const savedPhonologyDigest = $derived(computePhonologyDigest(snapshot.phonology));
+  const draftPhonologyDigest = $derived(computeDraftPhonologyDigest(phonologyDraft));
+  const phonologyDirty = $derived(isPhonologyDraftDirty(phonologyDraft, snapshot.phonology));
+  const batchStaleReason = $derived(
+    isCandidateBatchStale(forgeReportMeta, savedPhonologyDigest, draftPhonologyDigest),
+  );
 
   // Root Forge selection derived from session-lifted candidate list (`3BR05`)
   let localBatchSeq = 0;
@@ -143,6 +140,18 @@
       ? scratchReport
       : null,
   );
+  // Keep default derived orthography synced when IPA scratchpad report arrives
+  $effect(() => {
+    if (scratchMode === 'ipa' && scratchCurrentReport?.inputSegments.length) {
+      scratchSpellingOverride = renderSpellingFromSegments(
+        scratchCurrentReport.inputSegments,
+        snapshot.phonology.orthographyMap,
+      );
+    } else if (scratchMode === 'spelling') {
+      scratchSpellingOverride = '';
+    }
+  });
+
   const scratchPayloadWithIpa = $derived(
     buildScratchpadAdoptionPayload(
       scratchInput,
@@ -150,6 +159,10 @@
       snapshot.currentRevision,
       scratchReport,
       false,
+      {
+        explicitSpelling: scratchMode === 'ipa' ? scratchSpellingOverride : undefined,
+        orthographyMap: snapshot.phonology.orthographyMap,
+      },
     ),
   );
   const scratchPayloadSpellingOnly = $derived(
@@ -159,6 +172,10 @@
       snapshot.currentRevision,
       scratchReport,
       true,
+      {
+        explicitSpelling: scratchMode === 'ipa' ? scratchSpellingOverride : undefined,
+        orthographyMap: snapshot.phonology.orthographyMap,
+      },
     ),
   );
   const activeFormalRuleCount = $derived(snapshot.stageRules.filter((r) => r.active).length);
@@ -192,12 +209,14 @@
   });
 
   function applyStylePreset(preset: PhonologyStylePreset) {
-    consonants = [...preset.consonants];
-    vowels = [...preset.vowels];
-    templates = [...preset.syllableTemplates];
-    forbiddenRaw = preset.forbiddenSequences.join(', ');
-    orthMap = { ...preset.orthographyMap };
-    saveCurrentPhonology();
+    // U06: Preset ONLY populates the editable draft — author explicitly saves to commit a formal revision!
+    phonologyDraft.consonants = [...preset.consonants];
+    phonologyDraft.vowels = [...preset.vowels];
+    phonologyDraft.templates = [...preset.syllableTemplates];
+    phonologyDraft.forbiddenRaw = preset.forbiddenSequences.join(', ');
+    phonologyDraft.orthMap = { ...preset.orthographyMap };
+    phonologyValidationError = null;
+    presetDraftNotice = true;
   }
 
   function toggleItem(list: string[], sym: string): string[] {
@@ -207,27 +226,26 @@
   function addCustom(target: 'c' | 'v') {
     const sym = customSymbol.trim();
     if (!sym) return;
-    if (target === 'c' && !consonants.includes(sym)) {
-      consonants = [...consonants, sym];
-    } else if (target === 'v' && !vowels.includes(sym)) {
-      vowels = [...vowels, sym];
+    if (target === 'c' && !phonologyDraft.consonants.includes(sym)) {
+      phonologyDraft.consonants = [...phonologyDraft.consonants, sym];
+    } else if (target === 'v' && !phonologyDraft.vowels.includes(sym)) {
+      phonologyDraft.vowels = [...phonologyDraft.vowels, sym];
     }
     customSymbol = '';
   }
 
-  function saveCurrentPhonology() {
-    onSavePhonology({
-      consonants: [...consonants],
-      vowels: [...vowels],
-      syllableTemplates: templates.length > 0 ? [...templates] : ['CV'],
-      forbiddenSequences: forbiddenRaw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      forbidIdenticalAdjacent: forbidIdentical,
-      orthographyMap: { ...orthMap },
-      segmentationMode: segMode,
-    });
+  async function saveCurrentPhonology(): Promise<boolean> {
+    const built = buildProfileFromDraft(phonologyDraft);
+    if (!built) {
+      phonologyValidationError = copy.phonEmptyTemplatesError;
+      return false;
+    }
+    phonologyValidationError = null;
+    const ok = await onSavePhonology(built);
+    if (ok) {
+      presetDraftNotice = false;
+    }
+    return ok;
   }
 
   function parseSylBounds(): [number, number] {
@@ -236,10 +254,15 @@
     return [1, 2];
   }
 
-  async function runGenerateRoots() {
+  async function runGenerateRoots(saveFirst = false) {
+    if (saveFirst) {
+      const saved = await saveCurrentPhonology();
+      if (!saved) return;
+    }
     const seed = parseSeedInput(seedStr, 42);
     const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
     const [minSyllables, maxSyllables] = parseSylBounds();
+    const usedDigest = computePhonologyDigest(snapshot.phonology);
     const rep = await ipc.generateRootCandidates({
       seed,
       count,
@@ -254,6 +277,11 @@
         status: rep.status,
         requested: rep.requested,
         attemptsUsed: rep.attemptsUsed,
+        phonologyDigest: usedDigest,
+        lexiconRev: snapshot.currentRevision,
+        seed,
+        minSyllables,
+        maxSyllables,
       },
       tagged,
     );
@@ -349,17 +377,46 @@
       {/if}
     </div>
 
+    {#if phonologyDraft.externalConflict}
+      <div class="forge-lock-banner" role="alert">
+        <span>{copy.phonExternalConflictBanner}</span>
+        <div class="lock-banner-actions">
+          <Button
+            variant="ghost"
+            size="sm"
+            onclick={() => (phonologyDraft.externalConflict = false)}
+          >
+            {copy.phonKeepDraftBtn}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onclick={() => {
+              phonologyDraft = createPhonologyDraft(snapshot.phonology);
+              phonologyValidationError = null;
+            }}
+          >
+            {copy.phonReloadSavedBtn}
+          </Button>
+        </div>
+      </div>
+    {/if}
+
+    {#if presetDraftNotice && phonologyDirty}
+      <p class="preset-brief">{copy.phonPresetDraftHint}</p>
+    {/if}
+
     <div class="divider"></div>
 
     <div class="field-block">
       <div class="block-label">{copy.phonConsonantsLabel}</div>
       <div class="chip-wrap">
-        {#each consonants as c}
+        {#each phonologyDraft.consonants as c}
           <ChipToggle
             label={c}
             ipa
             checked={true}
-            onclick={() => (consonants = toggleItem(consonants, c))}
+            onclick={() => (phonologyDraft.consonants = toggleItem(phonologyDraft.consonants, c))}
           />
         {/each}
       </div>
@@ -368,12 +425,12 @@
     <div class="field-block">
       <div class="block-label">{copy.phonVowelsLabel}</div>
       <div class="chip-wrap">
-        {#each vowels as v}
+        {#each phonologyDraft.vowels as v}
           <ChipToggle
             label={v}
             ipa
             checked={true}
-            onclick={() => (vowels = toggleItem(vowels, v))}
+            onclick={() => (phonologyDraft.vowels = toggleItem(phonologyDraft.vowels, v))}
           />
         {/each}
       </div>
@@ -403,8 +460,11 @@
         {#each ALL_TEMPLATE_CHOICES as tmpl}
           <ChipToggle
             label={tmpl}
-            checked={templates.includes(tmpl)}
-            onclick={() => (templates = toggleItem(templates, tmpl))}
+            checked={phonologyDraft.templates.includes(tmpl)}
+            onclick={() => {
+              phonologyDraft.templates = toggleItem(phonologyDraft.templates, tmpl);
+              if (phonologyDraft.templates.length > 0) phonologyValidationError = null;
+            }}
           />
         {/each}
       </div>
@@ -414,13 +474,13 @@
       <TextInput
         id="forbidden-seq"
         label={copy.phonForbiddenLabel}
-        bind:value={forbiddenRaw}
+        bind:value={phonologyDraft.forbiddenRaw}
         placeholder="pp, tt, kk"
         mono
       />
       <label class="field-block">
         <span class="block-label">{copy.phonSegModeLabel}</span>
-        <select class="assign-select" bind:value={segMode}>
+        <select class="assign-select" bind:value={phonologyDraft.segMode}>
           {#each segOptions as opt}
             <option value={opt.value}>{opt.label}</option>
           {/each}
@@ -428,15 +488,26 @@
       </label>
     </div>
 
+    {#if phonologyValidationError}
+      <div class="forge-lock-banner" role="alert">
+        <span>{phonologyValidationError}</span>
+      </div>
+    {/if}
+
     <div class="footer-row">
       <ChipToggle
         label={copy.phonForbidDoubles}
-        checked={forbidIdentical}
-        onclick={() => (forbidIdentical = !forbidIdentical)}
+        checked={phonologyDraft.forbidIdentical}
+        onclick={() => (phonologyDraft.forbidIdentical = !phonologyDraft.forbidIdentical)}
       />
-      <Button variant="primary" size="md" onclick={saveCurrentPhonology}>
-        {copy.phonSaveBtn}
-      </Button>
+      <div class="lock-banner-actions">
+        {#if phonologyDirty}
+          <StatusBadge tone="warn" label={copy.phonUnsavedBadge} />
+        {/if}
+        <Button variant="primary" size="md" onclick={() => void saveCurrentPhonology()}>
+          {copy.phonSaveBtn}
+        </Button>
+      </div>
     </div>
   </section>
 
@@ -464,12 +535,28 @@
         </div>
       </div>
 
+      {#if phonologyDirty}
+        <div class="forge-lock-banner" role="status">
+          <span>{copy.forgeDirtyNotice}</span>
+        </div>
+      {/if}
+
       <div class="forge-actions">
-        <Button variant="tinted" size="md" onclick={runGenerateRoots}>
-          <Icons name="sparkle" size={14} />
-          <span>{copy.forgeGenerateBtn}</span>
-        </Button>
-        <Button variant="primary" size="md" onclick={runAutoSeed}>
+        {#if phonologyDirty}
+          <Button variant="primary" size="md" onclick={() => void runGenerateRoots(true)}>
+            <Icons name="sparkle" size={14} />
+            <span>{copy.forgeSaveAndGenerateBtn}</span>
+          </Button>
+          <Button variant="tinted" size="md" onclick={() => void runGenerateRoots(false)}>
+            <span>{copy.forgeGenerateWithSavedBtn}</span>
+          </Button>
+        {:else}
+          <Button variant="tinted" size="md" onclick={() => void runGenerateRoots(false)}>
+            <Icons name="sparkle" size={14} />
+            <span>{copy.forgeGenerateBtn}</span>
+          </Button>
+        {/if}
+        <Button variant="secondary" size="md" disabled={phonologyDirty} onclick={runAutoSeed}>
           <Icons name="plus" size={14} />
           <span>{copy.forgeAutoSeedBtn}</span>
         </Button>
@@ -489,6 +576,9 @@
                 ? copy.forgeStatusSpace
                 : copy.forgeStatusBudget}
           />
+          {#if batchStaleReason}
+            <StatusBadge tone="warn" label={copy.forgeBatchOutdatedBadge} />
+          {/if}
           <span class="attempts-txt">
             {forgeCandidates.length}/{forgeReportMeta.requested} · {forgeReportMeta.attemptsUsed} draws
           </span>
@@ -555,7 +645,7 @@
             <Button
               variant="primary"
               size="md"
-              disabled={forgeRootSubmitting || Boolean(forgeRootLockedRev)}
+              disabled={forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
               onclick={() => void adoptSelectedRoot()}
             >
               {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})
@@ -633,6 +723,16 @@
             oninput={onScratchEdited}
           />
         </div>
+        {#if scratchMode === 'ipa' && scratchInput.trim()}
+          <div class="scratch-input">
+            <TextInput
+              id="scratch-orth-confirm"
+              label={copy.scratchSpellingConfirmLabel}
+              bind:value={scratchSpellingOverride}
+              disabled={Boolean(scratchLockedRev) || scratchOutcomeUncertain}
+            />
+          </div>
+        {/if}
       </div>
 
       {#if scratchLockedRev}

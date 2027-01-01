@@ -27,6 +27,7 @@ export type PendingSource =
   | 'writer_edit'
   | 'forge_root'
   | 'scratchpad'
+  | 'phonology_draft'
   | 'candidate_adopt';
 
 export type PendingKind =

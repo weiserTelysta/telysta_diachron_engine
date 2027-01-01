@@ -34,9 +34,13 @@
   } from './lib/leaveGuard';
   import {
     consumeCandidateById,
+    createPhonologyDraft,
+    isPhonologyDraftDirty,
     nextSelectedCandidateId,
+    reconcileExternalPhonology,
     type ForgeCandidateItem,
     type ForgeReportMeta,
+    type PhonologyDraftState,
     type ScratchpadAdoptionPayload,
   } from './lib/forgeHelpers';
   import type { LexemeDraftInput } from './lib/lexemeSubmit';
@@ -325,7 +329,19 @@
       items.push({ id: 'scratchpad', source: 'scratchpad', kind: 'form_unsaved', detail: scCopy, copyableText: scCopy });
     }
 
-    // 7. Candidate B adoption / refresh lock
+    // 7. Phonology unsaved draft (`3BR13` / `U06`)
+    if (phonologyDraft && isPhonologyDraftDirty(phonologyDraft, snapshot.phonology)) {
+      const phonSummary = `C=${phonologyDraft.consonants.join(' ')} | V=${phonologyDraft.vowels.join(' ')} | T=${phonologyDraft.templates.join(',')} | ban=${phonologyDraft.forbiddenRaw}`;
+      items.push({
+        id: 'phonology_draft',
+        source: 'phonology_draft',
+        kind: 'form_unsaved',
+        detail: phonologyDraft.forbiddenRaw || phonologyDraft.templates.join(', '),
+        copyableText: phonSummary,
+      });
+    }
+
+    // 8. Candidate B adoption / refresh lock
     const caState = candidateAdoptGuard.getState();
     if (caState.adopting) {
       items.push({ id: 'cand_adopt', source: 'candidate_adopt', kind: 'in_flight', detail: ruleDraftDsl });
@@ -389,6 +405,8 @@
         return copy.leaveSourceForgeRoot;
       case 'scratchpad':
         return copy.leaveSourceScratchpad;
+      case 'phonology_draft':
+        return copy.leaveSourcePhonologyDraft;
       case 'candidate_adopt':
         return copy.leaveSourceCandidateAdopt;
     }
@@ -495,7 +513,8 @@
   let editBlockOutcomeUncertain = $state(false);
   const editBlockCommitGuard = createFrozenCommitGuard<UpdateBlockTextRequest>();
 
-  // Session-lifted Root Forge & Instant Scratchpad state + separate frozen commit guards (`3BR05`, `R06`)
+  // Session-lifted Phonology Draft, Root Forge & Instant Scratchpad state (`3BR05`, `3BR13` / `U06`)
+  let phonologyDraft = $state<PhonologyDraftState | null>(null);
   let forgeSeedStr = $state('42');
   let forgeGenCountStr = $state('18');
   let forgeSylRange = $state<'1-2' | '1-3' | '2-3'>('1-2');
@@ -561,6 +580,7 @@
     forgeRootOutcomeUncertain = false;
     forgePendingCandidateId = null;
     forgeRootCommitGuard.bindScope(`${scopePrefix}:forge_root`);
+    phonologyDraft = snapshot ? createPhonologyDraft(snapshot.phonology) : null;
 
     scratchInput = '';
     scratchMode = 'spelling';
@@ -897,8 +917,15 @@
   }
 
   async function applySnapshot(next: ProjectSnapshot) {
+    const switchingProject =
+      !snapshot ||
+      snapshot.projectId !== next.projectId ||
+      (snapshot.sessionToken ?? 0) !== (next.sessionToken ?? 0);
     snapshot = next;
     diskConfirmed = true;
+    phonologyDraft = switchingProject
+      ? createPhonologyDraft(next.phonology)
+      : reconcileExternalPhonology(phonologyDraft, next.phonology);
     bindSessionRuleDraft(next);
     await syncWatched();
   }
@@ -1639,13 +1666,17 @@
     }
   }
 
-  async function handleSavePhonology(profile: PhonologyProfile) {
+  async function handleSavePhonology(profile: PhonologyProfile): Promise<boolean> {
     try {
       notice = null;
-      await applySnapshot(await ipc.updatePhonology(profile));
+      const updated = await ipc.updatePhonology(profile);
+      phonologyDraft = createPhonologyDraft(updated.phonology);
+      await applySnapshot(updated);
       notice = { tone: 'ok', text: copy.phonSavedNotice };
+      return true;
     } catch (err) {
       showError(err);
+      return false;
     }
   }
 
@@ -2449,11 +2480,12 @@
             onDuplicateBlock={handleDuplicateBlock}
             onMoveBlock={handleMoveBlock}
           />
-        {:else if activeSection === 'phonology'}
+        {:else if activeSection === 'phonology' && phonologyDraft}
           <PhonologyForgeView
             {locale}
             {snapshot}
             {catalog}
+            bind:phonologyDraft
             bind:seedStr={forgeSeedStr}
             bind:genCountStr={forgeGenCountStr}
             bind:sylRange={forgeSylRange}
