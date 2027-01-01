@@ -17,15 +17,17 @@ Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain work
 - Enter mixed prose (Chinese, NFC/NFD combining marks, and IPA are stored byte-exact without silent normalization):
   `从 Apa 出发，Apa 遇见了守门人。石碑上的 apa 意为渡口。`
 - Record undecided place name `Apa`: Telysta marks **Spelling Confirmed** while keeping **IPA Unknown** instead of fabricating pronunciation or etymology.
-- Failed writes preserve your text and retry the exact frozen request/entity IDs so duplicates never occur.
+- Failed writes preserve your text and retry the exact frozen request/entity IDs; when a write's outcome is uncertain, **Verify Receipt** queries server `operation_receipts` directly instead of unlocking on a plain snapshot refresh.
+- Inline block edits use the same replay-first idempotent request so lost-receipt retries create at most one formal revision (a single Undo restores the pre-edit text).
 
 ## 3. Forge, Lexicon & Evolve: Roots, Scratchpad, Session Drafts & the `Apa` Rule
 
 Use **Forge**, **Lexicon**, and **Evolve** from the left navigation rail:
 
-- In **Forge**, configure open phonology, deterministic root generation (preserving seed `0`), and the live scratchpad (stale previews clear immediately on edit, explicit spelling-only saves leave IPA empty, and unregistered segments are flagged).
-- In **Lexicon**, add the ancient lexeme `apa` (underlying `/a p a/`, `zh-CN`: `渡口`, `en`: `ford`) with three search modes and bidirectional sense-to-text jump/return.
-- In **Evolve**, keep exploratory edits in the session-lived working draft (survives tab switches, auto-saves after 2s, isolated from formal undo) while the top Review Bar shows synchronized impact denominators, watched alerts, and homophony counts.
+- In **Forge**, configure open phonology, deterministic root generation (preserving seed `0`), and the live scratchpad (inputs, modes, unique root candidate IDs, and concept selections survive tab switches; if a commit lands while list refresh fails, the banner explicitly reports the committed revision and locks writes until reload succeeds).
+- In **Lexicon**, add the ancient lexeme `apa` (underlying `/a p a/`, `zh-CN`: `渡口`, `en`: `ford`) with three search modes and bidirectional sense-to-text jump/return (scrolls and focuses the exact occurrence ID and restores filter/page on return).
+- In **Evolve**, keep exploratory edits in the session-lived working draft (survives tab switches, auto-saves after 2s, isolated from formal undo) while the top Review Bar separates **Canon deviations / unknown** from **Watched alerts** and requires report-bound Canon acknowledgment before adoption without altering Canon or prose; multi-step or non-primary `v3` chains display **Single-step trial only** and lock direct adoption.
+- **Unified Leave Guard**: closing the window or switching projects checks all pending work (rule draft, new lexeme, new passage, inline edit, root adopt, scratchpad, and candidate refresh), disabling direct discard whenever any write is in flight or outcome-uncertain.
 
 The rule and test cases below are verified verbatim by the Rust test suite:
 
