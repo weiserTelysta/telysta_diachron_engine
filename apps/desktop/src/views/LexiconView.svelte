@@ -17,6 +17,10 @@
     type Sense,
   } from '../lib/ipc';
   import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
+  import {
+    computeSpellingFallbackCount,
+    createIpaGuessTracker,
+  } from '../lib/formProvenance';
   import type { LexemeDraftInput } from '../lib/lexemeSubmit';
   import {
     createJumpNonceGuard,
@@ -80,6 +84,18 @@
   let formalPronMap = $state<Map<string, string | null>>(new Map());
 
   const imeGuard = createImeGuard();
+  const ipaGuessTracker = createIpaGuessTracker();
+  let ipaGuessIsAuto = $state(false);
+  let ipaManualReviewHint = $state(false);
+  let ipaGuessNotice = $state<string | null>(null);
+
+  const searchPlaceholder = $derived(
+    searchMode === 'exact_literal'
+      ? copy.lexSearchPlaceholderExact
+      : searchMode === 'phoneme_sequence'
+        ? copy.lexSearchPlaceholderPhoneme
+        : copy.lexSearchPlaceholderGloss,
+  );
 
   const searchCoordinator = createSearchCoordinator<LexiconSearchMode>(
     (mode, query) => ipc.searchLexicon(mode, query),
@@ -94,16 +110,29 @@
     },
   );
 
-  // Reset search state cleanly ONLY when switching to a genuinely different project
+  // Reset search state & IPA guess provenance cleanly ONLY when switching to a genuinely different project
   let lastProjectKey = '';
   $effect(() => {
     const key = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
     if (lastProjectKey && key !== lastProjectKey) {
       searchCoordinator.invalidate();
+      ipaGuessTracker.reset();
+      ipaGuessIsAuto = false;
+      ipaManualReviewHint = false;
+      ipaGuessNotice = null;
       lexiconQuery = '';
       page = 1;
     }
     lastProjectKey = key;
+  });
+
+  // Reset tracker when draft clears after a committed submission
+  $effect(() => {
+    if (!draft.spelling.trim() && !draft.ipa.trim()) {
+      ipaGuessTracker.reset();
+      ipaGuessIsAuto = false;
+      ipaManualReviewHint = false;
+    }
   });
 
   // Run stale-safe search whenever query, mode, or revision changes (preserve page across same query/mode roundtrip!)
@@ -172,6 +201,14 @@
   });
 
   const pageSlice = $derived(paginateItems(filteredLexemes, page, pageSize));
+  const spellingFallbackHits = $derived(
+    searchMode === 'gloss_contains' &&
+      !searching &&
+      lexiconQuery.trim().length > 0 &&
+      pageSlice.items.length === 0
+      ? computeSpellingFallbackCount(snapshot.lexemes, lexiconQuery)
+      : 0,
+  );
 
   $effect(() => {
     if (page > pageSlice.totalPages) {
@@ -249,15 +286,57 @@
 
   function insertIpaSymbol(sym: string) {
     draft.ipa = draft.ipa.trim() ? `${draft.ipa.trim()} ${sym}` : sym;
+    ipaGuessTracker.onUserEditedIpa(draft.spelling, draft.ipa);
+    ipaGuessIsAuto = false;
+    ipaManualReviewHint = false;
+    ipaGuessNotice = null;
+    onDraftEdited();
+  }
+
+  function handleSpellingInput() {
+    ipaGuessNotice = null;
+    const res = ipaGuessTracker.onSpellingChanged(draft.spelling, draft.ipa);
+    if (res.clearIpa) {
+      draft.ipa = '';
+      ipaGuessIsAuto = false;
+    }
+    ipaManualReviewHint = res.staleManualWarning;
+    onDraftEdited();
+  }
+
+  function handleIpaInput() {
+    ipaGuessNotice = null;
+    ipaGuessTracker.onUserEditedIpa(draft.spelling, draft.ipa);
+    ipaGuessIsAuto = false;
+    ipaManualReviewHint = false;
     onDraftEdited();
   }
 
   async function guessIpaFromCurrentSpelling() {
-    if (!draft.spelling.trim()) return;
+    const spellingAtRequest = draft.spelling.trim();
+    if (!spellingAtRequest) return;
+    const projKey = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
+    const phonRev = snapshot.currentRevision;
+    // Explicitly clicking Guess relinquishes stale manual ownership for this new suggestion
+    ipaGuessTracker.reset();
+    ipaGuessIsAuto = false;
+    ipaManualReviewHint = false;
+    ipaGuessNotice = null;
+    const ctx = ipaGuessTracker.beginGuess(spellingAtRequest, phonRev, projKey);
     try {
-      const segs = await ipc.guessIpaFromSpelling(draft.spelling);
-      if (segs.length > 0) {
-        draft.ipa = segs.join(' ');
+      const segs = await ipc.guessIpaFromSpelling(spellingAtRequest);
+      const currentProjKey = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
+      const applied = ipaGuessTracker.applyGuessResult(
+        ctx,
+        draft.spelling,
+        snapshot.currentRevision,
+        currentProjKey,
+        segs.join(' '),
+      );
+      if (applied.accepted && applied.ipa) {
+        draft.ipa = applied.ipa;
+        ipaGuessIsAuto = true;
+        ipaManualReviewHint = false;
         onDraftEdited();
       }
     } catch {
@@ -265,11 +344,30 @@
     }
   }
 
+  function trySubmitLexeme() {
+    const projKey = `${snapshot.projectId}:${snapshot.sessionToken ?? 0}`;
+    const check = ipaGuessTracker.validateBeforeSubmit(
+      draft.spelling,
+      draft.ipa,
+      snapshot.currentRevision,
+      projKey,
+    );
+    if (!check.ok) {
+      draft.ipa = '';
+      ipaGuessIsAuto = false;
+      ipaGuessNotice = copy.ipaGuessStaleBlocked;
+      onDraftEdited();
+      return;
+    }
+    ipaGuessNotice = null;
+    onSubmitLexeme();
+  }
+
   function handleFormKeydown(event: KeyboardEvent) {
     if (event.key !== 'Enter') return;
     if (imeGuard.shouldIgnoreEnter(event)) return;
     event.preventDefault();
-    onSubmitLexeme();
+    trySubmitLexeme();
   }
 </script>
 
@@ -287,7 +385,7 @@
         type="text"
         class="search-input"
         bind:value={lexiconQuery}
-        placeholder={copy.lexiconSearchPlaceholder}
+        placeholder={searchPlaceholder}
         aria-label={copy.lexiconSearchLabel}
       />
       {#if lexiconQuery}
@@ -352,7 +450,7 @@
         bind:value={draft.spelling}
         placeholder={copy.spellingPlaceholder}
         disabled={Boolean(lockedRevisionId) || outcomeUncertain}
-        oninput={onDraftEdited}
+        oninput={handleSpellingInput}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -362,9 +460,10 @@
         label={copy.ipaLabel}
         bind:value={draft.ipa}
         placeholder={copy.ipaPlaceholder}
+        hint={ipaGuessNotice ?? (ipaManualReviewHint ? copy.ipaGuessManualReviewHint : ipaGuessIsAuto ? copy.ipaGuessAutoBadge : undefined)}
         ipa
         disabled={Boolean(lockedRevisionId) || outcomeUncertain}
-        oninput={onDraftEdited}
+        oninput={handleIpaInput}
         onkeydown={handleFormKeydown}
         oncompositionstart={imeGuard.onCompositionStart}
         oncompositionend={imeGuard.onCompositionEnd}
@@ -454,7 +553,7 @@
       <Button
         variant="primary"
         disabled={!draft.spelling.trim() || submitting || Boolean(lockedRevisionId)}
-        onclick={onSubmitLexeme}
+        onclick={trySubmitLexeme}
       >
         <Icons name="plus" size={14} />
         <span>{copy.commitLexemeBtn}</span>
@@ -474,7 +573,24 @@
     </div>
   {:else if pageSlice.items.length === 0}
     <div class="empty-card">
-      {searching ? copy.evoLoading : copy.emptyLexemes}
+      <span>{searching ? copy.evoLoading : copy.emptyLexemes}</span>
+      {#if spellingFallbackHits > 0}
+        <div class="fallback-search-row">
+          <Button
+            variant="tinted"
+            size="sm"
+            onclick={() => {
+              searchMode = 'exact_literal';
+              page = 1;
+            }}
+          >
+            {interpolate(copy.lexSearchSwitchToSpelling, {
+              q: lexiconQuery.trim(),
+              n: spellingFallbackHits,
+            })}
+          </Button>
+        </div>
+      {/if}
     </div>
   {:else}
     <div class="table-wrap">
@@ -889,6 +1005,15 @@
     border-radius: var(--radius-md);
     color: var(--ink-muted);
     font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .fallback-search-row {
+    display: flex;
+    justify-content: center;
   }
 
   @container canvas (max-width: 860px) {

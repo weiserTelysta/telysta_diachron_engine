@@ -61,10 +61,29 @@ export function sliceBlockInlineSpans(
  * or `null` if not found.
  */
 export function findFirstCharSpan(rawText: string, needle: string): [number, number] | null {
+  const all = findAllCharSpans(rawText, needle);
+  return all.length > 0 ? [all[0].start, all[0].end] : null;
+}
+
+export interface SurfaceSpanMatch {
+  index: number;
+  start: number;
+  end: number;
+  excerpt: string;
+}
+
+/**
+ * Find ALL exact non-overlapping Unicode scalar spans `[start, end)` of `needle` in `rawText`
+ * (`U05`, `C08`). Uses `Array.from` so non-BMP characters never skew offsets.
+ */
+export function findAllCharSpans(rawText: string, needle: string): SurfaceSpanMatch[] {
   const h = Array.from(rawText);
   const n = Array.from(needle);
-  if (n.length === 0 || n.length > h.length) return null;
-  for (let i = 0; i <= h.length - n.length; i += 1) {
+  if (n.length === 0 || n.length > h.length) return [];
+
+  const matches: SurfaceSpanMatch[] = [];
+  let i = 0;
+  while (i <= h.length - n.length) {
     let ok = true;
     for (let j = 0; j < n.length; j += 1) {
       if (h[i + j] !== n[j]) {
@@ -72,7 +91,26 @@ export function findFirstCharSpan(rawText: string, needle: string): [number, num
         break;
       }
     }
-    if (ok) return [i, i + n.length];
+    if (ok) {
+      const start = i;
+      const end = i + n.length;
+      const ctxStart = Math.max(0, start - 6);
+      const ctxEnd = Math.min(h.length, end + 6);
+      const before = h.slice(ctxStart, start).join('');
+      const hit = h.slice(start, end).join('');
+      const after = h.slice(end, ctxEnd).join('');
+      const prefix = ctxStart > 0 ? '…' : '';
+      const suffix = ctxEnd < h.length ? '…' : '';
+      matches.push({
+        index: matches.length,
+        start,
+        end,
+        excerpt: `${prefix}${before}[${hit}]${after}${suffix}`,
+      });
+      i += n.length;
+    } else {
+      i += 1;
+    }
   }
-  return null;
+  return matches;
 }

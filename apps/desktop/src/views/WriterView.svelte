@@ -7,12 +7,17 @@
   import TextInput from '../components/TextInput.svelte';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
   import { sliceBlockInlineSpans } from '../lib/inlineSpans';
+  import {
+    resolveSurfaceBindingPlan,
+    type NewBlockDraft,
+    type SurfaceReferentMode,
+  } from '../lib/formProvenance';
   import { createJumpNonceGuard, type FocusOccurrenceRequest } from '../lib/navigationFocus';
   import type {
-    BlockKind,
     DocumentBlock,
     Occurrence,
     ProjectSnapshot,
+    ReferentKind,
     WatchedPassageEval,
   } from '../lib/ipc';
 
@@ -27,7 +32,7 @@
     onDismissReturnBar?: () => void;
     focusOccurrenceRequest?: FocusOccurrenceRequest | null;
     selectedOccurrenceId: string | null;
-    newBlockDraft: { kind: BlockKind; rawText: string; surface: string };
+    newBlockDraft: NewBlockDraft;
     newBlockSubmitting: boolean;
     newBlockLockedRev: string | null;
     newBlockOutcomeUncertain: boolean;
@@ -91,6 +96,16 @@
     { value: 'paragraph', label: copy.blockKindParagraph },
     { value: 'gazetteer_row', label: copy.blockKindGazetteer },
   ]);
+
+  const surfacePlan = $derived(resolveSurfaceBindingPlan(newBlockDraft));
+  const referentKindOptions: ReferentKind[] = [
+    'person',
+    'place',
+    'polity',
+    'era',
+    'artifact',
+    'other',
+  ];
 
   const jumpGuard = createJumpNonceGuard();
   let missingTargetOccurrenceId = $state<string | null>(null);
@@ -423,6 +438,20 @@
       ariaLabel={copy.storyComposerTitle}
       onchange={() => onNewBlockEdited()}
     />
+    <div class="lang-select-field">
+      <label class="field-mini-label" for="story-block-lang">{copy.blockLangLabel}</label>
+      <select
+        id="story-block-lang"
+        class="composer-select"
+        bind:value={newBlockDraft.langTag}
+        disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+        onchange={onNewBlockEdited}
+      >
+        <option value="zh-CN">{copy.blockLangZh}</option>
+        <option value="en">{copy.blockLangEn}</option>
+        <option value="und">{copy.blockLangUnd}</option>
+      </select>
+    </div>
     <TextInput
       id="story-block-input"
       label={copy.blockTextLabel}
@@ -432,7 +461,10 @@
       ipa
       rows={4}
       disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
-      oninput={onNewBlockEdited}
+      oninput={() => {
+        newBlockDraft.selectedMatchIndex = null;
+        onNewBlockEdited();
+      }}
     />
     <TextInput
       id="story-surface-input"
@@ -441,8 +473,105 @@
       placeholder={copy.undecidedSurfacePlaceholder}
       hint={copy.undecidedSurfaceHint}
       disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
-      oninput={onNewBlockEdited}
+      oninput={() => {
+        newBlockDraft.selectedMatchIndex = null;
+        onNewBlockEdited();
+      }}
     />
+    {#if surfacePlan.status === 'not_found'}
+      <div class="surface-hint-box warn" role="status">
+        {copy.surfaceNotFoundNotice}
+      </div>
+    {:else if surfacePlan.status === 'needs_selection'}
+      <div class="surface-hint-box" role="group" aria-label={copy.surfaceChooseMatchLabel}>
+        <span class="field-mini-label">{copy.surfaceChooseMatchLabel}</span>
+        <div class="match-choice-list">
+          {#each surfacePlan.matches as m}
+            <button
+              type="button"
+              class={['match-choice-btn', newBlockDraft.selectedMatchIndex === m.index && 'active']}
+              onclick={() => {
+                newBlockDraft.selectedMatchIndex = m.index;
+                onNewBlockEdited();
+              }}
+            >
+              <strong>#{m.index + 1}</strong>
+              <span>{m.excerpt}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {:else if surfacePlan.status === 'ready'}
+      {#if surfacePlan.matches.length > 1}
+        <div class="surface-hint-box" role="group" aria-label={copy.surfaceChooseMatchLabel}>
+          <span class="field-mini-label">{copy.surfaceChooseMatchLabel}</span>
+          <div class="match-choice-list">
+            {#each surfacePlan.matches as m}
+              <button
+                type="button"
+                class={['match-choice-btn', newBlockDraft.selectedMatchIndex === m.index && 'active']}
+                onclick={() => {
+                  newBlockDraft.selectedMatchIndex = m.index;
+                  onNewBlockEdited();
+                }}
+              >
+                <strong>#{m.index + 1}</strong>
+                <span>{m.excerpt}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      <div class="surface-ref-panel">
+        <label class="field-mini-label" for="story-ref-mode">{copy.surfaceReferentModeLabel}</label>
+        <select
+          id="story-ref-mode"
+          class="composer-select"
+          value={newBlockDraft.referentMode}
+          disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+          onchange={(e) => {
+            newBlockDraft.referentMode = (e.currentTarget as HTMLSelectElement)
+              .value as SurfaceReferentMode;
+            onNewBlockEdited();
+          }}
+        >
+          <option value="none">{copy.surfaceRefNone}</option>
+          {#if snapshot.referents.length > 0}
+            <option value="existing">{copy.surfaceRefExisting}</option>
+          {/if}
+          <option value="new">{copy.surfaceRefNew}</option>
+        </select>
+
+        {#if newBlockDraft.referentMode === 'existing' && snapshot.referents.length > 0}
+          <select
+            class="composer-select"
+            bind:value={newBlockDraft.existingReferentId}
+            disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+            onchange={onNewBlockEdited}
+          >
+            <option value="">—</option>
+            {#each snapshot.referents as ref}
+              <option value={ref.id}>
+                {ref.labels[locale] ?? ref.labels['zh-CN'] ?? ref.labels.en ?? ref.id} ({ref.kind})
+              </option>
+            {/each}
+          </select>
+        {:else if newBlockDraft.referentMode === 'new'}
+          <label class="field-mini-label" for="story-ref-kind">{copy.surfaceRefKindLabel}</label>
+          <select
+            id="story-ref-kind"
+            class="composer-select"
+            bind:value={newBlockDraft.newReferentKind}
+            disabled={Boolean(newBlockLockedRev) || newBlockOutcomeUncertain}
+            onchange={onNewBlockEdited}
+          >
+            {#each referentKindOptions as rk}
+              <option value={rk}>{rk}</option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+    {/if}
     {#if newBlockLockedRev}
       <div class="block-lock-banner" role="alert">
         <span>{interpolate(copy.blockRefreshFailedBanner, { rev: newBlockLockedRev.slice(0, 12) })}</span>
@@ -466,7 +595,10 @@
     <div class="panel-actions">
       <Button
         variant="primary"
-        disabled={!newBlockDraft.rawText.trim() || newBlockSubmitting || Boolean(newBlockLockedRev)}
+        disabled={!newBlockDraft.rawText.trim() ||
+          surfacePlan.status === 'needs_selection' ||
+          newBlockSubmitting ||
+          Boolean(newBlockLockedRev)}
         onclick={onSubmitNewBlock}
       >
         <Icons name="plus" size={14} />
@@ -815,6 +947,74 @@
     margin: 0;
     font-size: 12.5px;
     color: var(--ink-muted);
+  }
+
+  .lang-select-field,
+  .surface-ref-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .field-mini-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-secondary);
+  }
+
+  .composer-select {
+    height: var(--h-control-md);
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    font-size: 12.5px;
+    font-family: var(--font-ui);
+  }
+
+  .surface-hint-box {
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-subtle);
+    font-size: 12px;
+    color: var(--ink-primary);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .surface-hint-box.warn {
+    background: var(--status-warn-bg);
+    border-color: color-mix(in srgb, var(--status-warn) 35%, transparent);
+  }
+
+  .match-choice-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .match-choice-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-subtle);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .match-choice-btn.active {
+    border-color: var(--brand-accent);
+    background: var(--brand-wash);
+    color: var(--brand-ink);
   }
 
   .panel-actions {

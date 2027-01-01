@@ -40,7 +40,11 @@
     type ScratchpadAdoptionPayload,
   } from './lib/forgeHelpers';
   import type { LexemeDraftInput } from './lib/lexemeSubmit';
-  import { findFirstCharSpan } from './lib/inlineSpans';
+  import {
+    resolveDefaultBlockLang,
+    resolveSurfaceBindingPlan,
+    type NewBlockDraft,
+  } from './lib/formProvenance';
   import {
     computeTrappedFocusIndex,
     getFocusableElements,
@@ -63,7 +67,6 @@
     isTauriRuntime,
     pickOpenProjectPath,
     pickSaveProjectPath,
-    type BlockKind,
     type CommitRequest,
     type CoreConcept,
     type DocumentBlock,
@@ -464,11 +467,20 @@
   let lexOutcomeUncertain = $state(false);
   const lexCommitGuard = createFrozenCommitGuard<CommitRequest>();
 
-  let newBlockDraft = $state<{ kind: BlockKind; rawText: string; surface: string }>({
-    kind: 'paragraph',
-    rawText: '',
-    surface: '',
-  });
+  function makeEmptyNewBlockDraft(defaultLang = 'zh-CN'): NewBlockDraft {
+    return {
+      kind: 'paragraph',
+      rawText: '',
+      langTag: defaultLang,
+      surface: '',
+      selectedMatchIndex: null,
+      referentMode: 'none',
+      existingReferentId: '',
+      newReferentKind: 'person',
+    };
+  }
+
+  let newBlockDraft = $state<NewBlockDraft>(makeEmptyNewBlockDraft('zh-CN'));
   let newBlockSubmitting = $state(false);
   let newBlockLockedRev = $state<string | null>(null);
   let newBlockOutcomeUncertain = $state(false);
@@ -522,7 +534,10 @@
     lexOutcomeUncertain = false;
     lexCommitGuard.bindScope(`${scopePrefix}:lex`);
 
-    newBlockDraft = { kind: 'paragraph', rawText: '', surface: '' };
+    const defaultContentLang = snapshot
+      ? resolveDefaultBlockLang(snapshot.documents, snapshot.defaultLang)
+      : 'zh-CN';
+    newBlockDraft = makeEmptyNewBlockDraft(defaultContentLang);
     newBlockSubmitting = false;
     newBlockLockedRev = null;
     newBlockOutcomeUncertain = false;
@@ -1002,8 +1017,21 @@
     const snap = snapshot;
     const kind = newBlockDraft.kind;
     const rawText = newBlockDraft.rawText;
+    const contentLang =
+      newBlockDraft.langTag.trim() || resolveDefaultBlockLang(snap.documents, snap.defaultLang);
     const surface = newBlockDraft.surface.trim();
-    const fingerprint = `${snap.projectId}|${kind}|${rawText}|${surface}`;
+    const bindingPlan = resolveSurfaceBindingPlan(newBlockDraft);
+
+    if (bindingPlan.status === 'needs_selection') {
+      notice = { tone: 'warn', text: copy.surfaceNeedsSelectionNotice };
+      return false;
+    }
+
+    const spanKey =
+      bindingPlan.status === 'ready'
+        ? `${bindingPlan.match.start}:${bindingPlan.match.end}:${bindingPlan.referentMode}:${bindingPlan.existingReferentId ?? ''}:${bindingPlan.newReferentKind ?? ''}`
+        : bindingPlan.status;
+    const fingerprint = `${snap.projectId}|${kind}|${contentLang}|${rawText}|${surface}|${spanKey}`;
 
     newBlockSubmitting = true;
     try {
@@ -1019,7 +1047,7 @@
               data: {
                 id: docId,
                 titles: { 'zh-CN': snap.name, en: snap.name },
-                defaultLang: locale,
+                defaultLang: contentLang,
               },
             });
           }
@@ -1032,30 +1060,36 @@
               position: snap.blocks.length,
               kind,
               rawText,
-              langTag: locale,
+              langTag: contentLang,
             },
           });
 
-          if (surface.length > 0) {
-            const span = findFirstCharSpan(rawText, surface);
-            const refId = generateId('ref');
-            mutations.push({
-              op: 'upsert_referent',
-              data: {
-                id: refId,
-                kind: 'place',
-                labels: { [locale]: surface },
-                privateNote: null,
-              },
-            });
+          // U05: ONLY create an occurrence when the exact surface match was found and selected;
+          // NEVER fabricate a hardcoded `place` referent or unanchored confirmed occurrence!
+          if (bindingPlan.status === 'ready') {
+            let refId: string | null = null;
+            if (bindingPlan.referentMode === 'existing' && bindingPlan.existingReferentId) {
+              refId = bindingPlan.existingReferentId;
+            } else if (bindingPlan.referentMode === 'new' && bindingPlan.newReferentKind) {
+              refId = generateId('ref');
+              mutations.push({
+                op: 'upsert_referent',
+                data: {
+                  id: refId,
+                  kind: bindingPlan.newReferentKind,
+                  labels: { [contentLang]: surface },
+                  privateNote: null,
+                },
+              });
+            }
             mutations.push({
               op: 'upsert_occurrence',
               data: {
                 id: generateId('occ'),
                 blockId: blkId,
                 surface,
-                charStart: span ? span[0] : null,
-                charEnd: span ? span[1] : null,
+                charStart: bindingPlan.match.start,
+                charEnd: bindingPlan.match.end,
                 spellingConfirmed: true,
                 lexemeId: null,
                 senseId: null,
@@ -1098,8 +1132,14 @@
       if (outcome.status === 'committed') {
         newBlockLockedRev = null;
         newBlockOutcomeUncertain = false;
+        if (bindingPlan.status === 'not_found') {
+          notice = { tone: 'warn', text: copy.surfaceNotFoundSavedNotice };
+        }
         if (outcome.shouldClearForm) {
-          newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+          newBlockDraft = {
+            ...makeEmptyNewBlockDraft(contentLang),
+            kind: newBlockDraft.kind,
+          };
         }
         return true;
       }
@@ -1122,7 +1162,10 @@
       newBlockLockedRev = null;
       newBlockOutcomeUncertain = false;
       if (shouldClear) {
-        newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+        newBlockDraft = {
+          ...makeEmptyNewBlockDraft(newBlockDraft.langTag || 'zh-CN'),
+          kind: newBlockDraft.kind,
+        };
       }
     }
   }
@@ -1136,7 +1179,10 @@
       newBlockLockedRev = null;
       newBlockOutcomeUncertain = false;
       if (res.shouldClearForm) {
-        newBlockDraft = { kind: newBlockDraft.kind, rawText: '', surface: '' };
+        newBlockDraft = {
+          ...makeEmptyNewBlockDraft(newBlockDraft.langTag || 'zh-CN'),
+          kind: newBlockDraft.kind,
+        };
       }
       notice = {
         tone: 'ok',
