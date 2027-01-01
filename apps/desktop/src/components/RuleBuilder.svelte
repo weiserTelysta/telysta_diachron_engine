@@ -651,7 +651,13 @@
               <p class="review-diverge-note" role="status">{copy.candidateV3TrialOnlyNotice}</p>
             {/if}
             {#if candidateDiverged && tempCandidate}
-              <p class="review-diverge-note">
+              <p
+                class="review-diverge-note"
+                title={interpolate(copy.candidateDivergedBanner, {
+                  rule: ruleDsl,
+                  staged: tempCandidate.ruleSource,
+                })}
+              >
                 {interpolate(copy.candidateDivergedBanner, {
                   rule: ruleDsl,
                   staged: tempCandidate.ruleSource,
@@ -1314,7 +1320,9 @@
   .candidate-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
   }
 
   .dsl-actions {
@@ -1522,10 +1530,10 @@
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-strong);
     border-radius: var(--radius-lg);
-    padding: 14px 16px;
+    padding: 10px 14px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 6px;
     box-shadow: var(--shadow-xs);
   }
 
@@ -1538,46 +1546,49 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     flex-wrap: wrap;
   }
 
   .review-title-block {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    min-width: 0;
+    gap: 3px;
+    min-width: 240px;
     flex: 1;
   }
 
   .review-title-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
-    font-size: 13.5px;
+    font-size: 13px;
     color: var(--ink-primary);
   }
 
   .review-plain-line {
     margin: 0;
-    font-size: 13px;
+    font-size: 12.5px;
     color: var(--brand-ink);
     font-weight: 500;
   }
 
   .review-diverge-note {
     margin: 0;
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--status-warn);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .impact-metrics-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
-    margin-top: 6px;
+    margin-top: 2px;
   }
 
   .impact-pill {
@@ -1598,20 +1609,20 @@
   .review-tech-row {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     border-top: 1px solid var(--hairline-subtle);
-    padding-top: 8px;
+    padding-top: 5px;
   }
 
   .canon-review-strip {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px 10px;
+    gap: 4px;
+    padding: 6px 9px;
     border-radius: var(--radius-sm);
     background: var(--status-danger-bg);
     border: 1px solid color-mix(in srgb, var(--status-danger) 30%, transparent);
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   .canon-strip-top {

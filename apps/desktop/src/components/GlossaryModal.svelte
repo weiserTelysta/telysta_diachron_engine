@@ -3,10 +3,10 @@
   import Button from './Button.svelte';
   import Icons from './Icons.svelte';
   import { t, type UiLocale } from '../lib/i18n';
+  import { createImeGuard } from '../lib/ime';
   import {
     computeTrappedFocusIndex,
     getFocusableElements,
-    isImeEscapeComposing,
   } from '../lib/navigationFocus';
 
   interface Props {
@@ -23,6 +23,7 @@
   let searchInputEl = $state<HTMLInputElement | null>(null);
   let previousFocus: HTMLElement | null = null;
   let wasOpen = false;
+  const imeGuard = createImeGuard();
 
   $effect(() => {
     if (open && !wasOpen) {
@@ -139,7 +140,7 @@
   function handleWindowKeydown(e: KeyboardEvent) {
     if (!open) return;
     if (e.key === 'Escape') {
-      if (isImeEscapeComposing(e)) return;
+      if (imeGuard.shouldIgnoreEscape(e)) return;
       e.preventDefault();
       onClose();
       return;
@@ -192,6 +193,8 @@
           class="glossary-search"
           bind:value={query}
           placeholder={copy.glossarySearchPlaceholder}
+          oncompositionstart={imeGuard.onCompositionStart}
+          oncompositionend={imeGuard.onCompositionEnd}
         />
       </div>
 

@@ -20,6 +20,7 @@ export interface ImeGuard {
   onCompositionStart: () => void;
   onCompositionEnd: () => void;
   shouldIgnoreEnter: (event: ImeKeyEventLike) => boolean;
+  shouldIgnoreEscape: (event: ImeKeyEventLike) => boolean;
   reset: () => void;
 }
 
@@ -28,38 +29,45 @@ export function createImeGuard(
   graceMs = 50,
 ): ImeGuard {
   let composing = false;
-  let suppressTrailingEnter = false;
+  let suppressTrailingConfirm = false;
   let lastCompositionEndAt = -Infinity;
+
+  function shouldIgnoreTrailingKey(event: ImeKeyEventLike, targetKey: 'Enter' | 'Escape'): boolean {
+    if (event.isComposing || event.keyCode === 229 || composing) {
+      return true;
+    }
+    if (event.key !== targetKey) {
+      suppressTrailingConfirm = false;
+      return false;
+    }
+    if (suppressTrailingConfirm && nowFn() - lastCompositionEndAt <= graceMs) {
+      // Consume the single WKWebView trailing Enter/Escape so the NEXT deliberate keypress works.
+      suppressTrailingConfirm = false;
+      return true;
+    }
+    suppressTrailingConfirm = false;
+    return false;
+  }
 
   return {
     onCompositionStart() {
       composing = true;
-      suppressTrailingEnter = false;
+      suppressTrailingConfirm = false;
     },
     onCompositionEnd() {
       composing = false;
-      suppressTrailingEnter = true;
+      suppressTrailingConfirm = true;
       lastCompositionEndAt = nowFn();
     },
     shouldIgnoreEnter(event: ImeKeyEventLike): boolean {
-      if (event.isComposing || event.keyCode === 229 || composing) {
-        return true;
-      }
-      if (event.key !== 'Enter') {
-        suppressTrailingEnter = false;
-        return false;
-      }
-      if (suppressTrailingEnter && nowFn() - lastCompositionEndAt <= graceMs) {
-        // Consume the single WKWebView trailing Enter so the NEXT deliberate Enter submits.
-        suppressTrailingEnter = false;
-        return true;
-      }
-      suppressTrailingEnter = false;
-      return false;
+      return shouldIgnoreTrailingKey(event, 'Enter');
+    },
+    shouldIgnoreEscape(event: ImeKeyEventLike): boolean {
+      return shouldIgnoreTrailingKey(event, 'Escape');
     },
     reset() {
       composing = false;
-      suppressTrailingEnter = false;
+      suppressTrailingConfirm = false;
       lastCompositionEndAt = -Infinity;
     },
   };

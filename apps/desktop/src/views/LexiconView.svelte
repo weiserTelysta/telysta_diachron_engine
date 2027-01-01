@@ -179,11 +179,14 @@
     }
   });
 
-  // Restore exact row scroll & keyboard focus on return from Texts or jump from Evolution (`3B10`)
+  // Restore exact row scroll & keyboard focus on return from Texts or jump from Evolution (`3B10`, `3BR08`).
+  // Waits for any initial filtered search (`searching === true`) to settle so filtered page & row focus never race!
   const lexJumpGuard = createJumpNonceGuard();
   $effect(() => {
     const req = focusLexemeRequest;
-    if (!req || !lexJumpGuard.claim(req.nonce)) return;
+    const isSearchingNow = searching;
+    if (!req || isSearchingNow) return;
+    if (!lexJumpGuard.claim(req.nonce)) return;
     void (async () => {
       if (
         req.clearFilterIfHidden &&
