@@ -412,6 +412,11 @@ export function describeRulePlain(
     : `${pausePrefix}Change /${c.target}/ to /${c.replacement}/ ${envDesc}${vSuffix}`;
 }
 
+export interface CanonAckBinding {
+  reportId: string;
+  acknowledgedIds: string[];
+}
+
 export interface AdoptEligibilityInput {
   currentRevision: string;
   draft: { ruleSource: string; vowels: string[]; paused: boolean };
@@ -425,6 +430,7 @@ export interface AdoptEligibilityInput {
   } | null;
   evalLoading: boolean;
   ruleError: string | null;
+  canonAck?: CanonAckBinding | null;
   report: {
     evaluatedFormalRevision?: string | null;
     evaluatedCandidateId?: string | null;
@@ -435,6 +441,10 @@ export interface AdoptEligibilityInput {
     homophonyBaselineIncomplete?: boolean;
     evalErrorCount: number;
     needsAnchorReviewCount?: number;
+    canonDeviationCount?: number;
+    canonUnknownCount?: number;
+    canonChecks?: { constraintId: string; status: 'pass' | 'deviation' | 'unknown' }[];
+    canonDetails?: { constraintId: string; status: 'pass' | 'deviation' | 'unknown' }[];
     v3AdoptionPlan?: { kind: string; reason?: string } | null;
   } | null;
 }
@@ -449,18 +459,66 @@ export type AdoptBlockReason =
   | 'stale_revision'
   | 'candidate_mismatch'
   | 'needs_anchor_review'
-  | 'eval_incomplete';
+  | 'eval_incomplete'
+  | 'canon_ack_required';
 
 /**
- * Two-axis adoption guard (`3B08`, `3B09`):
+ * Extract sorted unique Canon constraint IDs that require explicit report-bound acknowledgment
+ * (`deviation` or `unknown`) before adopting a candidate (`3BR07`, `R07`, `C22`, `C23`).
+ */
+export function collectRequiredCanonAckIds(
+  report: AdoptEligibilityInput['report'],
+): string[] {
+  if (!report) return [];
+  const source =
+    report.canonDetails && report.canonDetails.length > 0
+      ? report.canonDetails
+      : (report.canonChecks ?? []);
+  const ids = new Set<string>();
+  for (const item of source) {
+    if (item.status === 'deviation' || item.status === 'unknown') {
+      ids.add(item.constraintId);
+    }
+  }
+  return Array.from(ids).sort();
+}
+
+/**
+ * Verify that an author acknowledgment strictly binds to the CURRENT `report.reportId`
+ * and covers every required `deviation`/`unknown` Canon constraint ID.
+ * A boolean checkbox from an earlier report NEVER carries over to a different `reportId`!
+ */
+export function isCanonAckSatisfied(
+  report: AdoptEligibilityInput['report'],
+  canonAck: CanonAckBinding | null | undefined,
+): boolean {
+  const required = collectRequiredCanonAckIds(report);
+  const countRequired =
+    (report?.canonDeviationCount ?? 0) + (report?.canonUnknownCount ?? 0);
+  if (required.length === 0 && countRequired === 0) {
+    return true;
+  }
+  if (!report?.reportId || !canonAck || canonAck.reportId !== report.reportId) {
+    return false;
+  }
+  const ackSet = new Set(canonAck.acknowledgedIds);
+  if (required.length === 0) {
+    return ackSet.size > 0;
+  }
+  return required.every((id) => ackSet.has(id));
+}
+
+/**
+ * Two-axis adoption guard (`3B08`, `3B09`, `3BR01`, `3BR02`, `3BR07`):
  * - Strictly blocks on divergence, stale revision, mismatched candidate identity/digest,
- *   in-flight evaluation, rule/eval errors, or broken bilateral anchors (`needsAnchorReviewCount > 0`).
- * - NEVER blocks on intentional `missingIpaCount > 0` (which is disclosed honestly via denominator).
+ *   in-flight evaluation, rule/eval errors, broken bilateral anchors (`needsAnchorReviewCount > 0`),
+ *   v3 single-step-trial-only chains, or unacknowledged Canon Deviation/Unknown constraints.
+ * - NEVER blocks on intentional `missingIpaCount > 0` or watched-only alerts.
  */
 export function evaluateAdoptEligibility(
   input: AdoptEligibilityInput,
 ): { allowed: boolean; reason: AdoptBlockReason | null } {
-  const { currentRevision, draft, tempCandidate, evalLoading, ruleError, report } = input;
+  const { currentRevision, draft, tempCandidate, evalLoading, ruleError, report, canonAck } = input;
   if (!tempCandidate) return { allowed: false, reason: 'no_candidate' };
   if (!isDraftAlignedWithCandidate(draft, tempCandidate)) {
     return { allowed: false, reason: 'draft_diverged' };
@@ -494,6 +552,9 @@ export function evaluateAdoptEligibility(
     report.homophonyBaselineIncomplete
   ) {
     return { allowed: false, reason: 'eval_incomplete' };
+  }
+  if (!isCanonAckSatisfied(report, canonAck)) {
+    return { allowed: false, reason: 'canon_ack_required' };
   }
   return { allowed: true, reason: null };
 }

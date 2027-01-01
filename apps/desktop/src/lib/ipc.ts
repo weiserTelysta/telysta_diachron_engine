@@ -335,6 +335,18 @@ export interface CanonCheckOutcome {
   actual: FormValue | null;
 }
 
+export interface CanonCheckDetail {
+  constraintId: string;
+  occurrenceId: string;
+  blockId: string | null;
+  blockPosition: number | null;
+  surface: string;
+  attribute: FormAttribute;
+  status: 'pass' | 'deviation' | 'unknown';
+  expected: string;
+  actual: string | null;
+}
+
 export interface CandidateRuleOverride {
   ruleSource: string;
   vowels: string[];
@@ -449,6 +461,7 @@ export interface ProjectEvolutionReport {
   watchedAlertCount?: number;
   watchedEvals?: WatchedPassageEval[];
   canonChecks?: CanonCheckOutcome[];
+  canonDetails?: CanonCheckDetail[];
   canonDeviationCount?: number;
   canonUnknownCount?: number;
   v3AdoptionPlan?: V3AdoptionPlan;

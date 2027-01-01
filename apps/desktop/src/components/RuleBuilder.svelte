@@ -18,6 +18,7 @@
   } from '../lib/ipc';
   import {
     buildDslFromVisual,
+    collectRequiredCanonAckIds,
     COMMON_CONSONANTS,
     COMMON_VOWELS,
     describeRulePlain,
@@ -25,6 +26,7 @@
     isDraftAlignedWithCandidate,
     parseVisualFromDsl,
     RULE_PRESETS,
+    type CanonAckBinding,
     type ContextKind,
     type RuleAction,
     type RulePreset,
@@ -120,6 +122,44 @@
   let evalLoading = $state(false);
   let apaReport = $state<ApaSandboxReport | null>(null);
   let ruleError = $state<string | null>(null);
+  let showCanonDetails = $state(false);
+  let canonAckBinding = $state<CanonAckBinding | null>(null);
+
+  // Strictly reset Canon acknowledgment whenever `projectReport.reportId` changes (`3BR07`)!
+  $effect(() => {
+    const activeReportId = projectReport?.reportId ?? null;
+    if (!activeReportId || canonAckBinding?.reportId !== activeReportId) {
+      canonAckBinding = null;
+    }
+  });
+
+  const flaggedCanonDetails = $derived(
+    (projectReport?.canonDetails ?? []).filter(
+      (d) => d.status === 'deviation' || d.status === 'unknown',
+    ),
+  );
+  const requiredCanonAckIds = $derived(collectRequiredCanonAckIds(projectReport));
+  const canonAckCheckedForCurrentReport = $derived(
+    Boolean(
+      projectReport?.reportId &&
+        canonAckBinding &&
+        canonAckBinding.reportId === projectReport.reportId &&
+        requiredCanonAckIds.length > 0 &&
+        requiredCanonAckIds.every((id) => canonAckBinding!.acknowledgedIds.includes(id)),
+    ),
+  );
+
+  function toggleCanonAckForCurrentReport(checked: boolean) {
+    const repId = projectReport?.reportId ?? null;
+    if (!checked || !repId || requiredCanonAckIds.length === 0) {
+      canonAckBinding = null;
+      return;
+    }
+    canonAckBinding = {
+      reportId: repId,
+      acknowledgedIds: [...requiredCanonAckIds],
+    };
+  }
 
   // Sync visual controls whenever session rule draft changes (including tab re-entry!).
   // Parallel or incomplete syntax sets `visualExact = false` and NEVER clobbers `ruleDsl`.
@@ -156,6 +196,7 @@
       tempCandidate,
       evalLoading,
       ruleError,
+      canonAck: canonAckBinding,
       report: projectReport,
     }),
   );
@@ -634,9 +675,25 @@
                     })}
                   </span>
                 {/if}
-                {#if (projectReport.watchedAlertCount ?? 0) > 0}
+                {#if (projectReport.canonDeviationCount ?? 0) > 0}
+                  <StatusBadge
+                    tone="danger"
+                    label={interpolate(copy.evoImpactCanonDeviations, {
+                      n: projectReport.canonDeviationCount ?? 0,
+                    })}
+                  />
+                {/if}
+                {#if (projectReport.canonUnknownCount ?? 0) > 0}
                   <StatusBadge
                     tone="warn"
+                    label={interpolate(copy.evoImpactCanonUnknown, {
+                      n: projectReport.canonUnknownCount ?? 0,
+                    })}
+                  />
+                {/if}
+                {#if (projectReport.watchedAlertCount ?? 0) > 0}
+                  <StatusBadge
+                    tone="compare"
                     label={interpolate(copy.evoImpactWatchedAlerts, {
                       n: projectReport.watchedAlertCount ?? 0,
                     })}
@@ -701,7 +758,9 @@
                     tempCandidate.id,
                     tempCandidate.digest,
                     projectReport?.reportId ?? null,
-                    [],
+                    canonAckBinding?.reportId === projectReport?.reportId
+                      ? canonAckBinding?.acknowledgedIds ?? []
+                      : [],
                   )}
               >
                 {copy.candidateAdoptBtn}
@@ -709,6 +768,64 @@
             {/if}
           </div>
         </div>
+
+        {#if requiredCanonAckIds.length > 0 && projectReport}
+          <div class="canon-review-strip" role="region" aria-label={copy.evoImpactCanonDeviations}>
+            <div class="canon-strip-top">
+              <button
+                type="button"
+                class="tech-toggle-btn canon-toggle-btn"
+                onclick={() => (showCanonDetails = !showCanonDetails)}
+              >
+                {showCanonDetails
+                  ? copy.canonDetailsHide
+                  : interpolate(copy.canonDetailsToggle, { n: requiredCanonAckIds.length })}
+              </button>
+              {#if tempCandidate && !candidateDiverged && projectReport.reportId}
+                <label class="canon-ack-check">
+                  <input
+                    type="checkbox"
+                    checked={canonAckCheckedForCurrentReport}
+                    onchange={(e) =>
+                      toggleCanonAckForCurrentReport((e.currentTarget as HTMLInputElement).checked)}
+                  />
+                  <span>
+                    {interpolate(copy.canonAckCheckboxLabel, { n: requiredCanonAckIds.length })}
+                  </span>
+                </label>
+              {/if}
+            </div>
+            {#if showCanonDetails && flaggedCanonDetails.length > 0}
+              <ul class="canon-detail-list">
+                {#each flaggedCanonDetails as d (d.constraintId)}
+                  <li class="canon-detail-item">
+                    <strong>{d.surface || d.occurrenceId}</strong>
+                    <span class="canon-meta-tag">
+                      {d.attribute === 'spelling'
+                        ? copy.canonAttrSpelling
+                        : copy.canonAttrPronunciation}
+                    </span>
+                    {#if d.blockPosition !== null}
+                      <span class="canon-meta-tag">
+                        {interpolate(copy.canonBlockLoc, { n: d.blockPosition + 1 })}
+                      </span>
+                    {/if}
+                    <span class="canon-expected-actual ipa-text">
+                      {interpolate(copy.canonExpectedActual, {
+                        expected: d.attribute === 'pronunciation' ? `/${d.expected}/` : `⟨${d.expected}⟩`,
+                        actual: d.actual
+                          ? d.attribute === 'pronunciation'
+                            ? `/${d.actual}/`
+                            : `⟨${d.actual}⟩`
+                          : copy.canonActualMissing,
+                      })}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {/if}
 
         <div class="review-tech-row">
           <button
@@ -1484,6 +1601,71 @@
     gap: 6px;
     border-top: 1px solid var(--hairline-subtle);
     padding-top: 8px;
+  }
+
+  .canon-review-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--status-danger-bg);
+    border: 1px solid color-mix(in srgb, var(--status-danger) 30%, transparent);
+    font-size: 12px;
+  }
+
+  .canon-strip-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .canon-toggle-btn {
+    color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .canon-ack-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--ink-primary);
+    font-size: 12px;
+  }
+
+  .canon-detail-list {
+    margin: 0;
+    padding: 4px 0 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--status-danger) 20%, transparent);
+  }
+
+  .canon-detail-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--ink-primary);
+  }
+
+  .canon-meta-tag {
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    font-size: 11px;
+    color: var(--ink-secondary);
+  }
+
+  .canon-expected-actual {
+    color: var(--ink-secondary);
   }
 
   .tech-toggle-btn {

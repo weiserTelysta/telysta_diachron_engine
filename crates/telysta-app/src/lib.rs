@@ -452,6 +452,22 @@ pub struct ProjectEvolutionRow {
     pub secondary_reasons: Vec<String>,
 }
 
+/// Displayable per-constraint Canon check detail with target, attribute, expected/actual values,
+/// and source block location (`3BR07`, `R07`, `C22`, `C23`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanonCheckDetail {
+    pub constraint_id: ConstraintId,
+    pub occurrence_id: OccurrenceId,
+    pub block_id: Option<BlockId>,
+    pub block_position: Option<u32>,
+    pub surface: String,
+    pub attribute: FormAttribute,
+    pub status: CanonCheckStatus,
+    pub expected: String,
+    pub actual: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectEvolutionReport {
@@ -507,6 +523,8 @@ pub struct ProjectEvolutionReport {
     pub watched_evals: Vec<WatchedPassageEval>,
     #[serde(default)]
     pub canon_checks: Vec<CanonCheckOutcome>,
+    #[serde(default)]
+    pub canon_details: Vec<CanonCheckDetail>,
     #[serde(default)]
     pub canon_deviation_count: usize,
     #[serde(default)]
@@ -1086,10 +1104,12 @@ fn evaluate_canon_checks_in_context(
     lexeme_anchors: &BTreeMap<LexemeId, FormationAnchor>,
     precomputed: &BTreeMap<LexemeId, LexemeContextPron>,
     choices: &AuthorChoices,
-) -> Vec<CanonCheckOutcome> {
-    let mut out = Vec::new();
+) -> (Vec<CanonCheckOutcome>, Vec<CanonCheckDetail>) {
+    let mut outcomes_all = Vec::new();
+    let mut details_all = Vec::new();
     for rule in &snap.canon_rules {
         let occ = snap.occurrences.iter().find(|o| o.id == rule.occurrence_id);
+        let blk = occ.and_then(|o| snap.blocks.iter().find(|b| b.id == o.block_id));
         let actual_spelling = occ.map(|o| o.surface.as_str());
         let actual_pron: Option<Vec<String>> = occ.and_then(|o| {
             let lid = o.lexeme_id.as_ref()?;
@@ -1112,10 +1132,17 @@ fn evaluate_canon_checks_in_context(
             }
         });
 
-        let expected = match rule.attribute {
-            FormAttribute::Spelling => FormValue::Spelling(rule.expected_text.clone()),
+        let (expected, expected_display, actual_display) = match rule.attribute {
+            FormAttribute::Spelling => (
+                FormValue::Spelling(rule.expected_text.clone()),
+                rule.expected_text.clone(),
+                actual_spelling.map(ToOwned::to_owned),
+            ),
             FormAttribute::Pronunciation => {
-                FormValue::Pronunciation(snap.phonology.segment_ipa(&rule.expected_text))
+                let exp_segs = snap.phonology.segment_ipa(&rule.expected_text);
+                let exp_str = exp_segs.join(" ");
+                let act_str = actual_pron.as_ref().map(|s| s.join(" "));
+                (FormValue::Pronunciation(exp_segs), exp_str, act_str)
             }
         };
         let constraint = CanonConstraint {
@@ -1125,9 +1152,22 @@ fn evaluate_canon_checks_in_context(
         };
         let outcomes =
             check_canon_constraints(&[constraint], actual_spelling, actual_pron.as_deref());
-        out.extend(outcomes);
+        for outcome in outcomes {
+            details_all.push(CanonCheckDetail {
+                constraint_id: rule.id.clone(),
+                occurrence_id: rule.occurrence_id.clone(),
+                block_id: blk.map(|b| b.id.clone()),
+                block_position: blk.map(|b| b.position),
+                surface: actual_spelling.unwrap_or("").to_string(),
+                attribute: rule.attribute,
+                status: outcome.status.clone(),
+                expected: expected_display.clone(),
+                actual: actual_display.clone(),
+            });
+            outcomes_all.push(outcome);
+        }
     }
-    out
+    (outcomes_all, details_all)
 }
 
 /// Unified, zero-IO multi-step project-scoped Formal A vs Candidate B chain evaluator with
@@ -1620,7 +1660,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         &choices,
     );
     let watched_alert_count = watched_evals.iter().filter(|w| w.any_watched_alert).count();
-    let canon_checks =
+    let (canon_checks, canon_details) =
         evaluate_canon_checks_in_context(snap, &ctx, lexeme_anchors, &precomputed_prons, &choices);
     let canon_deviation_count = canon_checks
         .iter()
@@ -1665,6 +1705,7 @@ pub fn evaluate_project_chain_evolution_on_snapshot(
         watched_alert_count,
         watched_evals,
         canon_checks,
+        canon_details,
         canon_deviation_count,
         canon_unknown_count,
         v3_adoption_plan: plan_v3_single_step_adoption(&snap.stage_rules),
@@ -1802,6 +1843,7 @@ struct RegisteredEvolutionReport {
     eval_error_count: usize,
     needs_anchor_review_count: usize,
     homophony_baseline_incomplete: bool,
+    required_canon_ack_ids: BTreeSet<ConstraintId>,
 }
 
 #[derive(Default)]
@@ -2413,6 +2455,37 @@ impl AppSession {
                 .with_param("detail", "adoption_eval_error_blocked"));
         }
 
+        // 4b. Report-bound Canon Deviation / Unknown acknowledgment (`3BR07`, `R07`, `C22`, `C23`):
+        //     Every Canon Deviation or Unknown constraint in the reviewed report MUST be explicitly
+        //     acknowledged by ID (without mutating the Canon constraint or occurrence!).
+        //     Watched-only alerts and spelling-only Canon under pronunciation change NEVER block.
+        let live_required_canon_acks: BTreeSet<ConstraintId> = live_report
+            .canon_checks
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.status,
+                    CanonCheckStatus::Deviation | CanonCheckStatus::Unknown
+                )
+            })
+            .map(|c| c.constraint_id.clone())
+            .collect();
+        if registered.required_canon_ack_ids != live_required_canon_acks {
+            return Err(Diagnostic::error(DiagnosticCode::StalePreviewRejected)
+                .with_param("detail", "report_dependencies_changed"));
+        }
+        if !live_required_canon_acks.is_empty() {
+            let provided_acks: BTreeSet<&ConstraintId> =
+                req.acknowledged_canon_ids.iter().collect();
+            let missing_ack = live_required_canon_acks
+                .iter()
+                .any(|cid| !provided_acks.contains(cid));
+            if missing_ack {
+                return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "canon_acknowledgment_required"));
+            }
+        }
+
         // 5. Commit inside storage transaction (re-verifies receipt, base revision, candidate, plan, budget).
         self.store_mut()?.adopt_temp_candidate(req)
     }
@@ -2450,6 +2523,17 @@ impl AppSession {
                     eval_error_count: report.eval_error_count,
                     needs_anchor_review_count: report.needs_anchor_review_count,
                     homophony_baseline_incomplete: report.homophony_baseline_incomplete,
+                    required_canon_ack_ids: report
+                        .canon_checks
+                        .iter()
+                        .filter(|c| {
+                            matches!(
+                                c.status,
+                                CanonCheckStatus::Deviation | CanonCheckStatus::Unknown
+                            )
+                        })
+                        .map(|c| c.constraint_id.clone())
+                        .collect(),
                 };
                 if let Ok(mut reg) = self.report_registry.lock() {
                     report.report_id = Some(reg.register(entry));
@@ -2504,6 +2588,17 @@ impl AppSession {
                     eval_error_count: report.eval_error_count,
                     needs_anchor_review_count: report.needs_anchor_review_count,
                     homophony_baseline_incomplete: report.homophony_baseline_incomplete,
+                    required_canon_ack_ids: report
+                        .canon_checks
+                        .iter()
+                        .filter(|c| {
+                            matches!(
+                                c.status,
+                                CanonCheckStatus::Deviation | CanonCheckStatus::Unknown
+                            )
+                        })
+                        .map(|c| c.constraint_id.clone())
+                        .collect(),
                 };
                 if let Ok(mut reg) = self.report_registry.lock() {
                     report.report_id = Some(reg.register(entry));
