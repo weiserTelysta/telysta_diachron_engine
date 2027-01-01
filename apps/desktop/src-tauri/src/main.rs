@@ -380,6 +380,13 @@ fn preview_inflection_paradigm(
 }
 
 #[tauri::command]
+fn preview_linked_changes(
+    req: telysta_core::linked::Trial,
+) -> Result<Vec<telysta_core::linked::Trace>, Diagnostic> {
+    telysta_core::linked::preview(&req)
+}
+
+#[tauri::command]
 fn preview_sound_change_rule(
     rule_source: String,
     vowels: Vec<String>,
@@ -560,6 +567,7 @@ fn main() {
             guess_ipa_from_spelling,
             preview_word_formation,
             preview_inflection_paradigm,
+            preview_linked_changes,
             preview_sound_change_rule,
             evaluate_apa_sandbox,
             set_ui_zoom

@@ -216,3 +216,17 @@ fn c07_primary_only_agrees_with_deterministic_kernel() {
         }
     }
 }
+
+#[test]
+fn quickstart_seed_two_separates_joint_primary_and_no_match() {
+    let mut req = trial(&["p a n", "d a n", "k a"]);
+    req.seed = 2;
+    req.scope = Scope::Site;
+    req.steps = vec![step(1, "a n -> a / * _ #", 60, Some(("ã", 25)))];
+    let rows = preview(&req).unwrap();
+    assert_eq!(rows[0].steps[0].output, "p ã");
+    assert_eq!(rows[0].steps[0].hits[0].outcome, Outcome::Linked);
+    assert_eq!(rows[1].steps[0].output, "d a");
+    assert_eq!(rows[1].steps[0].hits[0].outcome, Outcome::Primary);
+    assert!(rows[2].steps[0].hits.is_empty());
+}

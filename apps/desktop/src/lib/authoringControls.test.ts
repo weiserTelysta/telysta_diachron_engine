@@ -10,6 +10,7 @@ import {
 } from './authoringControls';
 import { buildDslFromVisual, parseVisualFromDsl, RULE_PRESETS } from './ruleBuilder';
 import { t } from './i18n';
+import examples from './ruleExamples.json';
 
 describe('authoringControls & 10-preset diachronic library (v3)', () => {
   it('edits lexeme and sense in place while preserving stable IDs and extra BCP 47 glosses', () => {
@@ -187,6 +188,12 @@ describe('authoringControls & 10-preset diachronic library (v3)', () => {
       expect(zh.presets[preset.id].trim().length).toBeGreaterThan(0);
       expect(en.presets[preset.id].trim().length).toBeGreaterThan(0);
       const dsl = buildDslFromVisual(preset.config);
+      const example = examples[preset.id];
+      expect(dsl).toBe(example.rule);
+      for (const copy of [zh, en]) {
+        const pair = [example.input, example.output].map(form => form.replaceAll(' ', '')).join(' → ');
+        expect(copy.presets[preset.id]).toContain(pair);
+      }
       const parsed = parseVisualFromDsl(dsl, preset.config.vowels);
       expect(parsed.exactVisual).toBe(true);
       expect(parsed.visualModeLocked).toBe(false);

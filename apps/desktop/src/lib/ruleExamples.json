@@ -1,0 +1,52 @@
+{
+  "intervocalic_voicing": {
+    "rule": "p -> b / V _ V",
+    "input": "a p a",
+    "output": "a b a"
+  },
+  "velar_palatalization": {
+    "rule": "k -> t͡ʃ / * _ i",
+    "input": "k i",
+    "output": "t͡ʃ i"
+  },
+  "intervocalic_lenition": {
+    "rule": "b -> v / V _ V",
+    "input": "a b a",
+    "output": "a v a"
+  },
+  "final_devoicing": {
+    "rule": "d -> t / * _ #",
+    "input": "a d",
+    "output": "a t"
+  },
+  "final_stop_loss": {
+    "rule": "p -> 0 / * _ #",
+    "input": "a p",
+    "output": "a"
+  },
+  "final_apocope": {
+    "rule": "i -> 0 / * _ #",
+    "input": "t a l i",
+    "output": "t a l"
+  },
+  "diphthong_coalescence": {
+    "rule": "a i -> eː / * _ *",
+    "input": "a i",
+    "output": "eː"
+  },
+  "hiatus_glide": {
+    "rule": "0 -> j / a _ i",
+    "input": "a i",
+    "output": "a j i"
+  },
+  "nasal_assimilation": {
+    "rule": "n -> m / * _ p",
+    "input": "a n p a",
+    "output": "a m p a"
+  },
+  "final_lengthening": {
+    "rule": "a -> a a / * _ #",
+    "input": "t a",
+    "output": "t a a"
+  }
+}
