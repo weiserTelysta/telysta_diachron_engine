@@ -27,6 +27,8 @@
 
 **当前维护分支 `v2/open-core` · 开发预览 · SQLite v3。** 从[快速上手](docs/guide/zh/01-quickstart.md)开始。[修复复验与仓库归档](docs/phase-3b-step-12/evidence/GATE1_RECHECK.md)记录文稿定位、候选核对、构词、界面与兼容边界。换版本前请独立备份，旧版 v3 回存可能丢失新配方。[v4 迁移提案](docs/ADR-0001-storage-v4-migration.md)尚未启用。早期原型保留在 `archive/alpha-v0.1`。
 
+[近期文稿、出版与备份复验](docs/phase-3b-step-12/evidence/PRODUCTION_V3.md)记录了适用范围和恢复限制。请在 **版本 → 导出备份** 选择新文件名。
+
 ## 许可证
 
 全仓采用 **`GPL-3.0-or-later`**。详见 [`LICENSE`](./LICENSE) 与 [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md)。

@@ -1,6 +1,6 @@
 # Phase 3B 补充修复与 Step 12 施工计划
 
-**门禁 1 已返修及双语复测 · SQLite v3。** [修复与复验](evidence/GATE1_RECHECK.md) · [独立复核与六项返修](evidence/GATE1_REVIEW.md) · [交付时证据](evidence/GATE1_3BR10_W3.md)。原 `c24cde3` 计划及预算用作追溯。3BR00–14 和 W1–W3 试演已有实现，Step 12 尚未获准，旧指令不要重复执行。
+**门禁 1 已返修及双语复测 · SQLite v3。** [修复与复验](evidence/GATE1_RECHECK.md) · [独立复核与六项返修](evidence/GATE1_REVIEW.md) · [交付时证据](evidence/GATE1_3BR10_W3.md)。原 `c24cde3` 计划及预算用作追溯。3BR00–14 和 W1–W3 试演已有实现，已推进 [v3 工作流与探测、备份加固](evidence/PRODUCTION_V3.md)。迁移专用入口和 v4 激活仍未放行。
 
 | 阅读顺序 | 用途 |
 |---|---|

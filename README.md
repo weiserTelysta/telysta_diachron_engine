@@ -27,6 +27,8 @@ Design, revise, evolve, and use a human-realizable language over years while alw
 
 **Maintained branch `v2/open-core` · Development preview · SQLite v3.** Start with the [quickstart](docs/guide/en/01-quickstart.md). The [Gate 1 retest and archive record](docs/phase-3b-step-12/evidence/GATE1_RECHECK.md) covers manuscript links, generated candidates, word formation and version compatibility. Keep backups before changing versions. Older v3 writers can drop new phonology recipes. The [v4 migration ADR](docs/ADR-0001-storage-v4-migration.md) is a proposal. Previous alpha history is tagged `archive/alpha-v0.1`.
 
+See the [latest v3 workflow and recovery audit](docs/phase-3b-step-12/evidence/PRODUCTION_V3.md) (Chinese). Use **Versions → Backup** with a new filename before switching builds.
+
 ## License
 
 `GPL-3.0-or-later`. See [`LICENSE`](./LICENSE) and [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md).
