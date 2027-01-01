@@ -1,5 +1,6 @@
 //! Cross-platform `.telysta` SQLite WAL storage engine (`F03–F06`).
 
+mod backup;
 pub mod lock;
 pub mod schema;
 pub mod store;

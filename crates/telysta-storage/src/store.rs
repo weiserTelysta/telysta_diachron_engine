@@ -737,54 +737,7 @@ impl ProjectStore {
         &self,
         dest: impl AsRef<Path>,
     ) -> Result<ProjectSummary, Diagnostic> {
-        let dest = dest.as_ref();
-        if let Some(parent) = dest.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-            }
-        }
-        let mut temp_os = dest.as_os_str().to_os_string();
-        temp_os.push(".tmp");
-        let temp_path = PathBuf::from(temp_os);
-        if temp_path.exists() {
-            let _ = std::fs::remove_file(&temp_path);
-        }
-
-        let live_summary = self.summary()?;
-        let temp_str = temp_path.to_str().ok_or_else(|| {
-            Diagnostic::error(DiagnosticCode::InvalidInput).with_param("detail", "non-utf8 path")
-        })?;
-        let escaped = temp_str.replace('\'', "''");
-        self.conn
-            .execute_batch(&format!("VACUUM INTO '{escaped}';"))
-            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-
-        // Independently open and verify integrity + business summary, then close handle before rename.
-        {
-            let check_conn = Connection::open(&temp_path)
-                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-            let integrity: String = check_conn
-                .pragma_query_value(None, "integrity_check", |row| row.get(0))
-                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-            if integrity != "ok" {
-                let _ = std::fs::remove_file(&temp_path);
-                return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
-            }
-            let backup_summary = read_summary(&check_conn)?;
-            if backup_summary != live_summary {
-                let _ = std::fs::remove_file(&temp_path);
-                return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
-            }
-        }
-
-        if dest.exists() {
-            std::fs::remove_file(dest)
-                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-        }
-        std::fs::rename(&temp_path, dest)
-            .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-        Ok(live_summary)
+        crate::backup::export_standalone_backup(&self.conn, dest.as_ref())
     }
 
     pub fn summary(&self) -> Result<ProjectSummary, Diagnostic> {
@@ -1694,7 +1647,7 @@ fn read_meta(conn: &Connection) -> Result<(ProjectId, String, String, RevisionId
     ))
 }
 
-fn read_summary(conn: &Connection) -> Result<ProjectSummary, Diagnostic> {
+pub(crate) fn read_summary(conn: &Connection) -> Result<ProjectSummary, Diagnostic> {
     let (project_id, name, default_lang, current_revision) = read_meta(conn)?;
     let count = |table: &str| -> Result<usize, Diagnostic> {
         let c: i64 = conn
