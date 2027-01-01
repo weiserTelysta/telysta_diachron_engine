@@ -3,7 +3,9 @@
   import Button from './components/Button.svelte';
   import GlossaryModal from './components/GlossaryModal.svelte';
   import Icons, { type IconName } from './components/Icons.svelte';
+  import MorphologyLabPanel from './components/MorphologyLabPanel.svelte';
   import RuleBuilder from './components/RuleBuilder.svelte';
+  import SegmentedControl from './components/SegmentedControl.svelte';
   import StatusBadge from './components/StatusBadge.svelte';
   import WelcomeLauncher from './components/WelcomeLauncher.svelte';
   import EditionsView from './views/EditionsView.svelte';
@@ -108,6 +110,7 @@
   let locale = $state<UiLocale>('zh-CN');
   let activeSection = $state<SectionId>(loadInitialSection());
   let showInspector = $state(false);
+  let lexInspectorTab = $state<'senses' | 'morphology'>('senses');
   let showGlossary = $state(false);
   let busy = $state(false);
 
@@ -2710,6 +2713,22 @@
                   {selectedLexeme.underlyingIpa ? `/${selectedLexeme.underlyingIpa}/` : '—'}
                 </span>
               </div>
+              <SegmentedControl
+                options={[
+                  { value: 'senses' as const, label: copy.inspTabSenses },
+                  { value: 'morphology' as const, label: copy.inspTabMorphology },
+                ]}
+                bind:value={lexInspectorTab}
+                ariaLabel={copy.inspectorSelectedLexeme}
+              />
+              {#if lexInspectorTab === 'morphology'}
+                <MorphologyLabPanel
+                  {locale}
+                  {selectedLexeme}
+                  allLexemes={snapshot.lexemes}
+                  revisionKey={snapshot.currentRevision}
+                />
+              {:else}
               {#each findSensesForLexeme(selectedLexeme.id) as sense, idx}
                 <div class="sense-box">
                   <div class="sense-head">
@@ -2917,6 +2936,7 @@
                   {copy.addExtraSenseBtn}
                 </Button>
               </div>
+              {/if}
               <div class="insp-kv">
                 <span>ID</span>
                 <code>{selectedLexeme.id.slice(0, 14)}</code>

@@ -545,6 +545,159 @@ export interface ApaSandboxReport {
   counterexamples: StepResult[];
 }
 
+export type WordFormationKind = 'prefix_derivation' | 'suffix_derivation' | 'compound';
+
+export type MorphemeRole =
+  | 'root'
+  | 'stem'
+  | 'prefix'
+  | 'suffix'
+  | 'circumfix_left'
+  | 'circumfix_right'
+  | 'compound_member'
+  | 'whole_word_exception';
+
+export interface MorphemeSpan {
+  label: string;
+  role: MorphemeRole;
+  start: number;
+  end: number;
+  ruleId?: string | null;
+}
+
+export type CellStatus =
+  | { kind: 'realized'; zero_marked: boolean }
+  | { kind: 'missing_rule'; uncovered_features: string[] }
+  | { kind: 'forbidden_cell'; reason: string }
+  | { kind: 'pending_unknown_input'; reason: string }
+  | { kind: 'priority_conflict'; rule_ids: string[] };
+
+export interface ParadigmAxisValue {
+  key: string;
+  labelZh: string;
+  labelEn: string;
+}
+
+export interface ParadigmAxis {
+  featureKey: string;
+  labelZh: string;
+  labelEn: string;
+  values: ParadigmAxisValue[];
+}
+
+export interface VariantRealization {
+  variantTag: string | null;
+  selectedStemId: string;
+  selectedStemSpelling: string;
+  affixNotation: string;
+  segmentedSpelling: string;
+  surfaceSpelling: string;
+  underlyingSegments: string[] | null;
+  evolvedSegments: string[] | null;
+  morphemeSpans: MorphemeSpan[];
+  appliedRuleIds: string[];
+  historicalSteps: StepResult[];
+}
+
+export interface WordFormCell {
+  cellKey: string;
+  features: Record<string, string>;
+  status: CellStatus;
+  selectedStemId: string | null;
+  selectedStemSpelling: string | null;
+  affixNotation: string;
+  segmentedSpelling: string | null;
+  surfaceSpelling: string | null;
+  underlyingSegments: string[] | null;
+  evolvedSegments: string[] | null;
+  morphemeSpans: MorphemeSpan[];
+  appliedRuleIds: string[];
+  historicalSteps: StepResult[];
+  isException: boolean;
+  exceptionNote: string | null;
+  rulePredictedSpelling: string | null;
+  rulePredictedSegments: string[] | null;
+  alternateVariants: VariantRealization[];
+  previewNewLexemeCount: number;
+}
+
+export interface InflectionParadigmPreview {
+  schemeId: string;
+  schemeLabelZh: string;
+  schemeLabelEn: string;
+  lexemeId: string;
+  citationSpelling: string;
+  pos: string;
+  axes: ParadigmAxis[];
+  cells: WordFormCell[];
+  previewNewLexemeCount: number;
+}
+
+export type FormationAnchorDto = 'stage_start' | 'stage_end' | { before: string } | { after: string };
+
+export interface WordFormationRuleDto {
+  id: string;
+  kind: WordFormationKind;
+  resultPos: string;
+  affixSegments?: string[] | null;
+  affixSpelling: string;
+  glossTemplateZh: string;
+  glossTemplateEn: string;
+  formationAnchor?: FormationAnchorDto | null;
+}
+
+export interface PreviewWordFormationRequest {
+  baseLexemeId: string;
+  secondLexemeId?: string | null;
+  overrideBaseSpelling?: string | null;
+  overrideBaseIpa?: string | null;
+  overrideSecondSpelling?: string | null;
+  overrideSecondIpa?: string | null;
+  rule: WordFormationRuleDto;
+  applyProjectSoundChanges: boolean;
+}
+
+export interface WordFormationPreview {
+  status: CellStatus;
+  kind: WordFormationKind;
+  sourceLexemeIds: string[];
+  resultPos: string;
+  derivedSpelling: string;
+  segmentedSpelling: string;
+  glossZh: string;
+  glossEn: string;
+  underlyingSegments: string[] | null;
+  evolvedSegments: string[] | null;
+  morphemeSpans: MorphemeSpan[];
+  formationAnchor: FormationAnchorDto;
+  historicalSteps: StepResult[];
+  previewNewLexemeCount: number;
+}
+
+export interface WholeWordExceptionDto {
+  featureBundle: Record<string, string>;
+  stageId?: string | null;
+  segments?: string[] | null;
+  spelling: string;
+  note?: string | null;
+  variantTag?: string | null;
+}
+
+export interface ForbiddenCellSpecDto {
+  featureBundle: Record<string, string>;
+  reason: string;
+}
+
+export interface PreviewInflectionParadigmRequest {
+  presetId?: string | null;
+  lexemeId?: string | null;
+  customAltStemSpelling?: string | null;
+  customAltStemIpa?: string | null;
+  exceptions?: WholeWordExceptionDto[];
+  forbiddenCells?: ForbiddenCellSpecDto[];
+  applyProjectSoundChanges: boolean;
+}
+
 export function generateId(prefix: string): string {
   const bytes = new Uint8Array(12);
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -677,6 +830,10 @@ export const ipc = {
     invoke<string[]>('search_lexicon', { mode, query }),
   guessIpaFromSpelling: (spelling: string) =>
     invoke<string[]>('guess_ipa_from_spelling', { spelling }),
+  previewWordFormation: (req: PreviewWordFormationRequest) =>
+    invoke<WordFormationPreview>('preview_word_formation', { req }),
+  previewInflectionParadigm: (req: PreviewInflectionParadigmRequest) =>
+    invoke<InflectionParadigmPreview>('preview_inflection_paradigm', { req }),
   previewSoundChangeRule: (ruleSource: string, vowels: string[], sampleInputs: string[][]) =>
     invoke<StepResult[]>('preview_sound_change_rule', { ruleSource, vowels, sampleInputs }),
   evaluateApaSandbox: (

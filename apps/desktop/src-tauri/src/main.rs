@@ -8,12 +8,14 @@ use tauri::{LogicalPosition, LogicalSize, Manager, WindowEvent};
 use telysta_app::{
     AdoptCandidateRequest, ApaSandboxReport, AppSession, AutoSeedReport, CandidateChainOverride,
     CandidateRuleOverride, CommitReceipt, CommitRequest, EngineInfo, OperationReceiptStatus,
-    ProjectEvolutionReport, ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode,
-    ScratchpadPreviewReport, UpdateBlockTextRequest, WatchedPassageEval,
+    PreviewInflectionParadigmRequest, PreviewWordFormationRequest, ProjectEvolutionReport,
+    ProjectSnapshot, ReferenceCatalog, ScratchpadInputMode, ScratchpadPreviewReport,
+    UpdateBlockTextRequest, WatchedPassageEval,
 };
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 use telysta_core::entity::{ProjectSummary, PublishedEdition, WorkingDraft};
 use telysta_core::id::{BlockId, EditionId, LexemeId, ProjectId, RevisionId, SenseId};
+use telysta_core::morphology::{InflectionParadigmPreview, WordFormationPreview};
 use telysta_core::phonology::{
     LexiconSearchMode, PhonologyProfile, RootGenerationReport, RootGenerationRequest,
 };
@@ -354,6 +356,22 @@ fn guess_ipa_from_spelling(
 }
 
 #[tauri::command]
+fn preview_word_formation(
+    state: tauri::State<'_, AppState>,
+    req: PreviewWordFormationRequest,
+) -> Result<WordFormationPreview, Diagnostic> {
+    lock_session(&state)?.preview_word_formation(&req)
+}
+
+#[tauri::command]
+fn preview_inflection_paradigm(
+    state: tauri::State<'_, AppState>,
+    req: PreviewInflectionParadigmRequest,
+) -> Result<InflectionParadigmPreview, Diagnostic> {
+    lock_session(&state)?.preview_inflection_paradigm(&req)
+}
+
+#[tauri::command]
 fn preview_sound_change_rule(
     rule_source: String,
     vowels: Vec<String>,
@@ -531,6 +549,8 @@ fn main() {
             auto_seed_core_lexicon_detailed,
             search_lexicon,
             guess_ipa_from_spelling,
+            preview_word_formation,
+            preview_inflection_paradigm,
             preview_sound_change_rule,
             evaluate_apa_sandbox,
             set_ui_zoom

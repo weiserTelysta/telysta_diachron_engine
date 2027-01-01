@@ -22,6 +22,12 @@ use telysta_core::id::{
     OccurrenceId, OperationId, ProjectId, ReferentId, RevisionId, RuleId, SenseId, StageId,
     WatchId,
 };
+use telysta_core::morphology::{
+    builtin_paradigm_preset, evaluate_inflection_paradigm, evaluate_word_formation,
+    ForbiddenCellSpec, InflectionParadigmPreview, InflectionParadigmSpec,
+    MorphologyEvolutionContext, WholeWordException, WordFormationInput, WordFormationPreview,
+    WordFormationRule,
+};
 use telysta_core::phonology::{
     generate_roots_checked, search_lexemes, validate_root_generation_request, LexiconSearchMode,
     PhonologyProfile, RootGenerationReport, RootGenerationRequest, RootGenerationStatus,
@@ -35,6 +41,46 @@ pub use telysta_storage::{
     AdoptCandidateRequest, CommitReceipt, CommitRequest, Mutation, OperationReceiptStatus,
     ProjectSnapshot, ProjectStore, UpdateBlockTextRequest,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewWordFormationRequest {
+    pub base_lexeme_id: LexemeId,
+    #[serde(default)]
+    pub second_lexeme_id: Option<LexemeId>,
+    #[serde(default)]
+    pub override_base_spelling: Option<String>,
+    #[serde(default)]
+    pub override_base_ipa: Option<String>,
+    #[serde(default)]
+    pub override_second_spelling: Option<String>,
+    #[serde(default)]
+    pub override_second_ipa: Option<String>,
+    pub rule: WordFormationRule,
+    #[serde(default)]
+    pub apply_project_sound_changes: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewInflectionParadigmRequest {
+    #[serde(default)]
+    pub preset_id: Option<String>,
+    #[serde(default)]
+    pub lexeme_id: Option<LexemeId>,
+    #[serde(default)]
+    pub custom_alt_stem_spelling: Option<String>,
+    #[serde(default)]
+    pub custom_alt_stem_ipa: Option<String>,
+    #[serde(default)]
+    pub exceptions: Vec<WholeWordException>,
+    #[serde(default)]
+    pub forbidden_cells: Vec<ForbiddenCellSpec>,
+    #[serde(default)]
+    pub custom_spec: Option<InflectionParadigmSpec>,
+    #[serde(default)]
+    pub apply_project_sound_changes: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2923,6 +2969,214 @@ impl AppSession {
     pub fn guess_ipa_from_spelling(&self, spelling: &str) -> Result<Vec<String>, Diagnostic> {
         let snap = self.snapshot()?;
         Ok(snap.phonology.guess_ipa_from_spelling(spelling))
+    }
+
+    /// Pure read-only derivation & compounding preview (`W3-Preview`).
+    /// Never writes to SQLite (`preview_new_lexeme_count == 0`).
+    pub fn preview_word_formation(
+        &self,
+        req: &PreviewWordFormationRequest,
+    ) -> Result<WordFormationPreview, Diagnostic> {
+        let snap = self.snapshot()?;
+        let base_lex = snap.lexemes.iter().find(|l| l.id == req.base_lexeme_id);
+        let base_spelling = req
+            .override_base_spelling
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| base_lex.map(|l| l.citation_spelling.clone()))
+            .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "unknown_base_lexeme")
+            })?;
+        let base_segments = if let Some(raw) = req.override_base_ipa.as_deref() {
+            let segs = snap.phonology.segment_ipa(raw);
+            if segs.is_empty() {
+                None
+            } else {
+                Some(segs)
+            }
+        } else if let Some(lex) = base_lex {
+            lex.underlying_ipa
+                .as_deref()
+                .map(|raw| snap.phonology.segment_ipa(raw))
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        let base_pos = base_lex
+            .and_then(|l| l.pos.clone())
+            .unwrap_or_else(|| "noun".to_string());
+        let first_base_sense = snap
+            .senses
+            .iter()
+            .find(|s| !s.retired && s.lexeme_id == req.base_lexeme_id);
+        let base_gloss_zh = first_base_sense
+            .and_then(|s| s.glosses.get("zh-CN"))
+            .cloned();
+        let base_gloss_en = first_base_sense.and_then(|s| s.glosses.get("en")).cloned();
+
+        let second_lex = req
+            .second_lexeme_id
+            .as_ref()
+            .and_then(|sid| snap.lexemes.iter().find(|l| &l.id == sid));
+        let second_spelling = req
+            .override_second_spelling
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| second_lex.map(|l| l.citation_spelling.clone()));
+        let second_segments = if let Some(raw) = req.override_second_ipa.as_deref() {
+            let segs = snap.phonology.segment_ipa(raw);
+            if segs.is_empty() {
+                None
+            } else {
+                Some(segs)
+            }
+        } else if let Some(lex) = second_lex {
+            lex.underlying_ipa
+                .as_deref()
+                .map(|raw| snap.phonology.segment_ipa(raw))
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+        let first_sec_sense = req.second_lexeme_id.as_ref().and_then(|sid| {
+            snap.senses
+                .iter()
+                .find(|s| !s.retired && &s.lexeme_id == sid)
+        });
+        let second_gloss_zh = first_sec_sense
+            .and_then(|s| s.glosses.get("zh-CN"))
+            .cloned();
+        let second_gloss_en = first_sec_sense.and_then(|s| s.glosses.get("en")).cloned();
+
+        let input = WordFormationInput {
+            base_lexeme_id: req.base_lexeme_id.clone(),
+            base_spelling,
+            base_segments,
+            base_pos,
+            base_gloss_zh,
+            base_gloss_en,
+            second_lexeme_id: req.second_lexeme_id.clone(),
+            second_spelling,
+            second_segments,
+            second_gloss_zh,
+            second_gloss_en,
+            rule: req.rule.clone(),
+        };
+
+        if req.apply_project_sound_changes {
+            let ctx = compile_evolution_context(&snap, None);
+            let choices = AuthorChoices::default();
+            let evo = MorphologyEvolutionContext {
+                stage: &ctx.stage_a,
+                variant: &ctx.variant_a,
+                choices: &choices,
+            };
+            evaluate_word_formation(&input, Some(&evo))
+        } else {
+            evaluate_word_formation(&input, None)
+        }
+    }
+
+    /// Pure read-only inflection paradigm preview (`W3-Preview`).
+    /// Matrix and Slot views consume the exact same `InflectionParadigmPreview` output,
+    /// with `preview_new_lexeme_count == 0` and zero DB writes.
+    pub fn preview_inflection_paradigm(
+        &self,
+        req: &PreviewInflectionParadigmRequest,
+    ) -> Result<InflectionParadigmPreview, Diagnostic> {
+        let snap = self.snapshot()?;
+        let mut spec = if let Some(custom) = req.custom_spec.clone() {
+            custom
+        } else {
+            let preset_id = req.preset_id.as_deref().unwrap_or("agglutinative");
+            let is_verb_preset = preset_id.starts_with("verb_");
+            let (lex_id, spelling, segments, pos) = if let Some(lid) = req.lexeme_id.as_ref() {
+                let lex = snap.lexemes.iter().find(|l| &l.id == lid).ok_or_else(|| {
+                    Diagnostic::error(DiagnosticCode::InvalidInput)
+                        .with_param("detail", "unknown_lexeme")
+                })?;
+                let segs = lex
+                    .underlying_ipa
+                    .as_deref()
+                    .map(|raw| snap.phonology.segment_ipa(raw))
+                    .filter(|s| !s.is_empty());
+                let pos = if is_verb_preset {
+                    "verb".to_string()
+                } else {
+                    lex.pos.clone().unwrap_or_else(|| "noun".to_string())
+                };
+                (lex.id.clone(), lex.citation_spelling.clone(), segs, pos)
+            } else if is_verb_preset {
+                (
+                    LexemeId::new("lex_sample_mir").expect("valid id"),
+                    "mir".to_string(),
+                    Some(vec!["m".to_string(), "i".to_string(), "r".to_string()]),
+                    "verb".to_string(),
+                )
+            } else {
+                (
+                    LexemeId::new("lex_sample_talen").expect("valid id"),
+                    "talen".to_string(),
+                    Some(vec![
+                        "t".to_string(),
+                        "a".to_string(),
+                        "l".to_string(),
+                        "e".to_string(),
+                        "n".to_string(),
+                    ]),
+                    "noun".to_string(),
+                )
+            };
+
+            let mut built = builtin_paradigm_preset(preset_id, lex_id, &spelling, segments, &pos)
+                .ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InvalidInput)
+                    .with_param("detail", "unknown_paradigm_preset")
+            })?;
+
+            // Optional user-supplied alternating stem override for hybrid mode.
+            if let Some(alt_sp) = req
+                .custom_alt_stem_spelling
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if let Some(pl_stem) = built.stems.iter_mut().find(|s| s.id == "stem_pl") {
+                    pl_stem.spelling = alt_sp.to_string();
+                    if let Some(raw_ipa) = req.custom_alt_stem_ipa.as_deref() {
+                        let segs = snap.phonology.segment_ipa(raw_ipa);
+                        pl_stem.segments = if segs.is_empty() { None } else { Some(segs) };
+                    }
+                }
+            }
+            built
+        };
+
+        if !req.exceptions.is_empty() {
+            spec.exceptions.extend(req.exceptions.iter().cloned());
+        }
+        if !req.forbidden_cells.is_empty() {
+            spec.forbidden_cells
+                .extend(req.forbidden_cells.iter().cloned());
+        }
+
+        if req.apply_project_sound_changes {
+            let ctx = compile_evolution_context(&snap, None);
+            let choices = AuthorChoices::default();
+            let evo = MorphologyEvolutionContext {
+                stage: &ctx.stage_a,
+                variant: &ctx.variant_a,
+                choices: &choices,
+            };
+            evaluate_inflection_paradigm(&spec, Some(&evo))
+        } else {
+            evaluate_inflection_paradigm(&spec, None)
+        }
     }
 
     pub fn close_project(&mut self) -> Result<(), Diagnostic> {
