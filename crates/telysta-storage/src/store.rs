@@ -3,8 +3,7 @@
 
 use crate::lock::SingleWriterLock;
 use crate::schema::{
-    check_or_init_schema, configure_connection, probe_sqlite_user_version_readonly,
-    SUPPORTED_SCHEMA_VERSION,
+    check_or_init_schema, configure_connection, supported_probe, validate_source_copy,
 };
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -400,30 +399,20 @@ impl ProjectStore {
                 .with_param("detail", "project file not found"));
         }
 
-        // 1. Pure OS read-only probe BEFORE acquiring locks or calling SQLite (`C19`).
-        //    Prevents WAL journal promotion or `-shm`/`.lock` sidecar creation on future v99 files,
-        //    even inside read-only directories.
-        let pre_version = probe_sqlite_user_version_readonly(&path)?;
-        if pre_version > SUPPORTED_SCHEMA_VERSION {
-            return Err(Diagnostic::error(DiagnosticCode::UnknownNewerFormat)
-                .with_param("found", pre_version.to_string())
-                .with_param("supported", SUPPORTED_SCHEMA_VERSION.to_string()));
+        // Refuse unsupported headers before any SQLite access. Confirm a supported
+        // project on a private copy before creating even the coordination lock.
+        let before = supported_probe(&path)?;
+        let existing = SingleWriterLock::existing(&path)?;
+        validate_source_copy(&path, &before)?;
+        let lock = match existing {
+            Some(lock) => lock,
+            None => SingleWriterLock::acquire(&path)?,
+        };
+        if supported_probe(&path)? != before {
+            return Err(Diagnostic::error(DiagnosticCode::StorageIoError)
+                .with_param("detail", "project_probe_failed"));
         }
-        if pre_version == 0 {
-            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
-                .with_param("detail", "uninitialized project file"));
-        }
-
-        // 2. Acquire single-writer lock, then re-probe before entering SQLite WAL write mode.
-        let lock = SingleWriterLock::acquire(&path)?;
-        let locked_version = probe_sqlite_user_version_readonly(&path)?;
-        if locked_version > SUPPORTED_SCHEMA_VERSION {
-            return Err(Diagnostic::error(DiagnosticCode::UnknownNewerFormat)
-                .with_param("found", locked_version.to_string())
-                .with_param("supported", SUPPORTED_SCHEMA_VERSION.to_string()));
-        }
-
-        let conn = Connection::open(&path)
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
         configure_connection(&conn)?;
         check_or_init_schema(&conn, false)?;

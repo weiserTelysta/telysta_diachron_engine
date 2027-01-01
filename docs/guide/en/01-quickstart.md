@@ -10,6 +10,8 @@ This is a development preview. Use a copy for experiments. Before changing build
 
 > **Single-writer lock**: Only one writer instance may hold a `.telysta` file at a time; a second instance receives `project_locked_read_only` to prevent data corruption.
 
+Opening a project checks its version, journal and structure. Allow temporary space for the database and its write-ahead log. If verification fails, close other writers, preserve the entire file set and check storage and permissions. Never discard the journal or edit the version manually. Open the local file directly, avoiding link aliases.
+
 ## 2. Texts Workspace: Paragraphs, Gazetteers & Undecided Names
 
 Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain workspace, `1080×700` floor, adaptive launch up to `1440×900`, freely expandable to 1080p/2K/4K with `Cmd/Ctrl +/-/0` 3-tier zoom):

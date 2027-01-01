@@ -343,6 +343,8 @@ const MESSAGES = {
     wizardSwitchConfirmApply: '确认替换',
     wizardSwitchConfirmCancel: '取消并保留原文',
     ruleDetails: {
+      project_probe_failed: '无法安全确认存档或日志状态。请先关闭其他写入程序，保留原档和旁文件，检查权限与临时空间后重试。',
+      invalid_project_structure: '无法识别完整的 Telysta 项目结构。请核对项目文件，或从独立备份恢复。',
       multiple_arrows: '这一行包含多个替换箭头 (->)，请拆分为独立音变步骤。',
       multiple_slashes: '这一行包含多个斜杠 (/)，请只保留一个条件分隔符。',
       multiple_underscores: '条件环境包含多个下划线 (_)，请只保留一个目标槽位。',
@@ -951,6 +953,8 @@ const MESSAGES = {
     wizardSwitchConfirmApply: 'Confirm Replace',
     wizardSwitchConfirmCancel: 'Cancel & Keep Raw DSL',
     ruleDetails: {
+      project_probe_failed: 'Cannot verify the project or its journal. Close other writers, keep the files together and check permissions and temporary space.',
+      invalid_project_structure: 'This file lacks a supported Telysta project structure. Check the project file or restore a standalone backup.',
       multiple_arrows: 'This line has more than one "->" arrow; split it into separate steps.',
       multiple_slashes: 'This line has more than one "/" separator; keep only one environment divider.',
       multiple_underscores: 'Environment has more than one "_" placeholder; keep a single target slot.',

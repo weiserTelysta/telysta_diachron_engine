@@ -1,9 +1,10 @@
 //! SQLite schema initialization, WAL configuration, v1->v2 migration, and format version checks (`C19`).
 
+use crate::staging::{sidecar, Staging};
 use rusqlite::Connection;
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use telysta_core::diagnostic::{Diagnostic, DiagnosticCode};
 
 pub const SUPPORTED_SCHEMA_VERSION: u32 = 3;
@@ -32,127 +33,286 @@ fn wal_checksum(data: &[u8], init: (u32, u32), big_endian: bool) -> (u32, u32) {
     (s0, s1)
 }
 
-fn companion_wal_path(db_path: &Path) -> PathBuf {
-    let mut os = db_path.as_os_str().to_os_string();
-    os.push("-wal");
-    PathBuf::from(os)
+fn probe_error() -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::StorageIoError).with_param("detail", "project_probe_failed")
 }
 
-fn probe_wal_committed_user_version(wal_path: &Path, expected_page_size: usize) -> Option<u32> {
-    let mut file = File::open(wal_path).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    if bytes.len() < 32 {
-        return None;
-    }
+fn wrong_project() -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::InvalidInput)
+        .with_param("detail", "invalid_project_structure")
+}
 
-    let magic = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    let big_endian = match magic {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Format {
+    version: u32,
+    application_id: u32,
+}
+
+fn word(data: &[u8], pos: usize) -> u32 {
+    u32::from_be_bytes(
+        data[pos..pos + 4]
+            .try_into()
+            .expect("fixed-size SQLite header field"),
+    )
+}
+
+fn page_format(data: &[u8]) -> Result<(Format, usize), Diagnostic> {
+    if &data[..16] != SQLITE_HEADER_MAGIC {
+        return Err(probe_error());
+    }
+    let size = match u16::from_be_bytes([data[16], data[17]]) {
+        1 => 65_536,
+        n if n >= 512 && n.is_power_of_two() => n as usize,
+        _ => return Err(probe_error()),
+    };
+    Ok((
+        Format {
+            version: word(data, 60),
+            application_id: word(data, 68),
+        },
+        size,
+    ))
+}
+
+fn optional_file(path: &Path) -> Result<Option<std::fs::Metadata>, Diagnostic> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(Some(meta)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        _ => Err(probe_error()),
+    }
+}
+
+/// Compare source metadata around the probe, private copy and writer lock.
+/// Observed changes abort the open. These stamps are not a lock on external writers.
+#[derive(Debug, PartialEq, Eq)]
+struct Stamp {
+    size: u64,
+    changed: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64),
+}
+
+fn stamp(path: &Path) -> Result<Option<Stamp>, Diagnostic> {
+    let Some(meta) = optional_file(path)? else {
+        return Ok(None);
+    };
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    #[cfg(unix)]
+    if meta.nlink() != 1 {
+        return Err(probe_error());
+    }
+    Ok(Some(Stamp {
+        size: meta.len(),
+        changed: meta.modified().map_err(|_| probe_error())?,
+        #[cfg(unix)]
+        identity: (meta.dev(), meta.ino()),
+    }))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Source {
+    main: Stamp,
+    wal: Option<Stamp>,
+}
+
+fn source(path: &Path) -> Result<Source, Diagnostic> {
+    // SQLite may reuse an existing SHM. Reject symlinks and non-files.
+    stamp(&sidecar(path, "-shm"))?;
+    if stamp(&sidecar(path, "-journal"))?.is_some_and(|m| m.size != 0) {
+        return Err(probe_error());
+    }
+    let main = stamp(path)?.ok_or_else(probe_error)?;
+    let wal = stamp(&sidecar(path, "-wal"))?;
+    Ok(Source { main, wal })
+}
+
+fn wal_overlay(path: &Path, len: u64, size: usize) -> Result<Option<Format>, Diagnostic> {
+    if len == 0 {
+        return Ok(None);
+    }
+    if len < 32 {
+        return Err(probe_error());
+    }
+    let mut f = File::open(path).map_err(|_| probe_error())?;
+    let mut header = [0; 32];
+    f.read_exact(&mut header).map_err(|_| probe_error())?;
+    let big = match word(&header, 0) {
         WAL_MAGIC_LE => false,
         WAL_MAGIC_BE => true,
-        _ => return None,
+        _ => return Err(probe_error()),
     };
-
-    let wal_page_size = u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
-    if wal_page_size != expected_page_size || wal_page_size < 512 {
-        return None;
+    let mut running = wal_checksum(&header[..24], (0, 0), big);
+    if word(&header, 4) != 3_007_000
+        || word(&header, 8) as usize != size
+        || running != (word(&header, 24), word(&header, 28))
+    {
+        return Err(probe_error());
     }
-
-    let salt1 = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-    let salt2 = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-    let hdr_c0 = u32::from_be_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]);
-    let hdr_c1 = u32::from_be_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]);
-
-    let mut running = wal_checksum(&bytes[0..24], (0, 0), big_endian);
-    if running != (hdr_c0, hdr_c1) {
-        return None;
-    }
-
-    let frame_size = 24 + wal_page_size;
-    let mut offset = 32usize;
-    let mut pending_page1_ver: Option<u32> = None;
-    let mut committed_page1_ver: Option<u32> = None;
-
-    while offset + frame_size <= bytes.len() {
-        let fh = &bytes[offset..offset + 24];
-        let page = &bytes[offset + 24..offset + frame_size];
-
-        let f_salt1 = u32::from_be_bytes([fh[8], fh[9], fh[10], fh[11]]);
-        let f_salt2 = u32::from_be_bytes([fh[12], fh[13], fh[14], fh[15]]);
-        if f_salt1 != salt1 || f_salt2 != salt2 {
+    // The commit marker can be on a different page. A reset changes salts
+    // and may leave a stale suffix on disk. Never accept an ambiguous torn frame.
+    let mut left = len - 32;
+    let mut fh = [0; 24];
+    let mut page = vec![0; size];
+    let mut pending = None;
+    let mut committed = None;
+    while left > 0 {
+        if left < 24 {
+            return Err(probe_error());
+        }
+        f.read_exact(&mut fh).map_err(|_| probe_error())?;
+        if fh[8..16] != header[16..24] {
             break;
         }
-
-        let f_c0 = u32::from_be_bytes([fh[16], fh[17], fh[18], fh[19]]);
-        let f_c1 = u32::from_be_bytes([fh[20], fh[21], fh[22], fh[23]]);
-        running = wal_checksum(&fh[0..8], running, big_endian);
-        running = wal_checksum(page, running, big_endian);
-        if running != (f_c0, f_c1) {
-            break;
+        if word(&fh, 0) == 0 || left < (24 + size) as u64 {
+            return Err(probe_error());
         }
-
-        let page_num = u32::from_be_bytes([fh[0], fh[1], fh[2], fh[3]]);
-        let db_size_after_commit = u32::from_be_bytes([fh[4], fh[5], fh[6], fh[7]]);
-        if page_num == 1 && page.len() >= 100 && &page[0..16] == SQLITE_HEADER_MAGIC {
-            pending_page1_ver = Some(u32::from_be_bytes([page[60], page[61], page[62], page[63]]));
+        f.read_exact(&mut page).map_err(|_| probe_error())?;
+        running = wal_checksum(&fh[..8], running, big);
+        running = wal_checksum(&page, running, big);
+        if running != (word(&fh, 16), word(&fh, 20)) {
+            return Err(probe_error());
         }
-        if db_size_after_commit > 0 {
-            if let Some(v) = pending_page1_ver.take() {
-                committed_page1_ver = Some(v);
+        if word(&fh, 0) == 1 {
+            let (format, page_size) = page_format(&page)?;
+            if size != page_size {
+                return Err(probe_error());
+            }
+            pending = Some(format);
+        }
+        if word(&fh, 4) != 0 {
+            if let Some(format) = pending.take() {
+                committed = Some(format);
             }
         }
-
-        offset += frame_size;
+        left -= (24 + size) as u64;
     }
-
-    committed_page1_ver
+    Ok(committed)
 }
 
-/// Pure OS read-only probe of SQLite `PRAGMA user_version` (`C19`).
-///
-/// Reads ONLY the 100-byte SQLite header (and, if a companion `-wal` already exists,
-/// scans committed WAL `page 1` frames read-only) without invoking SQLite or creating
-/// any `-wal`, `-shm`, or `.lock` sidecar files. Works identically on non-WAL (`DELETE`)
-/// files, checkpointed/uncheckpointed WAL files, and read-only files in read-only directories.
-pub fn probe_sqlite_user_version_readonly(path: &Path) -> Result<u32, Diagnostic> {
-    let mut file =
-        File::open(path).map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-    let meta = file
-        .metadata()
-        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-    if meta.len() == 0 {
-        return Ok(0);
-    }
-    if meta.len() < 100 {
-        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
-    }
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Probe {
+    format: Format,
+    files: Source,
+}
 
-    let mut header = [0u8; 100];
-    file.read_exact(&mut header)
-        .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-    if &header[0..16] != SQLITE_HEADER_MAGIC {
-        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
-    }
-
-    let raw_page_size = u16::from_be_bytes([header[16], header[17]]);
-    let page_size: usize = if raw_page_size == 1 {
-        65_536
-    } else {
-        raw_page_size as usize
-    };
-    if !(512..=65_536).contains(&page_size) || !page_size.is_power_of_two() {
-        return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
-    }
-
-    let header_user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
-    let wal_path = companion_wal_path(path);
-    if wal_path.exists() {
-        if let Some(wal_ver) = probe_wal_committed_user_version(&wal_path, page_size) {
-            return Ok(wal_ver);
+fn probe(path: &Path) -> Result<Probe, Diagnostic> {
+    let files = source(path)?;
+    let format = if files.main.size == 0 && files.wal.is_none() {
+        Format {
+            version: 0,
+            application_id: 0,
         }
+    } else {
+        if files.main.size < 100 {
+            return Err(Diagnostic::error(DiagnosticCode::StorageIoError));
+        }
+        let mut header = [0; 100];
+        File::open(path)
+            .and_then(|mut f| f.read_exact(&mut header))
+            .map_err(|_| probe_error())?;
+        let (mut format, size) = page_format(&header)?;
+        if let Some(wal) = &files.wal {
+            if let Some(updated) = wal_overlay(&sidecar(path, "-wal"), wal.size, size)? {
+                format = updated;
+            }
+        }
+        format
+    };
+    if source(path)? != files {
+        return Err(probe_error());
     }
+    Ok(Probe { format, files })
+}
 
-    Ok(header_user_version)
+/// Pure OS probe. Never opens a SQLite connection, changes the file or creates a sidecar.
+pub fn probe_sqlite_user_version_readonly(path: &Path) -> Result<u32, Diagnostic> {
+    Ok(probe(path)?.format.version)
+}
+
+pub(crate) fn supported_probe(path: &Path) -> Result<Probe, Diagnostic> {
+    let result = probe(path)?;
+    let v = result.format.version;
+    if v > SUPPORTED_SCHEMA_VERSION {
+        return Err(Diagnostic::error(DiagnosticCode::UnknownNewerFormat)
+            .with_param("found", v.to_string())
+            .with_param("supported", SUPPORTED_SCHEMA_VERSION.to_string()));
+    }
+    if v == 0 || result.format.application_id != 0 {
+        return Err(wrong_project());
+    }
+    Ok(result)
+}
+
+fn require_schema(c: &Connection, v: u32) -> rusqlite::Result<()> {
+    // Compile projections, without reading project content or modifying the user's DB.
+    for sql in [
+        "SELECT singleton, project_id, name, default_lang, current_revision, draft_seq FROM project_meta",
+        "SELECT seq,revision_id,parent_revision_id,operation_id,summary FROM revisions",
+        "SELECT operation_id,input_digest,resulting_revision FROM operation_receipts",
+        "SELECT draft_key,content,updated_at_seq FROM working_drafts",
+        "SELECT id,citation_spelling,underlying_ipa,pos,retired,private_note FROM lexemes",
+        "SELECT id,lexeme_id,register,retired FROM senses",
+        "SELECT entity_kind,entity_id,field_name,lang_tag,content FROM localized_texts",
+        "SELECT id,kind,private_note FROM referents",
+        "SELECT id,default_lang FROM documents",
+        "SELECT id,document_id,position,kind,raw_text,lang_tag FROM document_blocks",
+        "SELECT id,block_id,surface,spelling_confirmed,lexeme_id,sense_id,referent_id,needs_review FROM occurrences",
+        "SELECT id,label,pinned_revision,snapshot_json FROM published_editions",
+    ] {c.prepare(sql)?;}
+    if v >= 2 {
+        for sql in [
+            "SELECT char_start,char_end FROM occurrences",
+            "SELECT id,label,rule_source,vowels_json,active FROM stage_rules",
+            "SELECT singleton,id,label,base_revision,rule_source,vowels_json,paused FROM temp_candidates",
+            "SELECT id,occurrence_id,attribute,expected_text FROM canon_constraints",
+            "SELECT id,occurrence_id,label,watch_spelling,watch_pronunciation,watch_referent,baseline_spelling,baseline_pronunciation,baseline_referent_id FROM watched_passages",
+        ] {c.prepare(sql)?;}
+    }
+    if v >= 3 {
+        c.prepare("SELECT semantic_note FROM senses")?;
+        c.prepare("SELECT singleton, profile_json FROM phonology_profile")?;
+    }
+    c.query_row(
+        "SELECT 1 FROM project_meta JOIN revisions ON current_revision=revision_id WHERE singleton=1",
+        [],
+        |_| Ok(()),
+    )
+}
+
+pub(crate) fn validate_source_copy(path: &Path, original: &Probe) -> Result<(), Diagnostic> {
+    let scratch = Staging::new(&std::env::temp_dir())?;
+    let copy = |from: &Path, to: &Path, size: u64| -> Result<(), Diagnostic> {
+        let mut input = File::open(from).map_err(|_| probe_error())?.take(size);
+        let mut output = File::create_new(to).map_err(|_| probe_error())?;
+        if std::io::copy(&mut input, &mut output).map_err(|_| probe_error())? != size {
+            return Err(probe_error());
+        }
+        Ok(())
+    };
+    copy(path, &scratch.db, original.files.main.size)?;
+    if let Some(wal) = &original.files.wal {
+        copy(
+            &sidecar(path, "-wal"),
+            &sidecar(&scratch.db, "-wal"),
+            wal.size,
+        )?;
+    }
+    if source(path)? != original.files {
+        return Err(probe_error());
+    }
+    let c = Connection::open_with_flags(&scratch.db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| probe_error())?;
+    let field = |k| {
+        c.pragma_query_value(None, k, |r| r.get::<_, u32>(0))
+            .map_err(|_| probe_error())
+    };
+    if field("user_version")? != original.format.version
+        || field("application_id")? != original.format.application_id
+    {
+        return Err(probe_error());
+    }
+    require_schema(&c, original.format.version).map_err(|_| wrong_project())
 }
 
 pub fn configure_connection(conn: &Connection) -> Result<(), Diagnostic> {

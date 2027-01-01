@@ -3,6 +3,7 @@
 mod backup;
 pub mod lock;
 pub mod schema;
+mod staging;
 pub mod store;
 
 pub use schema::SUPPORTED_SCHEMA_VERSION;
