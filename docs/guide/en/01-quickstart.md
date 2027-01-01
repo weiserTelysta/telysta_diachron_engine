@@ -56,3 +56,5 @@ a p => a p
 - **Repair a passage link**. Select the flagged word under the edited passage. Choose a matching excerpt and confirm. Occupied positions are excluded. If none remain, restore the word in the text. Replace or clear any retired sense. Use Undo to restore the previous link.
 - **Standalone Backup**: Use **Backup** via the native file dialog to run `VACUUM INTO` temp verification and save a self-contained `.telysta` file.
 - **Second Independent Corpus (*Kalen*)**: In addition to `Apa`, `second_corpus_gate1.rs` verifies multi-step ordered rules (`a i -> eː` coalescence + `p -> 0 / * _ #` final stop loss) across `StageStart`, `After(R1)`, and `After(R2)` anchors.
+
+Selecting Edit Text again returns to your draft. Save or cancel unsaved changes before editing another paragraph. Cancel returns focus to that paragraph’s edit button. Keyboard focus has a visible outline. With reduced motion enabled, control transitions and press scaling are disabled.

@@ -1153,7 +1153,7 @@
     font-family: var(--font-ui);
     font-size: 12.5px;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .cand-pill:hover,

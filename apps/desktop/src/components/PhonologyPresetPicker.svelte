@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import Icons from './Icons.svelte';
   import type { PhonologyStylePreset } from '../lib/ipc';
-  import type { UiLocale } from '../lib/i18n';
+  import { t, type UiLocale } from '../lib/i18n';
 
   interface Props {
     presets: PhonologyStylePreset[];
@@ -99,7 +99,7 @@
     onclick={() => { if (expanded) expanded = false; else show(); }}
     onkeydown={keys}
   >
-    <span class="preset-title">{selected?.title}</span>
+    <span class="preset-title">{selected?.title ?? (choices.length ? label : t(locale).phonPresetEmpty)}</span>
     <span class="counts">{selected?.counts}</span>
     <span class="chevron" aria-hidden="true"></span>
   </button>
@@ -160,7 +160,14 @@
   }
 
   .preset-trigger:focus-visible {
-    box-shadow: var(--focus-ring);
+    outline-offset: -1px;
+    box-shadow: none;
+  }
+
+  .preset-trigger:disabled {
+    cursor: not-allowed;
+    background: var(--surface-subtle);
+    color: var(--ink-secondary);
   }
 
   .preset-trigger .preset-title {

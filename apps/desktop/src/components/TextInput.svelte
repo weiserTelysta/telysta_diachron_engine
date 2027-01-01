@@ -136,7 +136,8 @@
 
   .control:focus {
     border-color: var(--brand-accent);
-    box-shadow: var(--focus-ring);
+    outline-offset: -1px;
+    box-shadow: none;
   }
 
   .control:disabled {

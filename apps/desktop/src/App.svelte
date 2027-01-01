@@ -1295,7 +1295,8 @@
   }
 
   async function handleSaveBlockEdit(): Promise<boolean> {
-    if (!snapshot || !editBlockDraft.blockId || !editBlockDraft.text.trim()) return false;
+    if (!snapshot || editBlockSubmitting || editBlockLockedRev ||
+        !editBlockDraft.blockId || !editBlockDraft.text.trim()) return false;
     const snap = snapshot;
     const blockId = editBlockDraft.blockId;
     const newText = editBlockDraft.text;
@@ -2523,6 +2524,14 @@
                 notice = { tone: 'warn', text: copy.submitUncertainBanner };
                 return;
               }
+              if (editBlockDraft.blockId === blk.id) return;
+              if (editBlockDraft.blockId) {
+                const saved = snapshot?.blocks.find((b) => b.id === editBlockDraft.blockId);
+                if (editBlockDraft.text !== saved?.rawText || editBlockCommitGuard.getState().hasPinnedRequest) {
+                  notice = { tone: 'warn', text: copy.blockPendingEdit };
+                  return;
+                }
+              }
               editBlockDraft = { blockId: blk.id, text: blk.rawText };
               editBlockOutcomeUncertain = false;
               editBlockLockedRev = null;
@@ -2531,10 +2540,11 @@
               );
             }}
             onCancelEditBlock={() => {
-              if (editBlockSubmitting || editBlockOutcomeUncertain) {
+              if (editBlockSubmitting || editBlockOutcomeUncertain || editBlockLockedRev) {
                 notice = { tone: 'warn', text: copy.submitUncertainBanner };
                 return;
               }
+              if (notice?.text === copy.blockPendingEdit) notice = null;
               editBlockDraft = { blockId: null, text: '' };
               editBlockOutcomeUncertain = false;
               editBlockLockedRev = null;
@@ -3168,7 +3178,7 @@
     font-weight: 500;
     cursor: pointer;
     text-align: left;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .nav-item:hover {

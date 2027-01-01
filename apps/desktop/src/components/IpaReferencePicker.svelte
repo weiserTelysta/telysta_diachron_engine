@@ -168,7 +168,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .ipa-key.in-inventory {

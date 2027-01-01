@@ -1294,7 +1294,7 @@
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .preset-pill:hover {
@@ -1374,7 +1374,7 @@
     color: var(--ink-primary);
     font-size: 13px;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .ipa-chip:disabled,

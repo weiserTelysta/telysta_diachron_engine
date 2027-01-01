@@ -418,7 +418,7 @@
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .filter-pill:hover {

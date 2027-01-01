@@ -55,8 +55,10 @@
       transform var(--dur-micro) var(--ease-editorial);
   }
 
-  .btn:active:not(:disabled) {
-    transform: scale(0.98);
+  @media (prefers-reduced-motion: no-preference) {
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
   }
 
   .btn:disabled {

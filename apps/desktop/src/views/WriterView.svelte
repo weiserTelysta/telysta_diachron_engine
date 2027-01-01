@@ -107,6 +107,22 @@
     'other',
   ];
 
+  let editField = $state<HTMLTextAreaElement>();
+
+  async function beginEdit(block: DocumentBlock) {
+    onBeginEditBlock(block);
+    await tick();
+    // A blocked switch returns the author to the unfinished paragraph.
+    editField?.focus();
+  }
+
+  async function cancelEdit(event: MouseEvent) {
+    const origin = (event.currentTarget as HTMLElement).closest('article');
+    onCancelEditBlock();
+    await tick();
+    if (!editBlockDraft.blockId) origin?.querySelector<HTMLButtonElement>('.edit-block')?.focus();
+  }
+
   const jumpGuard = createJumpNonceGuard();
   let missingTargetOccurrenceId = $state<string | null>(null);
 
@@ -151,14 +167,14 @@
 
   // One pass per snapshot. Editing a paragraph should not rescan the entire
   // project for each block, its inline tokens and its review strip.
-  const occurrencesByBlock = $derived.by(() => {
+  const writerBlocks = $derived.by(() => {
     const result = new Map<string, Occurrence[]>();
     for (const occ of snapshot.occurrences) {
       const group = result.get(occ.blockId);
       if (group) group.push(occ);
       else result.set(occ.blockId, [occ]);
     }
-    return result;
+    return snapshot.blocks.map((blk) => ({ blk, blockOccurrences: result.get(blk.id) ?? [] }));
   });
 
   function jumpToWatched(occurrenceId: string) {
@@ -221,8 +237,7 @@
     {#if snapshot.blocks.length === 0}
       <div class="empty-card">{copy.emptyBlocks}</div>
     {:else}
-      {#each snapshot.blocks as blk, idx (blk.id)}
-        {@const blockOccurrences = occurrencesByBlock.get(blk.id) ?? []}
+      {#each writerBlocks as { blk, blockOccurrences }, idx (blk.id)}
         <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']} data-block-id={blk.id}>
           <div class="prose-meta">
             <div class="meta-left">
@@ -235,18 +250,18 @@
               <span class="lang-pill">{blk.langTag}</span>
             </div>
             <div class="block-tools">
-              <button type="button" class="tool-btn" onclick={() => onBeginEditBlock(blk)}>
+              <button type="button" class="tool-btn edit-block" onclick={() => beginEdit(blk)}>
                 {copy.blockEditBtn}
               </button>
               <button
                 type="button"
                 class="tool-btn"
-                disabled={Array.from(blk.rawText).length < 4}
+                disabled={editBlockDraft.blockId === blk.id || Array.from(blk.rawText).length < 4}
                 onclick={() => onSplitBlock(blk)}
               >
                 {copy.blockSplitBtn}
               </button>
-              <button type="button" class="tool-btn" onclick={() => onDuplicateBlock(blk.id)}>
+              <button type="button" class="tool-btn" disabled={editBlockDraft.blockId === blk.id} onclick={() => onDuplicateBlock(blk.id)}>
                 {copy.blockDuplicateBtn}
               </button>
               <button
@@ -272,6 +287,9 @@
             <div class="inline-edit-box">
               <textarea
                 class="inline-textarea ipa-text"
+                bind:this={editField}
+                aria-label={copy.blockEditBtn}
+                spellcheck={false}
                 rows={3}
                 bind:value={editBlockDraft.text}
                 disabled={Boolean(editBlockLockedRev) || editBlockOutcomeUncertain}
@@ -298,13 +316,14 @@
                 </div>
               {/if}
               <div class="inline-edit-actions">
-                <Button variant="ghost" size="sm" onclick={onCancelEditBlock}>
+                <Button variant="ghost" size="sm" onclick={cancelEdit}
+                  disabled={editBlockSubmitting || editBlockOutcomeUncertain || Boolean(editBlockLockedRev)}>
                   {copy.blockCancelBtn}
                 </Button>
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={!editBlockDraft.text.trim() || editBlockSubmitting || Boolean(editBlockLockedRev)}
+                  disabled={!editBlockDraft.text.trim() || editBlockSubmitting || editBlockOutcomeUncertain || Boolean(editBlockLockedRev)}
                   onclick={onSaveEditBlock}
                 >
                   {copy.blockSaveEditBtn}
@@ -709,7 +728,7 @@
     padding: 3px 7px;
     border-radius: 5px;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .tool-btn:hover:not(:disabled) {
@@ -800,7 +819,7 @@
     font-family: var(--font-ui);
     font-size: 12px;
     cursor: pointer;
-    transition: all var(--dur-micro) ease;
+    transition: var(--control-transition);
   }
 
   .occ-pill:hover,
