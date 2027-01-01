@@ -6,11 +6,15 @@
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
   import {
+    buildAstraSampleRecipeV2,
     buildProfileFromDraft,
     buildScratchpadAdoptionPayload,
     computeDraftPhonologyDigest,
     computePhonologyDigest,
     createPhonologyDraft,
+    formatForbiddenSegmentSequences,
+    formatWeightedTemplates,
+    formatWeightedUnits,
     isCandidateBatchStale,
     isConceptCovered,
     isPhonologyDraftDirty,
@@ -18,12 +22,13 @@
     parseSeedInput,
     renderSpellingFromSegments,
     tagGeneratedCandidates,
+    validateSyllableRange,
     type ForgeCandidateItem,
     type ForgeReportMeta,
     type PhonologyDraftState,
     type ScratchpadAdoptionPayload,
   } from '../lib/forgeHelpers';
-  import { interpolate, t, type UiLocale } from '../lib/i18n';
+  import { formatRuleDetail, interpolate, t, type UiLocale } from '../lib/i18n';
   import {
     ipc,
     type CoreConcept,
@@ -42,7 +47,8 @@
     phonologyDraft: PhonologyDraftState;
     seedStr: string;
     genCountStr: string;
-    sylRange: '1-2' | '1-3' | '2-3';
+    minSyl: number;
+    maxSyl: number;
     forgeReportMeta: ForgeReportMeta | null;
     forgeCandidates: ForgeCandidateItem[];
     selectedCandidateId: string | null;
@@ -74,7 +80,8 @@
     phonologyDraft = $bindable(),
     seedStr = $bindable(),
     genCountStr = $bindable(),
-    sylRange = $bindable(),
+    minSyl = $bindable(),
+    maxSyl = $bindable(),
     forgeReportMeta,
     forgeCandidates,
     selectedCandidateId = $bindable(),
@@ -105,6 +112,8 @@
   let phonologyValidationError = $state<string | null>(null);
   let presetDraftNotice = $state(false);
   let scratchSpellingOverride = $state('');
+  let showV2Recipe = $state(false);
+  let forgeRangeError = $state<string | null>(null);
 
   const savedPhonologyDigest = $derived(computePhonologyDigest(snapshot.phonology));
   const draftPhonologyDigest = $derived(computeDraftPhonologyDigest(phonologyDraft));
@@ -112,6 +121,33 @@
   const batchStaleReason = $derived(
     isCandidateBatchStale(forgeReportMeta, savedPhonologyDigest, draftPhonologyDigest),
   );
+  const sylRangeValidationKey = $derived(validateSyllableRange(minSyl, maxSyl));
+  const sylShortcuts: Array<{ label: string; min: number; max: number }> = [
+    { label: '1–2', min: 1, max: 2 },
+    { label: '1–3', min: 1, max: 3 },
+    { label: '2–3', min: 2, max: 3 },
+    { label: '4–6', min: 4, max: 6 },
+    { label: '4', min: 4, max: 4 },
+    { label: '6', min: 6, max: 6 },
+  ];
+
+  function loadAstraRecipeIntoDraft() {
+    const sample = buildAstraSampleRecipeV2();
+    phonologyDraft.v2Enabled = true;
+    phonologyDraft.v2Label = sample.label;
+    phonologyDraft.v2OnsetsRaw = formatWeightedUnits(sample.onsets);
+    phonologyDraft.v2NucleiRaw = formatWeightedUnits(sample.nuclei);
+    phonologyDraft.v2CodasRaw = formatWeightedUnits(sample.codas);
+    phonologyDraft.v2FixedSeqRaw = sample.fixedSyllableSequence.join('.');
+    phonologyDraft.v2TemplatesRaw = formatWeightedTemplates(sample.templates);
+    phonologyDraft.v2ForbiddenSegsRaw = formatForbiddenSegmentSequences(
+      sample.forbiddenSegmentSequences,
+    );
+    phonologyDraft.v2ForbiddenSpellRaw = sample.forbiddenSpellingSubstrings.join(', ');
+    showV2Recipe = true;
+    minSyl = 2;
+    maxSyl = 2;
+  }
 
   // Root Forge selection derived from session-lifted candidate list (`3BR05`)
   let localBatchSeq = 0;
@@ -192,12 +228,6 @@
     { value: 'explicit_space_separated', label: copy.phonSegSpace },
   ]);
 
-  const sylOptions = [
-    { value: '1-2', label: '1–2' },
-    { value: '1-3', label: '1–3' },
-    { value: '2-3', label: '2–3' },
-  ];
-
   const uncoveredConcepts = $derived.by(() =>
     catalog.swadesh100.filter((c) => !isConceptCovered(c, snapshot.senses)),
   );
@@ -248,26 +278,25 @@
     return ok;
   }
 
-  function parseSylBounds(): [number, number] {
-    if (sylRange === '1-3') return [1, 3];
-    if (sylRange === '2-3') return [2, 3];
-    return [1, 2];
-  }
-
   async function runGenerateRoots(saveFirst = false) {
+    const rangeErr = validateSyllableRange(minSyl, maxSyl);
+    if (rangeErr) {
+      forgeRangeError = formatRuleDetail(locale, rangeErr);
+      return;
+    }
+    forgeRangeError = null;
     if (saveFirst) {
       const saved = await saveCurrentPhonology();
       if (!saved) return;
     }
     const seed = parseSeedInput(seedStr, 42);
-    const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
-    const [minSyllables, maxSyllables] = parseSylBounds();
+    const count = Math.max(1, Math.min(500, Number.parseInt(genCountStr, 10) || 18));
     const usedDigest = computePhonologyDigest(snapshot.phonology);
     const rep = await ipc.generateRootCandidates({
       seed,
       count,
-      minSyllables,
-      maxSyllables,
+      minSyllables: minSyl,
+      maxSyllables: maxSyl,
       maxAttempts: count * 60,
     });
     localBatchSeq += 1;
@@ -280,17 +309,25 @@
         phonologyDigest: usedDigest,
         lexiconRev: snapshot.currentRevision,
         seed,
-        minSyllables,
-        maxSyllables,
+        minSyllables: minSyl,
+        maxSyllables: maxSyl,
+        recipeVersion: rep.recipeVersion,
+        lengthDistribution: rep.lengthDistribution,
+        rejectionSummary: rep.rejectionSummary,
       },
       tagged,
     );
   }
 
   function runAutoSeed() {
+    const rangeErr = validateSyllableRange(minSyl, maxSyl);
+    if (rangeErr) {
+      forgeRangeError = formatRuleDetail(locale, rangeErr);
+      return;
+    }
+    forgeRangeError = null;
     const seed = parseSeedInput(seedStr, 42);
     const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
-    const [minSyl, maxSyl] = parseSylBounds();
     onAutoSeedCore(seed, count, minSyl, maxSyl);
   }
 
@@ -488,6 +525,38 @@
       </label>
     </div>
 
+    <div class="v2-recipe-box">
+      <div class="v2-recipe-header">
+        <Button variant="ghost" size="sm" onclick={() => (showV2Recipe = !showV2Recipe)}>
+          <span>{showV2Recipe ? '▾' : '▸'} {copy.forgeV2Toggle}</span>
+        </Button>
+        <div class="lock-banner-actions">
+          <ChipToggle
+            label={copy.forgeV2EnableLabel}
+            checked={phonologyDraft.v2Enabled}
+            onclick={() => {
+              phonologyDraft.v2Enabled = !phonologyDraft.v2Enabled;
+              if (phonologyDraft.v2Enabled) showV2Recipe = true;
+            }}
+          />
+          <Button variant="tinted" size="sm" onclick={loadAstraRecipeIntoDraft}>
+            {copy.forgeV2LoadAstraBtn}
+          </Button>
+        </div>
+      </div>
+      {#if showV2Recipe}
+        <div class="v2-recipe-grid">
+          <TextInput id="v2-onsets" label={copy.forgeV2OnsetsLabel} bind:value={phonologyDraft.v2OnsetsRaw} mono />
+          <TextInput id="v2-nuclei" label={copy.forgeV2NucleiLabel} bind:value={phonologyDraft.v2NucleiRaw} mono />
+          <TextInput id="v2-codas" label={copy.forgeV2CodasLabel} bind:value={phonologyDraft.v2CodasRaw} mono />
+          <TextInput id="v2-fixed" label={copy.forgeV2FixedSeqLabel} bind:value={phonologyDraft.v2FixedSeqRaw} mono placeholder="VC.CCV" />
+          <TextInput id="v2-tmpls" label={copy.forgeV2TemplatesLabel} bind:value={phonologyDraft.v2TemplatesRaw} mono />
+          <TextInput id="v2-ban-seg" label={copy.forgeV2ForbiddenSegsLabel} bind:value={phonologyDraft.v2ForbiddenSegsRaw} mono />
+          <TextInput id="v2-ban-sp" label={copy.forgeV2ForbiddenSpellLabel} bind:value={phonologyDraft.v2ForbiddenSpellRaw} mono />
+        </div>
+      {/if}
+    </div>
+
     {#if phonologyValidationError}
       <div class="forge-lock-banner" role="alert">
         <span>{phonologyValidationError}</span>
@@ -527,13 +596,58 @@
         <TextInput id="forge-count" label={copy.forgeCountLabel} bind:value={genCountStr} mono />
         <div class="field-block">
           <div class="block-label">{copy.forgeSylLabel}</div>
-          <SegmentedControl
-            options={sylOptions}
-            bind:value={sylRange}
-            ariaLabel={copy.forgeSylLabel}
-          />
+          <div class="syl-bounds-row">
+            <label class="syl-num-wrap">
+              <span>{copy.forgeMinSylLabel}</span>
+              <select
+                id="forge-min-syl"
+                class="assign-select syl-select"
+                bind:value={minSyl}
+                onchange={() => (forgeRangeError = null)}
+              >
+                {#each [1, 2, 3, 4, 5, 6] as n}
+                  <option value={n}>{n}</option>
+                {/each}
+              </select>
+            </label>
+            <span aria-hidden="true">–</span>
+            <label class="syl-num-wrap">
+              <span>{copy.forgeMaxSylLabel}</span>
+              <select
+                id="forge-max-syl"
+                class="assign-select syl-select"
+                bind:value={maxSyl}
+                onchange={() => (forgeRangeError = null)}
+              >
+                {#each [1, 2, 3, 4, 5, 6] as n}
+                  <option value={n}>{n}</option>
+                {/each}
+              </select>
+            </label>
+          </div>
+          <div class="syl-shortcut-row">
+            {#each sylShortcuts as sc}
+              <button
+                type="button"
+                class={['mini-sample', minSyl === sc.min && maxSyl === sc.max && 'active-shortcut']}
+                onclick={() => {
+                  minSyl = sc.min;
+                  maxSyl = sc.max;
+                  forgeRangeError = null;
+                }}
+              >
+                {sc.label}
+              </button>
+            {/each}
+          </div>
         </div>
       </div>
+
+      {#if sylRangeValidationKey || forgeRangeError}
+        <div class="forge-lock-banner" role="alert">
+          <span>{forgeRangeError ?? formatRuleDetail(locale, sylRangeValidationKey)}</span>
+        </div>
+      {/if}
 
       {#if phonologyDirty}
         <div class="forge-lock-banner" role="status">
@@ -581,8 +695,24 @@
           {/if}
           <span class="attempts-txt">
             {forgeCandidates.length}/{forgeReportMeta.requested} · {forgeReportMeta.attemptsUsed} draws
+            {#if forgeReportMeta.recipeVersion === 2} · v2{/if}
           </span>
         </div>
+
+        {#if forgeReportMeta.lengthDistribution && Object.keys(forgeReportMeta.lengthDistribution).length > 0}
+          <div class="meta-dist-line">
+            <span>{copy.forgeLengthDistLabel}:</span>
+            {#each Object.entries(forgeReportMeta.lengthDistribution) as [len, cnt]}
+              <span class="dist-chip">{len}σ: {cnt}</span>
+            {/each}
+            {#if forgeReportMeta.status !== 'completed' && forgeReportMeta.rejectionSummary && Object.keys(forgeReportMeta.rejectionSummary).length > 0}
+              <span>· {copy.forgeRejectSummaryLabel}:</span>
+              {#each Object.entries(forgeReportMeta.rejectionSummary) as [reason, cnt]}
+                <span class="dist-chip">{reason}={cnt}</span>
+              {/each}
+            {/if}
+          </div>
+        {/if}
 
         <div class="candidate-grid">
           {#each forgeCandidates as item (item.id)}
@@ -600,7 +730,11 @@
               }}
             >
               <strong>{item.candidate.spelling}</strong>
-              <span class="ipa-text">/{item.candidate.ipaSegments.join('')}/</span>
+              <span class="ipa-text">
+                /{item.candidate.templateBoundaries && item.candidate.templateBoundaries.length > 1
+                  ? item.candidate.templateBoundaries.map((s) => s.join('')).join('·')
+                  : item.candidate.ipaSegments.join('')}/
+              </span>
             </button>
           {/each}
         </div>
@@ -1149,10 +1283,90 @@
     color: var(--ink-secondary);
   }
 
+  .v2-recipe-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-canvas);
+    border: 1px solid var(--hairline-subtle);
+  }
+
+  .v2-recipe-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .v2-recipe-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: end;
+  }
+
+  .syl-bounds-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .syl-num-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+
+  .syl-select {
+    min-width: 54px;
+    height: var(--h-control-sm, 32px);
+    padding: 0 6px;
+  }
+
+  .syl-shortcut-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  .mini-sample.active-shortcut {
+    background: var(--brand-wash);
+    border-color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .meta-dist-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+
+  .dist-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-mat);
+    border: 1px solid var(--hairline-subtle);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ink-secondary);
+  }
+
   @container canvas (max-width: 900px) {
     .forge-layout,
     .two-col-controls,
-    .forge-controls {
+    .forge-controls,
+    .v2-recipe-grid {
       grid-template-columns: 1fr;
     }
   }

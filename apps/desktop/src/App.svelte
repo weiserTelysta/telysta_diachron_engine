@@ -523,7 +523,8 @@
   let phonologyDraft = $state<PhonologyDraftState | null>(null);
   let forgeSeedStr = $state('42');
   let forgeGenCountStr = $state('18');
-  let forgeSylRange = $state<'1-2' | '1-3' | '2-3'>('1-2');
+  let forgeMinSyl = $state<number>(1);
+  let forgeMaxSyl = $state<number>(2);
   let forgeReportMeta = $state<ForgeReportMeta | null>(null);
   let forgeCandidates = $state<ForgeCandidateItem[]>([]);
   let forgeSelectedCandidateId = $state<string | null>(null);
@@ -581,7 +582,8 @@
 
     forgeSeedStr = '42';
     forgeGenCountStr = '18';
-    forgeSylRange = '1-2';
+    forgeMinSyl = 1;
+    forgeMaxSyl = 2;
     forgeReportMeta = null;
     forgeCandidates = [];
     forgeSelectedCandidateId = null;
@@ -2499,7 +2501,8 @@
             bind:phonologyDraft
             bind:seedStr={forgeSeedStr}
             bind:genCountStr={forgeGenCountStr}
-            bind:sylRange={forgeSylRange}
+            bind:minSyl={forgeMinSyl}
+            bind:maxSyl={forgeMaxSyl}
             {forgeReportMeta}
             {forgeCandidates}
             bind:selectedCandidateId={forgeSelectedCandidateId}

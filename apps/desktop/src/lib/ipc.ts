@@ -45,6 +45,30 @@ export interface ReferenceCatalog {
   stylePresets: PhonologyStylePreset[];
 }
 
+export interface WeightedUnit {
+  segments: string[];
+  weight: number;
+}
+
+export interface WeightedTemplate {
+  pattern: string;
+  weight: number;
+}
+
+export interface WordShapeRecipeV2 {
+  enabled: boolean;
+  recipeVersion: number;
+  label: string;
+  onsets: WeightedUnit[];
+  nuclei: WeightedUnit[];
+  codas: WeightedUnit[];
+  fixedSyllableSequence: string[];
+  templates: WeightedTemplate[];
+  lengthWeights: Record<string, number>;
+  forbiddenSegmentSequences: string[][];
+  forbiddenSpellingSubstrings: string[];
+}
+
 export interface PhonologyProfile {
   consonants: string[];
   vowels: string[];
@@ -53,6 +77,7 @@ export interface PhonologyProfile {
   forbidIdenticalAdjacent: boolean;
   orthographyMap: Record<string, string>;
   segmentationMode: SegmentationMode;
+  wordShapeV2?: WordShapeRecipeV2 | null;
 }
 
 export interface RootGenerationRequest {
@@ -67,6 +92,7 @@ export interface GeneratedRootCandidate {
   spelling: string;
   ipaSegments: string[];
   ipaSpaced: string;
+  templateBoundaries?: string[][];
 }
 
 export interface RootGenerationReport {
@@ -77,6 +103,9 @@ export interface RootGenerationReport {
   maxAttempts: number;
   estimatedMaxSpace: number | null;
   candidates: GeneratedRootCandidate[];
+  recipeVersion?: number;
+  lengthDistribution?: Record<string, number>;
+  rejectionSummary?: Record<string, number>;
 }
 
 export interface Lexeme {

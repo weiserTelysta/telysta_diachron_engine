@@ -7,6 +7,9 @@ import type {
   ScratchpadPreviewReport,
   SegmentationMode,
   Sense,
+  WeightedTemplate,
+  WeightedUnit,
+  WordShapeRecipeV2,
 } from './ipc';
 
 export interface ForgeCandidateItem {
@@ -24,10 +27,120 @@ export interface ForgeReportMeta {
   seed?: number;
   minSyllables?: number;
   maxSyllables?: number;
+  recipeVersion?: number;
+  lengthDistribution?: Record<string, number>;
+  rejectionSummary?: Record<string, number>;
+}
+
+/** Validate 1..=6 syllable bounds on the frontend matching Rust `validate_root_generation_request` (`W1`). */
+export function validateSyllableRange(
+  minSyl: number,
+  maxSyl: number,
+): 'invalid_min_syllables' | 'invalid_max_syllables' | 'reversed_syllable_range' | null {
+  if (!Number.isInteger(minSyl) || minSyl < 1 || minSyl > 6) return 'invalid_min_syllables';
+  if (!Number.isInteger(maxSyl) || maxSyl < 1 || maxSyl > 6) return 'invalid_max_syllables';
+  if (minSyl > maxSyl) return 'reversed_syllable_range';
+  return null;
+}
+
+/** Parse weighted unit notation like `"t r:3, d r:2, p:1"` into `WeightedUnit[]` (`W2`). */
+export function parseWeightedUnits(raw: string): WeightedUnit[] {
+  const out: WeightedUnit[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.lastIndexOf(':');
+    let segStr = trimmed;
+    let weight = 1;
+    if (colonIdx > 0) {
+      const parsedW = Number.parseInt(trimmed.slice(colonIdx + 1).trim(), 10);
+      if (Number.isFinite(parsedW) && parsedW >= 1) {
+        segStr = trimmed.slice(0, colonIdx).trim();
+        weight = parsedW;
+      }
+    }
+    const segments = segStr.split(/\s+/).filter(Boolean);
+    if (segments.length > 0) {
+      out.push({ segments, weight });
+    }
+  }
+  return out;
+}
+
+export function formatWeightedUnits(units: WeightedUnit[]): string {
+  return units.map((u) => (u.weight > 1 ? `${u.segments.join(' ')}:${u.weight}` : u.segments.join(' '))).join(', ');
+}
+
+export function parseWeightedTemplates(raw: string): WeightedTemplate[] {
+  const out: WeightedTemplate[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [patRaw, wRaw] = trimmed.split(':');
+    const pattern = (patRaw ?? '').trim();
+    const w = wRaw ? Number.parseInt(wRaw.trim(), 10) : 1;
+    if (pattern) {
+      out.push({ pattern, weight: Number.isFinite(w) && w >= 1 ? w : 1 });
+    }
+  }
+  return out;
+}
+
+export function formatWeightedTemplates(tmpls: WeightedTemplate[]): string {
+  return tmpls.map((t) => (t.weight > 1 ? `${t.pattern}:${t.weight}` : t.pattern)).join(', ');
+}
+
+export function parseForbiddenSegmentSequences(raw: string): string[][] {
+  return raw
+    .split(',')
+    .map((p) => p.trim().split(/\s+/).filter(Boolean))
+    .filter((seq) => seq.length > 0);
+}
+
+export function formatForbiddenSegmentSequences(seqs: string[][]): string {
+  return seqs.map((s) => s.join(' ')).join(', ');
+}
+
+export function buildAstraSampleRecipeV2(): WordShapeRecipeV2 {
+  return {
+    enabled: true,
+    recipeVersion: 2,
+    label: 'as·tra (VC.CCV)',
+    onsets: [
+      { segments: ['t', 'r'], weight: 3 },
+      { segments: ['d', 'r'], weight: 2 },
+      { segments: ['k', 'l'], weight: 2 },
+      { segments: ['p'], weight: 2 },
+      { segments: ['t'], weight: 2 },
+      { segments: ['k'], weight: 2 },
+    ],
+    nuclei: [
+      { segments: ['a'], weight: 3 },
+      { segments: ['e'], weight: 2 },
+      { segments: ['i'], weight: 2 },
+      { segments: ['o'], weight: 2 },
+      { segments: ['u'], weight: 1 },
+    ],
+    codas: [
+      { segments: ['s'], weight: 3 },
+      { segments: ['n'], weight: 2 },
+      { segments: ['r'], weight: 2 },
+    ],
+    fixedSyllableSequence: ['VC', 'CCV'],
+    templates: [
+      { pattern: 'CV', weight: 3 },
+      { pattern: 'CVC', weight: 2 },
+      { pattern: 'VC', weight: 2 },
+      { pattern: 'CCV', weight: 2 },
+    ],
+    lengthWeights: {},
+    forbiddenSegmentSequences: [['n', 'l']],
+    forbiddenSpellingSubstrings: [],
+  };
 }
 
 /**
- * Project-session editable phonology draft (`U06`).
+ * Project-session editable phonology draft (`U06`, `W2`).
  * Strictly decoupled from global `snapshot.currentRevision` so adding a lexeme or prose block
  * NEVER overwrites unsaved phonology edits, and presets populate the draft without silently
  * committing a formal revision.
@@ -40,6 +153,15 @@ export interface PhonologyDraftState {
   forbidIdentical: boolean;
   segMode: SegmentationMode;
   orthMap: Record<string, string>;
+  v2Enabled: boolean;
+  v2Label: string;
+  v2OnsetsRaw: string;
+  v2NucleiRaw: string;
+  v2CodasRaw: string;
+  v2FixedSeqRaw: string;
+  v2TemplatesRaw: string;
+  v2ForbiddenSegsRaw: string;
+  v2ForbiddenSpellRaw: string;
   baseSavedDigest: string;
   externalConflict: boolean;
 }
@@ -49,6 +171,28 @@ export function normalizeForbiddenList(raw: string): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+export function buildWordShapeV2FromDraft(draft: PhonologyDraftState): WordShapeRecipeV2 | null {
+  if (!draft.v2Enabled) return null;
+  const fixedSyllableSequence = draft.v2FixedSeqRaw
+    .split(/[.,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const templates = parseWeightedTemplates(draft.v2TemplatesRaw);
+  return {
+    enabled: true,
+    recipeVersion: 2,
+    label: draft.v2Label.trim() || 'v2',
+    onsets: parseWeightedUnits(draft.v2OnsetsRaw),
+    nuclei: parseWeightedUnits(draft.v2NucleiRaw),
+    codas: parseWeightedUnits(draft.v2CodasRaw),
+    fixedSyllableSequence,
+    templates,
+    lengthWeights: {},
+    forbiddenSegmentSequences: parseForbiddenSegmentSequences(draft.v2ForbiddenSegsRaw),
+    forbiddenSpellingSubstrings: normalizeForbiddenList(draft.v2ForbiddenSpellRaw),
+  };
 }
 
 export function computePhonologyDigest(profile: PhonologyProfile): string {
@@ -63,10 +207,12 @@ export function computePhonologyDigest(profile: PhonologyProfile): string {
     d: profile.forbidIdenticalAdjacent,
     m: profile.segmentationMode,
     o: sortedOrth,
+    v2: profile.wordShapeV2?.enabled ? profile.wordShapeV2 : null,
   });
 }
 
 export function createPhonologyDraft(saved: PhonologyProfile): PhonologyDraftState {
+  const v2 = saved.wordShapeV2 ?? null;
   return {
     consonants: [...saved.consonants],
     vowels: [...saved.vowels],
@@ -75,17 +221,38 @@ export function createPhonologyDraft(saved: PhonologyProfile): PhonologyDraftSta
     forbidIdentical: saved.forbidIdenticalAdjacent,
     segMode: saved.segmentationMode,
     orthMap: { ...saved.orthographyMap },
+    v2Enabled: Boolean(v2?.enabled),
+    v2Label: v2?.label ?? 'v2',
+    v2OnsetsRaw: v2 ? formatWeightedUnits(v2.onsets) : 't r:3, d r:2, k l:2, p:2, t:2, k:2',
+    v2NucleiRaw: v2 ? formatWeightedUnits(v2.nuclei) : 'a:3, e:2, i:2, o:2, u:1',
+    v2CodasRaw: v2 ? formatWeightedUnits(v2.codas) : 's:3, n:2, r:2',
+    v2FixedSeqRaw: v2 ? v2.fixedSyllableSequence.join('.') : '',
+    v2TemplatesRaw: v2 ? formatWeightedTemplates(v2.templates) : 'CV:3, CVC:2, VC:2, CCV:2',
+    v2ForbiddenSegsRaw: v2 ? formatForbiddenSegmentSequences(v2.forbiddenSegmentSequences) : 'n l',
+    v2ForbiddenSpellRaw: v2 ? v2.forbiddenSpellingSubstrings.join(', ') : '',
     baseSavedDigest: computePhonologyDigest(saved),
     externalConflict: false,
   };
 }
 
 /**
- * Build a `PhonologyProfile` from the editable draft (`U06`).
- * Returns `null` when `templates` is empty — NEVER silently substitutes `['CV']`!
+ * Build a `PhonologyProfile` from the editable draft (`U06`, `W2`).
+ * Returns `null` when `templates` is empty (and v2 has neither fixed sequence nor templates)
+ * — NEVER silently substitutes `['CV']`!
  */
 export function buildProfileFromDraft(draft: PhonologyDraftState): PhonologyProfile | null {
-  if (draft.templates.length === 0) {
+  const wordShapeV2 = buildWordShapeV2FromDraft(draft);
+  if (
+    !wordShapeV2 &&
+    draft.templates.length === 0
+  ) {
+    return null;
+  }
+  if (
+    wordShapeV2 &&
+    wordShapeV2.fixedSyllableSequence.length === 0 &&
+    wordShapeV2.templates.length === 0
+  ) {
     return null;
   }
   return {
@@ -96,6 +263,7 @@ export function buildProfileFromDraft(draft: PhonologyDraftState): PhonologyProf
     forbidIdenticalAdjacent: draft.forbidIdentical,
     orthographyMap: { ...draft.orthMap },
     segmentationMode: draft.segMode,
+    wordShapeV2,
   };
 }
 
@@ -111,6 +279,7 @@ export function computeDraftPhonologyDigest(draft: PhonologyDraftState): string 
     d: draft.forbidIdentical,
     m: draft.segMode,
     o: sortedOrth,
+    v2: buildWordShapeV2FromDraft(draft),
   });
 }
 

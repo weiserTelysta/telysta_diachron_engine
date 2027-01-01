@@ -23,8 +23,8 @@ use telysta_core::id::{
     WatchId,
 };
 use telysta_core::phonology::{
-    generate_roots, search_lexemes, LexiconSearchMode, PhonologyProfile, RootGenerationReport,
-    RootGenerationRequest, RootGenerationStatus,
+    generate_roots_checked, search_lexemes, validate_root_generation_request, LexiconSearchMode,
+    PhonologyProfile, RootGenerationReport, RootGenerationRequest, RootGenerationStatus,
 };
 use telysta_core::sound_change::{
     apply_diachronic_chain, NonMatchReason, SoundChangeRule, StepResult,
@@ -2774,7 +2774,7 @@ impl AppSession {
             .iter()
             .map(|l| l.citation_spelling.clone())
             .collect();
-        Ok(generate_roots(&snap.phonology, &existing, req))
+        generate_roots_checked(&snap.phonology, &existing, req)
     }
 
     /// One-click starter dictionary fill returning honest requested/added/skipped/ungenerated
@@ -2836,17 +2836,15 @@ impl AppSession {
             .iter()
             .map(|l| l.citation_spelling.clone())
             .collect();
-        let report = generate_roots(
-            &snap.phonology,
-            &existing,
-            &RootGenerationRequest {
-                seed,
-                count: missing.len(),
-                min_syllables,
-                max_syllables,
-                max_attempts: (missing.len() as u64).saturating_mul(60).max(500),
-            },
-        );
+        let gen_req = RootGenerationRequest {
+            seed,
+            count: missing.len(),
+            min_syllables,
+            max_syllables,
+            max_attempts: (missing.len() as u64).saturating_mul(60).max(500),
+        };
+        validate_root_generation_request(&snap.phonology, &gen_req)?;
+        let report = generate_roots_checked(&snap.phonology, &existing, &gen_req)?;
 
         let target_count = missing.len();
         let mut mutations = Vec::new();
