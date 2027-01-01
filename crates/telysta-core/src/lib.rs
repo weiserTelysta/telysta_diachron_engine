@@ -5,6 +5,7 @@ pub mod diagnostic;
 pub mod entity;
 pub mod history;
 pub mod id;
+pub mod linked;
 pub mod morphology;
 pub mod phonology;
 pub mod rng;
