@@ -391,9 +391,11 @@
                   {/if}
                   {#if w.watchPronunciation}
                     <span class="attr-chip ipa-text">
-                      {copy.sandboxCanonPron}: /{w.formalAPronunciation ?? '?'}/
+                      {copy.sandboxCanonPron}: {w.formalAPronunciation === '' ? '∅' : `/${w.formalAPronunciation ?? '?'}/`}
                       {#if w.tempBEvalError}
                         → B: !
+                      {:else if w.tempBPronunciation === ''}
+                        → B: ∅
                       {:else if w.tempBPronunciation}
                         → B: /{w.tempBPronunciation}/
                       {/if}

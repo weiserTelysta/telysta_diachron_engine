@@ -84,7 +84,8 @@
   }
 
   function formatSegments(segs: string[] | null): string {
-    if (!segs || segs.length === 0) return '—';
+    if (!segs) return '—';
+    if (segs.length === 0) return '∅';
     return `/${segs.join('')}/`;
   }
 
@@ -232,6 +233,8 @@
               <td class="ipa-cell ipa-text col-b-cell">
                 {#if row.status === 'missing_ipa'}
                   <span class="muted-cell">—</span>
+                {:else if row.candidateBSegments?.length === 0}
+                  ∅
                 {:else if row.candidateBSegments}
                   <span class="ipa-seg-wrap">
                     /{#each row.candidateBSegments as seg, idx}<span

@@ -1092,16 +1092,8 @@ fn evaluate_watched_passages_in_context(
                 }
             };
 
-            let formal_a_pron = pron
-                .formal_a_segs
-                .as_ref()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.join(" "));
-            let temp_b_pron = pron
-                .cand_b_segs
-                .as_ref()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.join(" "));
+            let formal_a_pron = pron.formal_a_segs.as_ref().map(|s| s.join(" "));
+            let temp_b_pron = pron.cand_b_segs.as_ref().map(|s| s.join(" "));
 
             let spelling_changed = w.watch_spelling && occ.surface != w.baseline_spelling;
             let pron_eval_failed =
@@ -1112,7 +1104,8 @@ fn evaluate_watched_passages_in_context(
             let pronunciation_differs_a_vs_b = w.watch_pronunciation
                 && pron.formal_a_err.is_none()
                 && pron.cand_b_err.is_none()
-                && temp_b_pron.is_some()
+                && ctx.has_candidate_b
+                && pron.cand_b_segs.is_some()
                 && temp_b_pron != formal_a_pron;
             let referent_changed = w.watch_referent && occ.referent_id != w.baseline_referent_id;
             let any_watched_alert = occ.needs_review
@@ -1159,8 +1152,25 @@ fn evaluate_canon_checks_in_context(
     for rule in &snap.canon_rules {
         let occ = snap.occurrences.iter().find(|o| o.id == rule.occurrence_id);
         let blk = occ.and_then(|o| snap.blocks.iter().find(|b| b.id == o.block_id));
-        let actual_spelling = occ.map(|o| o.surface.as_str());
-        let actual_pron: Option<Vec<String>> = occ.and_then(|o| {
+        // Keep the historic label for navigation, never treat it as current evidence.
+        let surface = occ.map_or("", |o| o.surface.as_str());
+        let verified = occ.filter(|o| {
+            let (Some(block), Some(start), Some(end)) = (blk, o.char_start, o.char_end) else {
+                return false;
+            };
+            !o.needs_review
+                && o.spelling_confirmed
+                && start < end
+                && (end - start) as usize == surface.chars().count()
+                && block
+                    .raw_text
+                    .chars()
+                    .skip(start as usize)
+                    .take((end - start) as usize)
+                    .eq(surface.chars())
+        });
+        let actual_spelling = verified.map(|o| o.surface.as_str());
+        let actual_pron: Option<Vec<String>> = verified.and_then(|o| {
             let lid = o.lexeme_id.as_ref()?;
             let pron = if let Some(hit) = precomputed.get(lid) {
                 hit.clone()
@@ -1196,7 +1206,7 @@ fn evaluate_canon_checks_in_context(
         };
         let constraint = CanonConstraint {
             id: rule.id.clone(),
-            target_label: actual_spelling.unwrap_or("").to_string(),
+            target_label: surface.to_string(),
             expected,
         };
         let outcomes =
@@ -1207,7 +1217,7 @@ fn evaluate_canon_checks_in_context(
                 occurrence_id: rule.occurrence_id.clone(),
                 block_id: blk.map(|b| b.id.clone()),
                 block_position: blk.map(|b| b.position),
-                surface: actual_spelling.unwrap_or("").to_string(),
+                surface: surface.to_string(),
                 attribute: rule.attribute,
                 status: outcome.status.clone(),
                 expected: expected_display.clone(),

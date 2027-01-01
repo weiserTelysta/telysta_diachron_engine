@@ -26,6 +26,56 @@ use telysta_core::id::{
 use telysta_core::phonology::PhonologyProfile;
 use telysta_core::sound_change::{apply_diachronic_chain, SoundChangeRule, MAX_OUTPUT_SEGMENTS};
 
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Scalar offsets, like Occurrence. Keep explicit subword selections, but never
+/// turn an old word boundary into the middle of a word or combining sequence.
+fn word_boundaries(text: &str) -> Vec<bool> {
+    let mut boundaries = vec![true];
+    for chunk in text.split_word_bounds() {
+        boundaries.extend(chunk.chars().map(|_| false));
+        *boundaries.last_mut().unwrap() = true;
+    }
+    boundaries
+}
+
+fn relocated_span(
+    occ: &Occurrence,
+    old: &[char],
+    new: &[char],
+    before: &[bool],
+    after: &[bool],
+) -> Option<(u32, u32)> {
+    let (start, end) = (occ.char_start? as usize, occ.char_end? as usize);
+    let surface = old.get(start..end)?;
+    if occ.needs_review || surface.is_empty() || !surface.iter().copied().eq(occ.surface.chars()) {
+        return None;
+    }
+    let compatible =
+        |pos: usize| (!before[start] || after[pos]) && (!before[end] || after[pos + surface.len()]);
+    if new.get(start..end) == Some(surface) && compatible(start) {
+        return Some((start as u32, end as u32));
+    }
+    // One new match is insufficient if multiple old occurrences could claim it.
+    if old
+        .windows(surface.len())
+        .filter(|w| *w == surface)
+        .nth(1)
+        .is_some()
+    {
+        return None;
+    }
+    let mut hits = new
+        .windows(surface.len())
+        .enumerate()
+        .filter(|(i, w)| *w == surface && compatible(*i));
+    let (pos, _) = hits.next()?;
+    if hits.next().is_some() {
+        return None;
+    }
+    Some((pos.try_into().ok()?, (pos + surface.len()).try_into().ok()?))
+}
+
 pub const MAX_SESSION_UNDO: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1193,44 +1243,32 @@ impl ProjectStore {
                     .with_param("detail", "block_not_found")
             })?;
 
+        let old_chars: Vec<char> = target.raw_text.chars().collect();
         let new_chars: Vec<char> = req.new_text.chars().collect();
+        let before = word_boundaries(&target.raw_text);
+        let after = word_boundaries(&req.new_text);
         let mut mutations = vec![Mutation::UpsertBlock(DocumentBlock {
             raw_text: req.new_text.clone(),
             ..target
         })];
-
         for occ in before_state
             .occurrences
             .iter()
             .filter(|o| o.block_id == req.block_id)
         {
             let mut updated = occ.clone();
-            let surf_chars: Vec<char> = occ.surface.chars().collect();
-            let still_exact = match (occ.char_start, occ.char_end) {
-                (Some(s), Some(e)) => {
-                    let su = s as usize;
-                    let eu = e as usize;
-                    eu <= new_chars.len() && su < eu && new_chars[su..eu] == surf_chars[..]
+            match relocated_span(occ, &old_chars, &new_chars, &before, &after) {
+                Some((start, end)) => {
+                    updated.char_start = Some(start);
+                    updated.char_end = Some(end);
                 }
-                _ => false,
-            };
-            if !still_exact {
-                let mut matches = Vec::new();
-                if !surf_chars.is_empty() && surf_chars.len() <= new_chars.len() {
-                    for start in 0..=(new_chars.len() - surf_chars.len()) {
-                        if new_chars[start..start + surf_chars.len()] == surf_chars[..] {
-                            matches.push((start as u32, (start + surf_chars.len()) as u32));
-                        }
-                    }
-                }
-                if matches.len() == 1 {
-                    updated.char_start = Some(matches[0].0);
-                    updated.char_end = Some(matches[0].1);
-                } else {
+                None => {
                     updated.char_start = None;
                     updated.char_end = None;
                     updated.needs_review = true;
                 }
+            }
+            if &updated != occ {
                 mutations.push(Mutation::UpsertOccurrence(updated));
             }
         }
