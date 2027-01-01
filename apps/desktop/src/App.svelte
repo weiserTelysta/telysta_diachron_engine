@@ -26,6 +26,13 @@
   import { RULE_PRESETS } from './lib/ruleBuilder';
   import { createFrozenCommitGuard } from './lib/idempotentSubmit';
   import {
+    createLeaveGuardCoordinator,
+    type LeaveGuardBlockState,
+    type PendingKind,
+    type PendingSource,
+    type PendingWorkItem,
+  } from './lib/leaveGuard';
+  import {
     consumeCandidateById,
     nextSelectedCandidateId,
     type ForgeCandidateItem,
@@ -190,53 +197,236 @@
     }
   }
 
-  let blockedTransition = $state<{
-    pendingContent: string;
-    proceed: () => Promise<void>;
-  } | null>(null);
+  let leaveGuardBlock = $state<LeaveGuardBlockState | null>(null);
+  let showCopyFallbackBox = $state(false);
+  let leaveModalEl = $state<HTMLDivElement | null>(null);
 
-  async function runAfterDraftFlush(proceed: () => Promise<void>): Promise<boolean> {
-    if (!ruleDraftController.isDirtyOrFailed()) {
-      blockedTransition = null;
-      await proceed();
-      return true;
+  function hasNonEmptyLexDraft(): boolean {
+    return Boolean(
+      lexFormDraft.spelling.trim() ||
+        lexFormDraft.ipa.trim() ||
+        lexFormDraft.zh.trim() ||
+        lexFormDraft.en.trim() ||
+        lexFormDraft.register.trim() ||
+        lexFormDraft.semanticNote.trim() ||
+        lexFormDraft.privateNote.trim(),
+    );
+  }
+
+  function formatLexDraftCopyable(): string {
+    return [
+      lexFormDraft.spelling.trim() ? `spelling=${lexFormDraft.spelling.trim()}` : '',
+      lexFormDraft.ipa.trim() ? `ipa=/${lexFormDraft.ipa.trim()}/` : '',
+      lexFormDraft.zh.trim() ? `zh=${lexFormDraft.zh.trim()}` : '',
+      lexFormDraft.en.trim() ? `en=${lexFormDraft.en.trim()}` : '',
+      lexFormDraft.register.trim() ? `register=${lexFormDraft.register.trim()}` : '',
+      lexFormDraft.semanticNote.trim() ? `note=${lexFormDraft.semanticNote.trim()}` : '',
+      lexFormDraft.privateNote.trim() ? `private=${lexFormDraft.privateNote.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+  }
+
+  function collectAllPendingWork(): PendingWorkItem[] {
+    if (!snapshot) return [];
+    const items: PendingWorkItem[] = [];
+
+    // 1. Working rule draft
+    const draftState = ruleDraftController.getStatus();
+    if (draftState.state === 'saving') {
+      items.push({
+        id: 'rule_draft',
+        source: 'rule_draft',
+        kind: 'in_flight',
+        detail: ruleDraftDsl,
+        copyableText: ruleDraftController.getLatestContent(),
+      });
+    } else if (ruleDraftController.isDirtyOrFailed()) {
+      items.push({
+        id: 'rule_draft',
+        source: 'rule_draft',
+        kind: 'draft_unsaved',
+        detail: ruleDraftDsl,
+        copyableText: ruleDraftController.getLatestContent(),
+      });
     }
-    const res = await ruleDraftController.flush();
-    if (res.ok) {
-      blockedTransition = null;
-      await proceed();
-      return true;
+
+    // 2. Lexicon new-word form & commit guard
+    const lexState = lexCommitGuard.getState();
+    const lexCopy = formatLexDraftCopyable();
+    if (lexSubmitting || lexState.submitting || lexState.reconciling) {
+      items.push({ id: 'lex_new', source: 'lexicon_new', kind: 'in_flight', detail: lexCopy, copyableText: lexCopy });
+    } else if (lexOutcomeUncertain || lexState.outcomeUncertain) {
+      items.push({ id: 'lex_new', source: 'lexicon_new', kind: 'uncertain', detail: lexCopy, copyableText: lexCopy });
+    } else if (lexLockedRev) {
+      items.push({ id: 'lex_new', source: 'lexicon_new', kind: 'refresh_locked', detail: lexLockedRev.slice(0, 12), copyableText: lexCopy });
+    } else if (hasNonEmptyLexDraft()) {
+      items.push({ id: 'lex_new', source: 'lexicon_new', kind: 'form_unsaved', detail: lexCopy, copyableText: lexCopy });
     }
-    showError(res.error);
-    blockedTransition = {
-      pendingContent: res.pendingContent,
-      proceed,
+
+    // 3. Writer new-block form & commit guard
+    const nbState = newBlockCommitGuard.getState();
+    const nbCopy = [newBlockDraft.rawText.trim(), newBlockDraft.surface.trim()].filter(Boolean).join(' / ');
+    if (newBlockSubmitting || nbState.submitting || nbState.reconciling) {
+      items.push({ id: 'writer_new', source: 'writer_new', kind: 'in_flight', detail: nbCopy, copyableText: nbCopy });
+    } else if (newBlockOutcomeUncertain || nbState.outcomeUncertain) {
+      items.push({ id: 'writer_new', source: 'writer_new', kind: 'uncertain', detail: nbCopy, copyableText: nbCopy });
+    } else if (newBlockLockedRev) {
+      items.push({ id: 'writer_new', source: 'writer_new', kind: 'refresh_locked', detail: newBlockLockedRev.slice(0, 12), copyableText: nbCopy });
+    } else if (newBlockDraft.rawText.trim() || newBlockDraft.surface.trim()) {
+      items.push({ id: 'writer_new', source: 'writer_new', kind: 'form_unsaved', detail: nbCopy, copyableText: nbCopy });
+    }
+
+    // 4. Writer inline block edit & commit guard
+    const ebState = editBlockCommitGuard.getState();
+    const savedEditedBlk = editBlockDraft.blockId
+      ? snapshot.blocks.find((b) => b.id === editBlockDraft.blockId)
+      : null;
+    const editDirty = Boolean(
+      editBlockDraft.blockId &&
+        (editBlockDraft.text !== (savedEditedBlk?.rawText ?? '') || ebState.hasPinnedRequest),
+    );
+    if (editBlockSubmitting || ebState.submitting || ebState.reconciling) {
+      items.push({ id: 'writer_edit', source: 'writer_edit', kind: 'in_flight', detail: editBlockDraft.text, copyableText: editBlockDraft.text });
+    } else if (editBlockOutcomeUncertain || ebState.outcomeUncertain) {
+      items.push({ id: 'writer_edit', source: 'writer_edit', kind: 'uncertain', detail: editBlockDraft.text, copyableText: editBlockDraft.text });
+    } else if (editBlockLockedRev) {
+      items.push({ id: 'writer_edit', source: 'writer_edit', kind: 'refresh_locked', detail: editBlockLockedRev.slice(0, 12), copyableText: editBlockDraft.text });
+    } else if (editDirty) {
+      items.push({ id: 'writer_edit', source: 'writer_edit', kind: 'form_unsaved', detail: editBlockDraft.text, copyableText: editBlockDraft.text });
+    }
+
+    // 5. Forge root adoption guard
+    const frState = forgeRootCommitGuard.getState();
+    const pendingCand = forgePendingCandidateId
+      ? forgeCandidates.find((c) => c.id === forgePendingCandidateId)?.candidate.spelling ?? ''
+      : '';
+    if (forgeRootSubmitting || frState.submitting || frState.reconciling) {
+      items.push({ id: 'forge_root', source: 'forge_root', kind: 'in_flight', detail: pendingCand, copyableText: pendingCand });
+    } else if (forgeRootOutcomeUncertain || frState.outcomeUncertain) {
+      items.push({ id: 'forge_root', source: 'forge_root', kind: 'uncertain', detail: pendingCand, copyableText: pendingCand });
+    } else if (forgeRootLockedRev) {
+      items.push({ id: 'forge_root', source: 'forge_root', kind: 'refresh_locked', detail: forgeRootLockedRev.slice(0, 12) });
+    }
+
+    // 6. Scratchpad input & commit guard
+    const scState = scratchCommitGuard.getState();
+    const scCopy = scratchInput.trim();
+    if (scratchSubmitting || scState.submitting || scState.reconciling) {
+      items.push({ id: 'scratchpad', source: 'scratchpad', kind: 'in_flight', detail: scCopy, copyableText: scCopy });
+    } else if (scratchOutcomeUncertain || scState.outcomeUncertain) {
+      items.push({ id: 'scratchpad', source: 'scratchpad', kind: 'uncertain', detail: scCopy, copyableText: scCopy });
+    } else if (scratchLockedRev) {
+      items.push({ id: 'scratchpad', source: 'scratchpad', kind: 'refresh_locked', detail: scratchLockedRev.slice(0, 12), copyableText: scCopy });
+    } else if (scCopy.length > 0) {
+      items.push({ id: 'scratchpad', source: 'scratchpad', kind: 'form_unsaved', detail: scCopy, copyableText: scCopy });
+    }
+
+    // 7. Candidate B adoption / refresh lock
+    const caState = candidateAdoptGuard.getState();
+    if (caState.adopting) {
+      items.push({ id: 'cand_adopt', source: 'candidate_adopt', kind: 'in_flight', detail: ruleDraftDsl });
+    } else if (adoptedRefreshLockRev) {
+      items.push({ id: 'cand_adopt', source: 'candidate_adopt', kind: 'refresh_locked', detail: adoptedRefreshLockRev.slice(0, 12) });
+    }
+
+    return items;
+  }
+
+  const leaveGuard = createLeaveGuardCoordinator({
+    collectPending: collectAllPendingWork,
+    hasRuleDraftPending: () => Boolean(snapshot && ruleDraftController.isDirtyOrFailed()),
+    flushRuleDraft: () => ruleDraftController.flush(),
+    discardAllDiscardable: () => {
+      ruleDraftController.discardDirty();
+      resetSessionFormGuards(snapshot ? `${snapshot.projectId}:${snapshot.sessionToken ?? 0}:discarded` : 'discarded');
+      adoptedRefreshLockRev = null;
+      candidateAdoptGuard.reset();
+    },
+    onBlockStateChange: (block) => {
+      leaveGuardBlock = block;
+      showCopyFallbackBox = false;
+      if (block) {
+        void tick().then(() => {
+          const focusables = getFocusableElements(leaveModalEl);
+          focusables[0]?.focus();
+        });
+      }
+    },
+  });
+
+  function captureActiveFocusRestore(): () => void {
+    const prev = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    return () => {
+      if (prev && typeof prev.focus === 'function' && prev.isConnected) {
+        prev.focus();
+      }
     };
-    return false;
+  }
+
+  async function runAfterDraftFlush(
+    proceed: () => Promise<void>,
+    trigger: 'close' | 'switch' = 'switch',
+  ): Promise<boolean> {
+    const res = await leaveGuard.attemptLeave(trigger, proceed, captureActiveFocusRestore);
+    return res.action === 'proceeded';
+  }
+
+  function formatLeaveSource(source: PendingSource): string {
+    switch (source) {
+      case 'rule_draft':
+        return copy.leaveSourceRuleDraft;
+      case 'lexicon_new':
+        return copy.leaveSourceLexiconNew;
+      case 'writer_new':
+        return copy.leaveSourceWriterNew;
+      case 'writer_edit':
+        return copy.leaveSourceWriterEdit;
+      case 'forge_root':
+        return copy.leaveSourceForgeRoot;
+      case 'scratchpad':
+        return copy.leaveSourceScratchpad;
+      case 'candidate_adopt':
+        return copy.leaveSourceCandidateAdopt;
+    }
+  }
+
+  function formatLeaveKind(kind: PendingKind): string {
+    switch (kind) {
+      case 'in_flight':
+        return copy.leaveKindInFlight;
+      case 'uncertain':
+        return copy.leaveKindUncertain;
+      case 'refresh_locked':
+        return copy.leaveKindRefreshLocked;
+      case 'draft_unsaved':
+        return copy.leaveKindDraftUnsaved;
+      case 'form_unsaved':
+        return copy.leaveKindFormUnsaved;
+    }
   }
 
   async function handleRetryBlockedTransition() {
-    if (!blockedTransition) return;
-    const next = blockedTransition.proceed;
-    await runAfterDraftFlush(next);
+    await leaveGuard.retryLeave();
   }
 
   async function handleCopyBlockedDraft() {
-    if (!blockedTransition) return;
+    if (!leaveGuardBlock) return;
+    const text = leaveGuardBlock.copyableSummary || ruleDraftController.getLatestContent();
     try {
-      await navigator.clipboard.writeText(blockedTransition.pendingContent);
-      notice = { tone: 'ok', text: copy.draftFlushCopied };
+      await navigator.clipboard.writeText(text);
+      notice = { tone: 'ok', text: copy.leaveGuardCopiedNotice };
     } catch {
-      notice = { tone: 'warn', text: blockedTransition.pendingContent };
+      showCopyFallbackBox = true;
     }
   }
 
   async function handleDiscardBlockedTransition() {
-    if (!blockedTransition) return;
-    const next = blockedTransition.proceed;
-    ruleDraftController.discardDirty();
-    blockedTransition = null;
-    await next();
+    await leaveGuard.explicitDiscardAndProceed();
+  }
+
+  function handleCancelBlockedTransition() {
+    leaveGuard.cancelLeave();
   }
 
   // Contextual inspector selection & editable binding / extra sense fields
@@ -464,6 +654,27 @@
       applyUiZoom(stepUiZoom(uiZoom, zoomAction));
       return;
     }
+    if (leaveGuardBlock && leaveModalEl) {
+      if (e.key === 'Escape') {
+        if (isImeEscapeComposing(e)) return;
+        e.preventDefault();
+        handleCancelBlockedTransition();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = getFocusableElements(leaveModalEl);
+        if (focusables.length === 0) return;
+        const active = document.activeElement as HTMLElement | null;
+        const currentIdx = active ? focusables.indexOf(active) : -1;
+        const nextIdx = computeTrappedFocusIndex(currentIdx, focusables.length, e.shiftKey);
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          focusables[nextIdx].focus();
+        }
+        return;
+      }
+    }
+
     if (!inspectorIsOverlayDrawer || showGlossary) return;
     if (e.key === 'Escape') {
       if (isImeEscapeComposing(e)) return;
@@ -1640,6 +1851,9 @@
       if (outcome.status === 'committed') {
         scratchLockedRev = null;
         scratchOutcomeUncertain = false;
+        if (outcome.shouldClearForm) {
+          scratchInput = '';
+        }
         return true;
       }
       if (outcome.status === 'committed_refresh_failed') {
@@ -1894,13 +2108,18 @@
         try {
           const win = getCurrentWindow();
           unlistenClose = await win.onCloseRequested(async (event) => {
-            if (!ruleDraftController.isDirtyOrFailed()) {
+            if (!leaveGuard.hasAnyPending() && !leaveGuard.isBusy()) {
               return;
             }
             event.preventDefault();
             await runAfterDraftFlush(async () => {
+              try {
+                await ipc.closeProject();
+              } catch {
+                // Best-effort close before destroying window
+              }
               await win.destroy();
-            });
+            }, 'close');
           });
         } catch {
           // Non-desktop runtime fallback
@@ -1992,20 +2211,64 @@
     </div>
   </header>
 
-  {#if blockedTransition}
-    <div class="flush-rescue-bar" role="alert">
-      <div class="flush-rescue-text">
-        <StatusBadge tone="danger" label={copy.draftFlushFailedTitle} />
+  {#if leaveGuardBlock}
+    <div class="leave-backdrop" role="presentation" onclick={handleCancelBlockedTransition}></div>
+    <div
+      bind:this={leaveModalEl}
+      class="leave-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={leaveGuardBlock.trigger === 'close' ? copy.leaveGuardTitleClose : copy.leaveGuardTitleSwitch}
+    >
+      <div class="leave-modal-head">
+        <h2 class="serif-title">
+          {leaveGuardBlock.trigger === 'close' ? copy.leaveGuardTitleClose : copy.leaveGuardTitleSwitch}
+        </h2>
+        <p class="leave-modal-sub">{copy.leaveGuardSubtitle}</p>
       </div>
-      <div class="flush-rescue-actions">
-        <Button variant="primary" size="sm" onclick={handleRetryBlockedTransition}>
-          {copy.draftFlushRetryBtn}
+
+      <ul class="leave-item-list">
+        {#each leaveGuardBlock.items as item (item.id)}
+          <li class="leave-item-row">
+            <span class="leave-item-source">{formatLeaveSource(item.source)}</span>
+            <StatusBadge
+              tone={item.kind === 'in_flight' || item.kind === 'uncertain' ? 'danger' : 'warn'}
+              label={formatLeaveKind(item.kind)}
+            />
+          </li>
+        {/each}
+      </ul>
+
+      {#if !leaveGuardBlock.canDiscard}
+        <p class="leave-blocked-hint" role="alert">{copy.leaveGuardDiscardBlockedHint}</p>
+      {/if}
+
+      {#if showCopyFallbackBox && leaveGuardBlock.copyableSummary}
+        <label class="leave-copy-box">
+          <span>{copy.leaveGuardCopyFallbackLabel}</span>
+          <textarea readonly rows={4} value={leaveGuardBlock.copyableSummary}></textarea>
+        </label>
+      {/if}
+
+      <div class="leave-modal-actions">
+        <Button variant="primary" size="sm" onclick={handleCancelBlockedTransition}>
+          {copy.leaveGuardCancelBtn}
         </Button>
-        <Button variant="secondary" size="sm" onclick={handleCopyBlockedDraft}>
-          {copy.draftFlushCopyBtn}
+        <Button variant="secondary" size="sm" onclick={() => void handleRetryBlockedTransition()}>
+          {copy.leaveGuardRetryBtn}
         </Button>
-        <Button variant="danger" size="sm" onclick={handleDiscardBlockedTransition}>
-          {copy.draftFlushDiscardBtn}
+        {#if leaveGuardBlock.copyableSummary}
+          <Button variant="secondary" size="sm" onclick={() => void handleCopyBlockedDraft()}>
+            {copy.leaveGuardCopyBtn}
+          </Button>
+        {/if}
+        <Button
+          variant="danger"
+          size="sm"
+          disabled={!leaveGuardBlock.canDiscard}
+          onclick={() => void handleDiscardBlockedTransition()}
+        >
+          {copy.leaveGuardDiscardBtn}
         </Button>
       </div>
     </div>
@@ -2109,16 +2372,28 @@
             {editBlockOutcomeUncertain}
             onEditBlockEdited={() => editBlockCommitGuard.noteEdited()}
             onBeginEditBlock={(blk) => {
+              if (editBlockSubmitting || editBlockOutcomeUncertain || editBlockLockedRev) {
+                notice = { tone: 'warn', text: copy.submitUncertainBanner };
+                return;
+              }
               editBlockDraft = { blockId: blk.id, text: blk.rawText };
               editBlockOutcomeUncertain = false;
               editBlockLockedRev = null;
-              editBlockCommitGuard.reset();
+              editBlockCommitGuard.bindScope(
+                `${snapshot?.projectId ?? 'none'}:${snapshot?.sessionToken ?? 0}:edit_block`,
+              );
             }}
             onCancelEditBlock={() => {
+              if (editBlockSubmitting || editBlockOutcomeUncertain) {
+                notice = { tone: 'warn', text: copy.submitUncertainBanner };
+                return;
+              }
               editBlockDraft = { blockId: null, text: '' };
               editBlockOutcomeUncertain = false;
               editBlockLockedRev = null;
-              editBlockCommitGuard.reset();
+              editBlockCommitGuard.bindScope(
+                `${snapshot?.projectId ?? 'none'}:${snapshot?.sessionToken ?? 0}:edit_block`,
+              );
             }}
             onSaveEditBlock={() => void handleSaveBlockEdit()}
             onRetryEditBlockRefresh={() => void handleRetryEditBlockRefresh()}
@@ -3091,20 +3366,105 @@
     border-style: dashed;
   }
 
-  .flush-rescue-bar {
+  .leave-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: var(--surface-backdrop);
+  }
+
+  .leave-modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 61;
+    width: min(540px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    padding: 20px 22px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-elevated);
+    border: 1px solid var(--brand-border);
+    box-shadow: var(--shadow-md);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .leave-modal-head h2 {
+    margin: 0;
+    font-size: 17px;
+    color: var(--ink-primary);
+  }
+
+  .leave-modal-sub {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+    line-height: 1.5;
+  }
+
+  .leave-item-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .leave-item-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 16px;
-    background: var(--status-danger-bg);
-    border-bottom: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    border: 1px solid var(--hairline-subtle);
+    font-size: 13px;
   }
 
-  .flush-rescue-actions {
+  .leave-item-source {
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .leave-blocked-hint {
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-danger-bg);
+    border: 1px solid color-mix(in srgb, var(--status-danger) 35%, transparent);
+    font-size: 12.5px;
+    color: var(--ink-primary);
+  }
+
+  .leave-copy-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .leave-copy-box textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    resize: vertical;
+  }
+
+  .leave-modal-actions {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
     flex-wrap: wrap;
   }
