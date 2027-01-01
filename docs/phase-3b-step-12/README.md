@@ -1,6 +1,6 @@
 # Phase 3B 补充修复与 Step 12 施工计划
 
-**门禁 1 复核中 · 受测 `fc785b9` · SQLite v3。** [独立复核与六项返修](evidence/GATE1_REVIEW.md) · [交付时证据](evidence/GATE1_3BR10_W3.md)。原 `c24cde3` 计划及预算用作追溯。3BR00–14 和 W1–W3 试演已有实现，Step 12 尚未获准，旧指令不要重复执行。
+**门禁 1 返修至 `657e82a` · SQLite v3。** [修复与复验](evidence/GATE1_RECHECK.md) · [独立复核与六项返修](evidence/GATE1_REVIEW.md) · [交付时证据](evidence/GATE1_3BR10_W3.md)。原 `c24cde3` 计划及预算用作追溯。3BR00–14 和 W1–W3 试演已有实现，Step 12 尚未获准，旧指令不要重复执行。
 
 | 阅读顺序 | 用途 |
 |---|---|

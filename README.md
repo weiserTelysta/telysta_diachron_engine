@@ -25,7 +25,7 @@ Design, revise, evolve, and use a human-realizable language over years while alw
 
 ## Status
 
-**Development preview · SQLite v3.** Start with the [quickstart](docs/guide/en/01-quickstart.md). The [Gate 1 review](docs/phase-3b-step-12/evidence/GATE1_REVIEW.md) tracks known issues in manuscript links, candidate review and word formation. Keep backups before changing versions. Older v3 writers can drop new phonology recipes. The [v4 migration ADR](docs/ADR-0001-storage-v4-migration.md) is a proposal. Previous alpha history is tagged `archive/alpha-v0.1`.
+**Maintained branch `v2/open-core` · Development preview · SQLite v3.** Start with the [quickstart](docs/guide/en/01-quickstart.md). The [Gate 1 retest and archive record](docs/phase-3b-step-12/evidence/GATE1_RECHECK.md) covers manuscript links, generated candidates, word formation and version compatibility. Keep backups before changing versions. Older v3 writers can drop new phonology recipes. The [v4 migration ADR](docs/ADR-0001-storage-v4-migration.md) is a proposal. Previous alpha history is tagged `archive/alpha-v0.1`.
 
 ## License
 
