@@ -43,51 +43,34 @@ export function validateSyllableRange(
   return null;
 }
 
-/** Parse weighted unit notation like `"t r:3, d r:2, p:1"` into `WeightedUnit[]` (`W2`). */
+// Keep malformed weights distinct from weight 1 while editing. Zero blocks
+// save and never becomes a literal IPA segment.
+function weightedParts(raw: string) {
+  if (!raw.trim()) return [];
+  return raw.split(',').map((part) => {
+    const [value, rawWeight = '1', ...extra] = part.split(':');
+    const w = Number(rawWeight);
+    const valid = !extra.length && /^\d+$/.test(rawWeight.trim()) && w >= 1 && w <= 0xffffffff;
+    return { value: value.trim(), weight: valid ? w : 0 };
+  });
+}
+
 export function parseWeightedUnits(raw: string): WeightedUnit[] {
-  const out: WeightedUnit[] = [];
-  for (const part of raw.split(',')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const colonIdx = trimmed.lastIndexOf(':');
-    let segStr = trimmed;
-    let weight = 1;
-    if (colonIdx > 0) {
-      const parsedW = Number.parseInt(trimmed.slice(colonIdx + 1).trim(), 10);
-      if (Number.isFinite(parsedW) && parsedW >= 1) {
-        segStr = trimmed.slice(0, colonIdx).trim();
-        weight = parsedW;
-      }
-    }
-    const segments = segStr.split(/\s+/).filter(Boolean);
-    if (segments.length > 0) {
-      out.push({ segments, weight });
-    }
-  }
-  return out;
+  return weightedParts(raw).map(({ value, weight }) => ({
+    segments: value.split(/\s+/).filter(Boolean), weight,
+  }));
 }
 
 export function formatWeightedUnits(units: WeightedUnit[]): string {
-  return units.map((u) => (u.weight > 1 ? `${u.segments.join(' ')}:${u.weight}` : u.segments.join(' '))).join(', ');
+  return units.map((u) => (u.weight !== 1 ? `${u.segments.join(' ')}:${u.weight}` : u.segments.join(' '))).join(', ');
 }
 
 export function parseWeightedTemplates(raw: string): WeightedTemplate[] {
-  const out: WeightedTemplate[] = [];
-  for (const part of raw.split(',')) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const [patRaw, wRaw] = trimmed.split(':');
-    const pattern = (patRaw ?? '').trim();
-    const w = wRaw ? Number.parseInt(wRaw.trim(), 10) : 1;
-    if (pattern) {
-      out.push({ pattern, weight: Number.isFinite(w) && w >= 1 ? w : 1 });
-    }
-  }
-  return out;
+  return weightedParts(raw).map(({ value, weight }) => ({ pattern: value, weight }));
 }
 
 export function formatWeightedTemplates(tmpls: WeightedTemplate[]): string {
-  return tmpls.map((t) => (t.weight > 1 ? `${t.pattern}:${t.weight}` : t.pattern)).join(', ');
+  return tmpls.map((t) => (t.weight !== 1 ? `${t.pattern}:${t.weight}` : t.pattern)).join(', ');
 }
 
 export function parseForbiddenSegmentSequences(raw: string): string[][] {
@@ -154,6 +137,9 @@ export interface PhonologyDraftState {
   segMode: SegmentationMode;
   orthMap: Record<string, string>;
   v2Enabled: boolean;
+  v2Saved: boolean;
+  v2LengthWeights: Record<string, number>;
+  v2RecipeVersion: number;
   v2Label: string;
   v2OnsetsRaw: string;
   v2NucleiRaw: string;
@@ -174,25 +160,38 @@ export function normalizeForbiddenList(raw: string): string[] {
 }
 
 export function buildWordShapeV2FromDraft(draft: PhonologyDraftState): WordShapeRecipeV2 | null {
-  if (!draft.v2Enabled) return null;
-  const fixedSyllableSequence = draft.v2FixedSeqRaw
-    .split(/[.,\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  if (!draft.v2Enabled && !draft.v2Saved) return null;
+  const raw = draft.v2FixedSeqRaw.trim();
+  const fixedSyllableSequence = raw ? raw.split(/\s*[.,]\s*|\s+/) : [];
   const templates = parseWeightedTemplates(draft.v2TemplatesRaw);
   return {
-    enabled: true,
-    recipeVersion: 2,
-    label: draft.v2Label.trim() || 'v2',
+    enabled: draft.v2Enabled,
+    recipeVersion: draft.v2RecipeVersion,
+    label: draft.v2Label,
     onsets: parseWeightedUnits(draft.v2OnsetsRaw),
     nuclei: parseWeightedUnits(draft.v2NucleiRaw),
     codas: parseWeightedUnits(draft.v2CodasRaw),
     fixedSyllableSequence,
     templates,
-    lengthWeights: {},
+    lengthWeights: { ...draft.v2LengthWeights },
     forbiddenSegmentSequences: parseForbiddenSegmentSequences(draft.v2ForbiddenSegsRaw),
     forbiddenSpellingSubstrings: normalizeForbiddenList(draft.v2ForbiddenSpellRaw),
   };
+}
+
+export function recipeIssue(r: WordShapeRecipeV2 | null): string | null {
+  if (!r) return null;
+  if (r.recipeVersion !== 2 || r.fixedSyllableSequence.length > 6) return 'invalid_fixed_sequence';
+  if (r.enabled && !r.fixedSyllableSequence.length && !r.templates.length) return 'empty_syllable_templates';
+  if ([...r.onsets, ...r.nuclei, ...r.codas].some((u) => !u.weight || !u.segments.length)
+    || r.templates.some((t) => !t.weight)
+    || Object.entries(r.lengthWeights).some(([k, v]) => !/^[1-6]$/.test(k) || !v)) {
+    return 'invalid_recipe_weight';
+  }
+  if ([...r.fixedSyllableSequence, ...r.templates.map((t) => t.pattern)].some((p) => !/^[CVONK]+$/.test(p))) {
+    return 'invalid_recipe_pattern';
+  }
+  return null;
 }
 
 export function computePhonologyDigest(profile: PhonologyProfile): string {
@@ -207,7 +206,7 @@ export function computePhonologyDigest(profile: PhonologyProfile): string {
     d: profile.forbidIdenticalAdjacent,
     m: profile.segmentationMode,
     o: sortedOrth,
-    v2: profile.wordShapeV2?.enabled ? profile.wordShapeV2 : null,
+    v2: profile.wordShapeV2 ?? null,
   });
 }
 
@@ -222,6 +221,9 @@ export function createPhonologyDraft(saved: PhonologyProfile): PhonologyDraftSta
     segMode: saved.segmentationMode,
     orthMap: { ...saved.orthographyMap },
     v2Enabled: Boolean(v2?.enabled),
+    v2Saved: Boolean(v2),
+    v2LengthWeights: { ...v2?.lengthWeights },
+    v2RecipeVersion: v2?.recipeVersion ?? 2,
     v2Label: v2?.label ?? 'v2',
     v2OnsetsRaw: v2 ? formatWeightedUnits(v2.onsets) : 't r:3, d r:2, k l:2, p:2, t:2, k:2',
     v2NucleiRaw: v2 ? formatWeightedUnits(v2.nuclei) : 'a:3, e:2, i:2, o:2, u:1',
@@ -242,19 +244,8 @@ export function createPhonologyDraft(saved: PhonologyProfile): PhonologyDraftSta
  */
 export function buildProfileFromDraft(draft: PhonologyDraftState): PhonologyProfile | null {
   const wordShapeV2 = buildWordShapeV2FromDraft(draft);
-  if (
-    !wordShapeV2 &&
-    draft.templates.length === 0
-  ) {
-    return null;
-  }
-  if (
-    wordShapeV2 &&
-    wordShapeV2.fixedSyllableSequence.length === 0 &&
-    wordShapeV2.templates.length === 0
-  ) {
-    return null;
-  }
+  if (recipeIssue(wordShapeV2)) return null;
+  if (!wordShapeV2?.enabled && draft.templates.length === 0) return null;
   return {
     consonants: [...draft.consonants],
     vowels: [...draft.vowels],

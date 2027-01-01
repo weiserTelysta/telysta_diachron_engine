@@ -7,6 +7,8 @@
   import TextInput from '../components/TextInput.svelte';
   import {
     buildAstraSampleRecipeV2,
+    buildWordShapeV2FromDraft,
+    recipeIssue,
     buildProfileFromDraft,
     buildScratchpadAdoptionPayload,
     computeDraftPhonologyDigest,
@@ -121,7 +123,12 @@
   const batchStaleReason = $derived(
     isCandidateBatchStale(forgeReportMeta, savedPhonologyDigest, draftPhonologyDigest),
   );
-  const sylRangeValidationKey = $derived(validateSyllableRange(minSyl, maxSyl));
+  const draftRecipe = $derived(buildWordShapeV2FromDraft(phonologyDraft));
+  const fixedLength = $derived(draftRecipe?.enabled ? draftRecipe.fixedSyllableSequence.length : 0);
+  const sylRangeValidationKey = $derived(fixedLength ? null : validateSyllableRange(minSyl, maxSyl));
+  let generationSeq = 0;
+  $effect(() => () => { generationSeq += 1; });
+
   const sylShortcuts: Array<{ label: string; min: number; max: number }> = [
     { label: '1–2', min: 1, max: 2 },
     { label: '1–3', min: 1, max: 3 },
@@ -135,6 +142,8 @@
     const sample = buildAstraSampleRecipeV2();
     phonologyDraft.v2Enabled = true;
     phonologyDraft.v2Label = sample.label;
+    phonologyDraft.v2RecipeVersion = sample.recipeVersion;
+    phonologyDraft.v2LengthWeights = { ...sample.lengthWeights };
     phonologyDraft.v2OnsetsRaw = formatWeightedUnits(sample.onsets);
     phonologyDraft.v2NucleiRaw = formatWeightedUnits(sample.nuclei);
     phonologyDraft.v2CodasRaw = formatWeightedUnits(sample.codas);
@@ -267,7 +276,7 @@
   async function saveCurrentPhonology(): Promise<boolean> {
     const built = buildProfileFromDraft(phonologyDraft);
     if (!built) {
-      phonologyValidationError = copy.phonEmptyTemplatesError;
+      phonologyValidationError = formatRuleDetail(locale, recipeIssue(draftRecipe)) ?? copy.phonEmptyTemplatesError;
       return false;
     }
     phonologyValidationError = null;
@@ -278,57 +287,61 @@
     return ok;
   }
 
+  function generationInputs(useDraft: boolean, bulk: boolean) {
+    const recipe = useDraft ? draftRecipe : snapshot.phonology.wordShapeV2 ?? null;
+    const fixed = recipe?.enabled ? recipe.fixedSyllableSequence.length : 0;
+    const minSyllables = fixed || minSyl;
+    const maxSyllables = fixed || maxSyl;
+    const count = Number(genCountStr);
+    const issue = recipeIssue(recipe) ?? validateSyllableRange(minSyllables, maxSyllables);
+    forgeRangeError = formatRuleDetail(locale, issue);
+    if (issue) return null;
+    if (!/^\d+$/.test(genCountStr.trim()) || count < 1 || count > (bulk ? 100 : 500)) {
+      forgeRangeError = bulk ? copy.forgeBulkRange : formatRuleDetail(locale, 'invalid_root_count');
+      return null;
+    }
+    return { seed: parseSeedInput(seedStr, 42), count, minSyllables, maxSyllables };
+  }
+
   async function runGenerateRoots(saveFirst = false) {
-    const rangeErr = validateSyllableRange(minSyl, maxSyl);
-    if (rangeErr) {
-      forgeRangeError = formatRuleDetail(locale, rangeErr);
-      return;
-    }
-    forgeRangeError = null;
-    if (saveFirst) {
-      const saved = await saveCurrentPhonology();
-      if (!saved) return;
-    }
-    const seed = parseSeedInput(seedStr, 42);
-    const count = Math.max(1, Math.min(500, Number.parseInt(genCountStr, 10) || 18));
+    if (forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+    const input = generationInputs(saveFirst, false);
+    if (!input) return;
+    const seq = ++generationSeq;
+    if (saveFirst && !(await saveCurrentPhonology())) return;
+    if (seq !== generationSeq) return;
     const usedDigest = computePhonologyDigest(snapshot.phonology);
-    const rep = await ipc.generateRootCandidates({
-      seed,
-      count,
-      minSyllables: minSyl,
-      maxSyllables: maxSyl,
-      maxAttempts: count * 60,
-    });
-    localBatchSeq += 1;
-    const tagged = tagGeneratedCandidates(rep.candidates, Date.now() + localBatchSeq);
-    onGenerateCandidatesDone(
-      {
-        status: rep.status,
-        requested: rep.requested,
-        attemptsUsed: rep.attemptsUsed,
-        phonologyDigest: usedDigest,
-        lexiconRev: snapshot.currentRevision,
-        seed,
-        minSyllables: minSyl,
-        maxSyllables: maxSyl,
-        recipeVersion: rep.recipeVersion,
-        lengthDistribution: rep.lengthDistribution,
-        rejectionSummary: rep.rejectionSummary,
-      },
-      tagged,
-    );
+    const lexiconRev = snapshot.currentRevision;
+    try {
+      const rep = await ipc.generateRootCandidates({ ...input, maxAttempts: input.count * 60 });
+      if (seq !== generationSeq || lexiconRev !== snapshot.currentRevision) return;
+      localBatchSeq += 1;
+      const tagged = tagGeneratedCandidates(rep.candidates, Date.now() + localBatchSeq);
+      onGenerateCandidatesDone(
+        {
+          ...input,
+          status: rep.status,
+          requested: rep.requested,
+          attemptsUsed: rep.attemptsUsed,
+          phonologyDigest: usedDigest,
+          lexiconRev,
+          recipeVersion: rep.recipeVersion,
+          lengthDistribution: rep.lengthDistribution,
+          rejectionSummary: rep.rejectionSummary,
+        },
+        tagged,
+      );
+    } catch {
+      if (seq === generationSeq) forgeRangeError = copy.forgeGenerateFailed;
+    }
   }
 
   function runAutoSeed() {
-    const rangeErr = validateSyllableRange(minSyl, maxSyl);
-    if (rangeErr) {
-      forgeRangeError = formatRuleDetail(locale, rangeErr);
-      return;
-    }
-    forgeRangeError = null;
-    const seed = parseSeedInput(seedStr, 42);
-    const count = Math.max(1, Math.min(100, Number.parseInt(genCountStr, 10) || 18));
-    onAutoSeedCore(seed, count, minSyl, maxSyl);
+    if (phonologyDirty || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+    const input = generationInputs(false, true);
+    if (!input) return;
+    generationSeq += 1;
+    onAutoSeedCore(input.seed, input.count, input.minSyllables, input.maxSyllables);
   }
 
   async function adoptSelectedRoot() {
@@ -544,6 +557,9 @@
           </Button>
         </div>
       </div>
+      {#if phonologyDraft.v2Enabled || phonologyDraft.v2Saved}
+        <div class="recipe-advice">{copy.forgeOldWriter}</div>
+      {/if}
       {#if showV2Recipe}
         <div class="v2-recipe-grid">
           <TextInput id="v2-onsets" label={copy.forgeV2OnsetsLabel} bind:value={phonologyDraft.v2OnsetsRaw} mono />
@@ -602,8 +618,12 @@
               <select
                 id="forge-min-syl"
                 class="assign-select syl-select"
-                bind:value={minSyl}
-                onchange={() => (forgeRangeError = null)}
+                disabled={fixedLength > 0}
+                value={fixedLength || minSyl}
+                onchange={(event) => {
+                  if (!fixedLength) minSyl = Number(event.currentTarget.value);
+                  forgeRangeError = null;
+                }}
               >
                 {#each [1, 2, 3, 4, 5, 6] as n}
                   <option value={n}>{n}</option>
@@ -616,8 +636,12 @@
               <select
                 id="forge-max-syl"
                 class="assign-select syl-select"
-                bind:value={maxSyl}
-                onchange={() => (forgeRangeError = null)}
+                disabled={fixedLength > 0}
+                value={fixedLength || maxSyl}
+                onchange={(event) => {
+                  if (!fixedLength) maxSyl = Number(event.currentTarget.value);
+                  forgeRangeError = null;
+                }}
               >
                 {#each [1, 2, 3, 4, 5, 6] as n}
                   <option value={n}>{n}</option>
@@ -625,6 +649,9 @@
               </select>
             </label>
           </div>
+          {#if fixedLength}
+            <div class="recipe-advice">{copy.forgeFixedHint}</div>
+          {:else}
           <div class="syl-shortcut-row">
             {#each sylShortcuts as sc}
               <button
@@ -640,6 +667,7 @@
               </button>
             {/each}
           </div>
+          {/if}
         </div>
       </div>
 
@@ -1202,7 +1230,15 @@
     gap: 5px;
   }
 
+  .recipe-advice {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ink-secondary);
+  }
+
   .mini-sample {
+    min-height: 24px;
+    min-width: 24px;
     border: 1px solid var(--hairline-strong);
     background: var(--surface-elevated);
     color: var(--brand-ink);
@@ -1362,7 +1398,17 @@
     color: var(--ink-secondary);
   }
 
-  @container canvas (max-width: 900px) {
+  @container canvas (min-width: 700px) and (max-width: 940px) {
+    .studio-card { padding: 14px; gap: 12px; }
+    .forge-layout { gap: 12px; }
+    .forge-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .forge-controls > .field-block { grid-column: 1 / -1; }
+    .two-col-controls, .v2-recipe-grid { grid-template-columns: minmax(0, 1fr); }
+    .preset-controls, .footer-row, .sample-pills, .lock-banner-actions { flex-wrap: wrap; }
+  }
+
+  @container canvas (max-width: 699px) {
+    .right-stack { grid-row: 1; }
     .forge-layout,
     .two-col-controls,
     .forge-controls,

@@ -476,6 +476,12 @@ impl ProjectStore {
                 .with_param("actual", current_rev.as_str()));
         }
 
+        // Replay valid historical receipts first. Do not prevent undo of older data.
+        for mutation in &req.mutations {
+            if let Mutation::UpsertPhonology(profile) = mutation {
+                telysta_core::phonology::validate_word_shape(profile)?;
+            }
+        }
         let before_state = read_authoritative_state(&self.conn)?;
         let new_rev = RevisionId::generate();
 

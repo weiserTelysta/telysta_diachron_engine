@@ -28,7 +28,7 @@ pub struct WeightedTemplate {
 
 /// Optional backward-compatible v2 phonotactic & weighted word-shape recipe (`W2`).
 /// Stored inside `PhonologyProfile.word_shape_v2` (`#[serde(default)]`) so `v3` JSON remains
-/// 100% compatible and v1 seed-42 behavior is untouched when `enabled == false` or `None`.
+/// readable by this build. Older v3 writers may discard this field on save.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WordShapeRecipeV2 {
@@ -385,12 +385,63 @@ pub fn validate_root_generation_request(
             .with_param("detail", "empty_syllable_templates")
             .with_param("field", "syllableTemplates"));
     }
+    validate_word_shape(profile)?;
     if let Some(v2) = profile.word_shape_v2.as_ref().filter(|r| r.enabled) {
-        if v2.fixed_syllable_sequence.is_empty() && v2.templates.is_empty() {
-            return Err(Diagnostic::error(DiagnosticCode::InvalidInput)
-                .with_param("detail", "empty_syllable_templates")
-                .with_param("field", "wordShapeV2.templates"));
+        let fixed = v2.fixed_syllable_sequence.len();
+        if fixed > 0 && !(req.min_syllables..=req.max_syllables).contains(&fixed) {
+            return Err(recipe_error("fixed_length_mismatch"));
         }
+    }
+    Ok(())
+}
+
+fn recipe_error(detail: &'static str) -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::InvalidInput)
+        .with_param("detail", detail)
+        .with_param("field", "wordShapeV2")
+}
+
+/// Validate the same contract at the write boundary and during generation.
+/// Previously persisted invalid drafts remain readable and can be corrected.
+pub fn validate_word_shape(profile: &PhonologyProfile) -> Result<(), Diagnostic> {
+    let Some(r) = profile.word_shape_v2.as_ref().filter(|r| r.enabled) else {
+        return Ok(());
+    };
+    if r.recipe_version != 2 || r.fixed_syllable_sequence.len() > 6 {
+        return Err(recipe_error("invalid_fixed_sequence"));
+    }
+    if r.fixed_syllable_sequence.is_empty() && r.templates.is_empty() {
+        return Err(recipe_error("empty_syllable_templates"));
+    }
+    if r.length_weights
+        .iter()
+        .any(|(k, v)| !(1..=6).contains(k) || *v == 0)
+        || r.templates.iter().any(|t| t.weight == 0)
+        || r.onsets.iter().chain(&r.nuclei).chain(&r.codas).any(|u| {
+            u.weight == 0
+                || u.segments.is_empty()
+                || u.segments.iter().any(|s| {
+                    s.is_empty() || s.contains([':', ',']) || s.contains(char::is_whitespace)
+                })
+        })
+    {
+        return Err(recipe_error("invalid_recipe_weight"));
+    }
+    for pat in r
+        .fixed_syllable_sequence
+        .iter()
+        .chain(r.templates.iter().map(|t| &t.pattern))
+    {
+        if pat.is_empty()
+            || !pat
+                .chars()
+                .all(|c| matches!(c, 'C' | 'V' | 'O' | 'N' | 'K'))
+        {
+            return Err(recipe_error("invalid_recipe_pattern"));
+        }
+    }
+    for pat in active_patterns(r) {
+        compile_pattern(pat, profile, r)?;
     }
     Ok(())
 }
@@ -549,7 +600,7 @@ pub fn generate_roots_checked(
 ) -> Result<RootGenerationReport, Diagnostic> {
     validate_root_generation_request(profile, req)?;
     if let Some(v2) = profile.word_shape_v2.as_ref().filter(|r| r.enabled) {
-        return Ok(generate_roots_v2(profile, v2, existing_spellings, req));
+        return generate_roots_v2(profile, v2, existing_spellings, req);
     }
     Ok(generate_roots(profile, existing_spellings, req))
 }
@@ -617,154 +668,77 @@ fn check_v2_candidate(
     Ok(())
 }
 
-/// Resolve positional onset/nucleus/coda units for a single syllable pattern (`W2`).
-/// Supports explicit `O`/`N`/`K` slots AND classic `C`/`V` templates (e.g. `VC`, `CCV`):
-/// - Leading `C+` run before first `V` draws from `onsets` (matching cluster length if available);
-/// - Trailing `C+` run after last `V` draws from `codas` (matching cluster length if available);
-/// - `V` draws from `nuclei` (falling back to `profile.vowels`).
-fn draw_v2_syllable(
+fn active_patterns(r: &WordShapeRecipeV2) -> impl Iterator<Item = &str> {
+    r.fixed_syllable_sequence.iter().map(String::as_str).chain(
+        r.templates
+            .iter()
+            .filter(|_| r.fixed_syllable_sequence.is_empty())
+            .map(|t| t.pattern.as_str()),
+    )
+}
+
+/// Resolve pools and weights once per template, not per draw. A cluster fallback
+/// consumes one independent draw per consonant, in the historical RNG order.
+struct Slot<'a> {
+    choices: Vec<Vec<&'a str>>,
+    weights: Vec<u64>,
+    repeat: usize,
+}
+
+fn compile_pattern<'a>(
     pattern: &str,
-    profile: &PhonologyProfile,
-    recipe: &WordShapeRecipeV2,
-    stream: &mut crate::rng::DeterministicRng,
-) -> Result<Vec<String>, &'static str> {
-    let chars: Vec<char> = pattern.chars().filter(|c| !c.is_whitespace()).collect();
-    if chars.is_empty() {
-        return Err("empty_template");
-    }
-
-    let fallback_c: Vec<WeightedUnit> = profile
-        .consonants
-        .iter()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| WeightedUnit {
-            segments: vec![s.trim().to_string()],
-            weight: 1,
-        })
-        .collect();
-    let fallback_v: Vec<WeightedUnit> = profile
-        .vowels
-        .iter()
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| WeightedUnit {
-            segments: vec![s.trim().to_string()],
-            weight: 1,
-        })
-        .collect();
-
-    let pick_unit = |pool: &[WeightedUnit],
-                     exact_len: Option<usize>,
-                     fallback: &[WeightedUnit],
-                     st: &mut crate::rng::DeterministicRng|
-     -> Option<Vec<String>> {
-        let active: Vec<&WeightedUnit> = if !pool.is_empty() {
-            let matching: Vec<&WeightedUnit> = pool
-                .iter()
-                .filter(|u| {
-                    u.weight > 0
-                        && !u.segments.is_empty()
-                        && exact_len.is_none_or(|len| u.segments.len() == len)
-                })
-                .collect();
-            if !matching.is_empty() {
-                matching
-            } else if exact_len.is_none() {
-                pool.iter()
-                    .filter(|u| u.weight > 0 && !u.segments.is_empty())
-                    .collect()
-            } else {
-                Vec::new()
+    profile: &'a PhonologyProfile,
+    r: &'a WordShapeRecipeV2,
+) -> Result<Vec<Slot<'a>>, Diagnostic> {
+    let mut slots = Vec::new();
+    let mut chars = pattern.chars().peekable();
+    let mut seen_vowel = false;
+    while let Some(ch) = chars.next() {
+        let mut width = 1;
+        let (pool, fallback) = match ch {
+            'O' => (&r.onsets, &profile.consonants),
+            'N' | 'V' => {
+                seen_vowel = true;
+                (&r.nuclei, &profile.vowels)
             }
-        } else {
-            Vec::new()
-        };
-
-        if !active.is_empty() {
-            let weights: Vec<u64> = active.iter().map(|u| u.weight as u64).collect();
-            let idx = draw_weighted_index(st, &weights)?;
-            return Some(active[idx].segments.clone());
-        }
-        if let Some(len) = exact_len {
-            if fallback.is_empty() {
-                return None;
-            }
-            let mut out = Vec::with_capacity(len);
-            let weights: Vec<u64> = fallback.iter().map(|u| u.weight.max(1) as u64).collect();
-            for _ in 0..len {
-                let idx = draw_weighted_index(st, &weights)?;
-                out.extend(fallback[idx].segments.iter().cloned());
-            }
-            return Some(out);
-        }
-        if fallback.is_empty() {
-            return None;
-        }
-        let weights: Vec<u64> = fallback.iter().map(|u| u.weight.max(1) as u64).collect();
-        let idx = draw_weighted_index(st, &weights)?;
-        Some(fallback[idx].segments.clone())
-    };
-
-    let first_vowel = chars.iter().position(|&c| c == 'V' || c == 'N');
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < chars.len() {
-        match chars[i] {
-            'O' => {
-                let unit = pick_unit(&recipe.onsets, None, &fallback_c, stream)
-                    .ok_or("empty_onset_pool")?;
-                out.extend(unit);
-                i += 1;
-            }
-            'N' => {
-                let unit = pick_unit(&recipe.nuclei, None, &fallback_v, stream)
-                    .ok_or("empty_nucleus_pool")?;
-                out.extend(unit);
-                i += 1;
-            }
-            'K' => {
-                let unit =
-                    pick_unit(&recipe.codas, None, &fallback_c, stream).ok_or("empty_coda_pool")?;
-                out.extend(unit);
-                i += 1;
-            }
-            'V' => {
-                let unit = pick_unit(&recipe.nuclei, None, &fallback_v, stream)
-                    .ok_or("empty_nucleus_pool")?;
-                out.extend(unit);
-                i += 1;
-            }
+            'K' => (&r.codas, &profile.consonants),
             'C' => {
-                let run_start = i;
-                while i < chars.len() && chars[i] == 'C' {
-                    i += 1;
+                while chars.next_if_eq(&'C').is_some() {
+                    width += 1;
                 }
-                let run_len = i - run_start;
-                let is_onset = first_vowel.is_some_and(|v_pos| run_start < v_pos);
-                let is_coda = first_vowel.is_some_and(|v_pos| run_start > v_pos);
-                let pool = if is_onset {
-                    &recipe.onsets
-                } else if is_coda {
-                    &recipe.codas
-                } else {
-                    &recipe.onsets
-                };
-                // If an explicit positional pool is defined with cluster entries matching `run_len`,
-                // draw one unit cleanly; otherwise fall back to `run_len` consonants.
-                let unit =
-                    pick_unit(pool, Some(run_len), &fallback_c, stream).ok_or(if is_onset {
-                        "empty_onset_pool"
-                    } else {
-                        "empty_coda_pool"
-                    })?;
-                out.extend(unit);
+                (
+                    if seen_vowel { &r.codas } else { &r.onsets },
+                    &profile.consonants,
+                )
             }
-            other => {
-                out.push(other.to_string());
-                i += 1;
+            _ => return Err(recipe_error("invalid_recipe_pattern")),
+        };
+        let mut slot = Slot {
+            choices: Vec::new(),
+            weights: Vec::new(),
+            repeat: 1,
+        };
+        for u in pool
+            .iter()
+            .filter(|u| ch != 'C' || u.segments.len() == width)
+        {
+            slot.choices
+                .push(u.segments.iter().map(String::as_str).collect());
+            slot.weights.push(u.weight as u64);
+        }
+        if slot.choices.is_empty() {
+            slot.repeat = width;
+            for s in fallback.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                slot.choices.push(vec![s]);
+                slot.weights.push(1);
             }
         }
+        if slot.choices.is_empty() {
+            return Err(recipe_error("empty_recipe_pool"));
+        }
+        slots.push(slot);
     }
-    Ok(out)
+    Ok(slots)
 }
 
 fn generate_roots_v2(
@@ -772,7 +746,7 @@ fn generate_roots_v2(
     recipe: &WordShapeRecipeV2,
     existing_spellings: &BTreeSet<String>,
     req: &RootGenerationRequest,
-) -> RootGenerationReport {
+) -> Result<RootGenerationReport, Diagnostic> {
     let min_syl = req.min_syllables.clamp(1, 6);
     let max_syl = req.max_syllables.clamp(min_syl, 6);
     let max_attempts = req.max_attempts.clamp(1, 50_000);
@@ -802,11 +776,16 @@ fn generate_roots_v2(
         .map(|t| t.weight.max(1) as u64)
         .collect();
 
-    // Detect trivial finite single-choice exhaustion (e.g. locked VC.CCV with banned `tr`)
-    let mut consecutive_rejects = 0u64;
-    let mut only_fixed_impossible = false;
-
-    while candidates.len() < requested && attempts_used < max_attempts {
+    let patterns = active_patterns(recipe)
+        .map(|p| Ok((p, compile_pattern(p, profile, recipe)?)))
+        .collect::<Result<BTreeMap<_, _>, Diagnostic>>()?;
+    let single_unit_locked = !recipe.fixed_syllable_sequence.is_empty()
+        && patterns
+            .values()
+            .flatten()
+            .all(|slot| slot.choices.len() == 1);
+    let budget = if single_unit_locked { 1 } else { max_attempts };
+    while candidates.len() < requested && attempts_used < budget {
         attempts_used += 1;
 
         let chosen_patterns: Vec<&str> = if !recipe.fixed_syllable_sequence.is_empty() {
@@ -841,40 +820,27 @@ fn generate_roots_v2(
 
         let mut boundaries: Vec<Vec<String>> = Vec::with_capacity(chosen_patterns.len());
         let mut segments: Vec<String> = Vec::new();
-        let mut draw_err: Option<&'static str> = None;
-
-        for pat in &chosen_patterns {
-            match draw_v2_syllable(pat, profile, recipe, &mut stream) {
-                Ok(syl_segs) => {
-                    segments.extend(syl_segs.iter().cloned());
-                    boundaries.push(syl_segs);
-                }
-                Err(reason) => {
-                    draw_err = Some(reason);
-                    break;
+        for pat in chosen_patterns {
+            let mut syllable = Vec::new();
+            for slot in &patterns[pat] {
+                for _ in 0..slot.repeat {
+                    let idx = draw_weighted_index(&mut stream, &slot.weights)
+                        .ok_or_else(|| recipe_error("invalid_recipe_weight"))?;
+                    syllable.extend(slot.choices[idx].iter().map(|s| (*s).to_owned()));
                 }
             }
-        }
-        if let Some(reason) = draw_err {
-            *rejection_summary.entry(reason.into()).or_default() += 1;
-            consecutive_rejects += 1;
-            if consecutive_rejects >= 32 && candidates.is_empty() {
-                only_fixed_impossible = true;
-                break;
-            }
-            continue;
+            segments.extend(syllable.iter().cloned());
+            boundaries.push(syllable);
         }
 
         let spelling = profile.render_spelling_from_ipa(&segments);
         let key = spelling.to_lowercase();
         if seen.contains(&key) {
             *rejection_summary.entry("duplicate".into()).or_default() += 1;
-            consecutive_rejects += 1;
             continue;
         }
         match check_v2_candidate(&segments, &spelling, profile, recipe) {
             Ok(()) => {
-                consecutive_rejects = 0;
                 seen.insert(key);
                 *length_distribution.entry(boundaries.len()).or_default() += 1;
                 candidates.push(GeneratedRootCandidate {
@@ -886,26 +852,19 @@ fn generate_roots_v2(
             }
             Err(reason) => {
                 *rejection_summary.entry(reason.into()).or_default() += 1;
-                consecutive_rejects += 1;
             }
         }
     }
 
-    // Check whether a locked fixed-sequence single-unit space was exhausted cleanly
-    let single_unit_locked = !recipe.fixed_syllable_sequence.is_empty()
-        && recipe.onsets.len() <= 1
-        && recipe.nuclei.len() <= 1
-        && recipe.codas.len() <= 1;
-
     let status = if candidates.len() >= requested {
         RootGenerationStatus::Completed
-    } else if only_fixed_impossible || single_unit_locked {
+    } else if single_unit_locked {
         RootGenerationStatus::SpaceExhausted
     } else {
         RootGenerationStatus::BudgetExhausted
     };
 
-    RootGenerationReport {
+    Ok(RootGenerationReport {
         seed: req.seed,
         requested,
         status,
@@ -916,7 +875,7 @@ fn generate_roots_v2(
         recipe_version: recipe.recipe_version.max(2),
         length_distribution,
         rejection_summary,
-    }
+    })
 }
 
 /// Deterministic, zero-IO bounded root generator (`B01B`, `C34`).
