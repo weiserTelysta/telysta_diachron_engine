@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tick } from 'svelte';
   import Button from './Button.svelte';
   import Icons from './Icons.svelte';
   import TextInput from './TextInput.svelte';
@@ -32,7 +31,8 @@
   const DIR_STORAGE_KEY = 'telysta:projectsDir';
   const ime = createImeGuard();
 
-  let createModalOpen = $state(false);
+  let dialog: HTMLDialogElement;
+  let loadingDir = $state(false);
   let projectName = $state('');
   let targetDir = $state('');
   let dirLoaded = $state(false);
@@ -77,17 +77,24 @@
   }
 
   async function openCreateModal() {
-    createModalOpen = true;
-    await ensureTargetDir();
-    await tick();
+    if (busy || dialog.open) return;
+    ime.reset();
+    dialog.showModal();
     const input = document.getElementById('welcome-proj-name') as HTMLInputElement | null;
     input?.focus();
     input?.select();
+    if (dirLoaded) return;
+    loadingDir = true;
+    try {
+      await ensureTargetDir();
+    } finally {
+      loadingDir = false;
+    }
   }
 
   function closeCreateModal() {
     if (busy) return;
-    createModalOpen = false;
+    dialog.close();
   }
 
   async function chooseFolder() {
@@ -104,22 +111,24 @@
   }
 
   function submitCreate() {
-    if (busy) return;
+    if (busy || loadingDir || !dialog.open || ime.isComposing()) return;
     const name = projectName.trim() || (locale === 'zh-CN' ? '新语言项目' : 'New Language');
+    dialog.close();
     if (resolvedCreatePath) {
-      createModalOpen = false;
       onCreateAtPath(resolvedCreatePath, name);
     } else {
-      createModalOpen = false;
       onCreateWithDialog(name);
     }
   }
 
   function handleModalKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && ime.shouldIgnoreEscape(event)) {
       event.preventDefault();
-      closeCreateModal();
-    } else if (event.key === 'Enter' && !ime.shouldIgnoreEnter(event)) {
+      return;
+    }
+    // Other controls own Enter (notably Cancel and Change location).
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement &&
+        !event.repeat && !ime.shouldIgnoreEnter(event)) {
       event.preventDefault();
       submitCreate();
     }
@@ -179,69 +188,67 @@
     </section>
   </div>
 
-  {#if createModalOpen}
-    <div class="modal-backdrop" role="presentation" onclick={closeCreateModal}>
-      <div
-        class="create-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="create-dialog-title"
-        tabindex="-1"
-        onclick={(e) => e.stopPropagation()}
-        onkeydown={handleModalKeydown}
-      >
-        <div class="dialog-head">
-          <h2 id="create-dialog-title">{locale === 'zh-CN' ? '新建项目' : 'New Project'}</h2>
-          <button
-            type="button"
-            class="dialog-close"
-            aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}
-            onclick={closeCreateModal}
-          >
-            ×
-          </button>
-        </div>
+  <dialog
+    class="modal-backdrop"
+    bind:this={dialog}
+    aria-labelledby="create-dialog-title"
+    onkeydown={handleModalKeydown}
+    onpointerdown={(event) => {
+      if (event.target === dialog) closeCreateModal();
+    }}
+  >
+    <div class="create-dialog">
+      <div class="dialog-head">
+        <h2 id="create-dialog-title">{locale === 'zh-CN' ? '新建项目' : 'New Project'}</h2>
+        <button
+          type="button"
+          class="dialog-close"
+          aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}
+          onclick={closeCreateModal}
+        >
+          ×
+        </button>
+      </div>
 
-        <div class="dialog-body">
-          <TextInput
-            id="welcome-proj-name"
-            label={locale === 'zh-CN' ? '项目名称' : 'Project name'}
-            bind:value={projectName}
-            placeholder={locale === 'zh-CN' ? '例如：长域纪年' : 'e.g. Long-Reach Chronicle'}
-            oncompositionstart={ime.onCompositionStart}
-            oncompositionend={ime.onCompositionEnd}
-          />
+      <div class="dialog-body">
+        <TextInput
+          id="welcome-proj-name"
+          label={locale === 'zh-CN' ? '项目名称' : 'Project name'}
+          bind:value={projectName}
+          placeholder={locale === 'zh-CN' ? '例如：长域纪年' : 'e.g. Long-Reach Chronicle'}
+          oncompositionstart={ime.onCompositionStart}
+          oncompositionend={ime.onCompositionEnd}
+        />
 
-          <div class="location-field">
-            <span class="location-label">{locale === 'zh-CN' ? '保存位置' : 'Location'}</span>
-            <div class="location-row">
-              <span class="location-path" title={resolvedCreatePath || targetDir}>
-                {#if targetDir}
-                  {targetDir}
-                {:else}
-                  {locale === 'zh-CN' ? '创建时选择文件夹…' : 'Choose folder on create…'}
-                {/if}
-              </span>
-              {#if inTauri}
-                <Button variant="secondary" size="sm" disabled={busy} onclick={() => void chooseFolder()}>
-                  {locale === 'zh-CN' ? '更改位置…' : 'Change…'}
-                </Button>
+        <div class="location-field">
+          <span class="location-label">{locale === 'zh-CN' ? '保存位置' : 'Location'}</span>
+          <div class="location-row">
+            <span class="location-path" title={resolvedCreatePath || targetDir}>
+              {#if targetDir}
+                {targetDir}
+              {:else}
+                {locale === 'zh-CN' ? '创建时选择文件夹…' : 'Choose folder on create…'}
               {/if}
-            </div>
+            </span>
+            {#if inTauri}
+              <Button variant="secondary" size="sm" disabled={busy || loadingDir} onclick={() => void chooseFolder()}>
+                {locale === 'zh-CN' ? '更改位置…' : 'Change…'}
+              </Button>
+            {/if}
           </div>
         </div>
+      </div>
 
-        <div class="dialog-foot">
-          <Button variant="ghost" size="md" disabled={busy} onclick={closeCreateModal}>
-            {locale === 'zh-CN' ? '取消' : 'Cancel'}
-          </Button>
-          <Button variant="primary" size="md" disabled={busy} onclick={submitCreate}>
-            {locale === 'zh-CN' ? '创建项目' : 'Create'}
-          </Button>
-        </div>
+      <div class="dialog-foot">
+        <Button variant="ghost" size="md" disabled={busy} onclick={closeCreateModal}>
+          {locale === 'zh-CN' ? '取消' : 'Cancel'}
+        </Button>
+        <Button variant="primary" size="md" disabled={busy || loadingDir} onclick={submitCreate}>
+          {locale === 'zh-CN' ? '创建项目' : 'Create'}
+        </Button>
       </div>
     </div>
-  {/if}
+  </dialog>
 </main>
 
 <style>
@@ -357,10 +364,15 @@
     gap: 8px;
   }
 
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
+  .modal-backdrop[open] {
+    margin: 0;
+    border: 0;
+    color: inherit;
+    max-width: none;
+    max-height: none;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     background: color-mix(in srgb, var(--ink-primary) 24%, transparent);
     display: flex;
     align-items: center;
@@ -368,7 +380,11 @@
     padding: 20px;
   }
 
+  .modal-backdrop::backdrop { background: transparent; }
+
   .create-dialog {
+    max-height: 100%;
+    overflow: auto;
     width: min(100%, 420px);
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-strong);

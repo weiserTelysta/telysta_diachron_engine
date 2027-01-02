@@ -4,6 +4,8 @@ This is a development preview. Use a copy for experiments. Before changing build
 
 ## 1. Create an Offline `.telysta` Project
 
+When creating a project, Enter in the name field submits the project. Enter on a button activates that button. Escape cancels.
+
 1. Launch the desktop app (100% offline, zero outbound network requests; supports both Route A pure conlanging with zero prose and Route B worldbuilding prose/gazetteers).
 2. Click **New Project** to enter a project name (defaults to `Documents/Telysta/` with a **Change…** folder picker). Use **Open Project…** to resume work. **Long-Reach Chronicles Demo** creates a separate temporary project seeded with Essemu cities (`Antheris`, `Lythara`, `Svelarnth`, `Kaelis`, `Deanhallia`, `Morisa`, `Peretir`), orthography mappings, and live A/B rules. Export a backup from **Versions** to keep changes.
 3. The topbar status badge displays `● Disk Confirmed` only after SQLite confirms the write on disk.
