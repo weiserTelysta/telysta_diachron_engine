@@ -130,6 +130,8 @@
   // Non-blocking 3-step workflow (`UX02`): open on Roots if candidates are already present, otherwise Phonology.
   let activeStep = $state<ForgeStep>(untrack(() => (forgeCandidates.length > 0 ? 'roots' : 'phonology')));
   let customSymbol = $state('');
+  let orthGrapheme = $state('');
+  let orthPhoneme = $state('');
   let showIpaPicker = $state(false);
   let phonologyValidationError = $state<string | null>(null);
   let presetDraftNotice = $state(false);
@@ -398,6 +400,66 @@
     ...phonologyDraft.consonants,
     ...phonologyDraft.vowels,
   ]);
+  const orthEntries = $derived(
+    Object.entries(phonologyDraft.orthMap).sort((a, b) => a[0].localeCompare(b[0])),
+  );
+
+  function addOrthMapping() {
+    const g = orthGrapheme.trim();
+    const p = orthPhoneme.trim();
+    if (!g || !p) return;
+    phonologyDraft.orthMap = { ...phonologyDraft.orthMap, [g]: p };
+    orthGrapheme = '';
+    orthPhoneme = '';
+  }
+
+  function removeOrthMapping(grapheme: string) {
+    const next = { ...phonologyDraft.orthMap };
+    delete next[grapheme];
+    phonologyDraft.orthMap = next;
+  }
+
+  function applyQuickRomanization(kind: 'classical' | 'elvish' | 'direct') {
+    if (kind === 'direct') {
+      phonologyDraft.orthMap = {};
+      return;
+    }
+    const active = new Set([...phonologyDraft.consonants, ...phonologyDraft.vowels]);
+    const candidates: Array<[string, string]> =
+      kind === 'classical'
+        ? [
+            ['c', 'k'],
+            ['v', 'w'],
+            ['ch', 't͡ʃ'],
+            ['kh', 'x'],
+            ['sh', 'ʃ'],
+            ['th', 'θ'],
+            ['ae', 'eː'],
+            ['ae', 'ɛː'],
+            ['ā', 'aː'],
+            ['y', 'j'],
+          ]
+        : [
+            ['c', 'k'],
+            ['th', 'θ'],
+            ['dh', 'ð'],
+            ['sh', 'ʃ'],
+            ['ng', 'ŋ'],
+            ['y', 'j'],
+            ['ae', 'eː'],
+            ['ae', 'ɛː'],
+            ['ll', 'ʎ'],
+          ];
+    const next: Record<string, string> = {};
+    const mappedPhonemes = new Set<string>();
+    for (const [g, p] of candidates) {
+      if (active.has(p) && !next[g] && !mappedPhonemes.has(p)) {
+        next[g] = p;
+        mappedPhonemes.add(p);
+      }
+    }
+    phonologyDraft.orthMap = next;
+  }
 
   function applyStylePreset(preset: PhonologyStylePreset) {
     phonologyDraft.consonants = [...preset.consonants];
@@ -780,6 +842,70 @@
                   }}
                 />
               {/each}
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="orth-head">
+              <span class="block-label">
+                {locale === 'zh-CN'
+                  ? `正字法拼写映射 ${orthEntries.length}`
+                  : `Orthography ${orthEntries.length}`}
+              </span>
+              <div class="orth-presets">
+                <button type="button" class="mini-link" onclick={() => applyQuickRomanization('classical')}>
+                  {locale === 'zh-CN' ? '拉丁式' : 'Latinate'}
+                </button>
+                <button type="button" class="mini-link" onclick={() => applyQuickRomanization('elvish')}>
+                  {locale === 'zh-CN' ? '精灵式' : 'Elvish'}
+                </button>
+                {#if orthEntries.length > 0}
+                  <button type="button" class="mini-link" onclick={() => applyQuickRomanization('direct')}>
+                    {locale === 'zh-CN' ? '清空' : 'Clear'}
+                  </button>
+                {/if}
+              </div>
+            </div>
+            {#if orthEntries.length > 0}
+              <div class="chip-wrap">
+                {#each orthEntries as [g, p] (g)}
+                  <ChipToggle
+                    label={`${g} → /${p}/`}
+                    ipa
+                    checked={true}
+                    removable={true}
+                    removeLabel={locale === 'zh-CN' ? `移除映射 ${g}` : `Remove ${g}`}
+                    onclick={() => removeOrthMapping(g)}
+                  />
+                {/each}
+              </div>
+            {/if}
+            <div class="orth-add-row">
+              <input
+                type="text"
+                class="orth-input"
+                aria-label={locale === 'zh-CN' ? '拼写字母' : 'Grapheme'}
+                placeholder={locale === 'zh-CN' ? '拼写 (如 c / th / ae)' : 'Spelling (c, th, ae)'}
+                bind:value={orthGrapheme}
+                onkeydown={(e) => e.key === 'Enter' && addOrthMapping()}
+              />
+              <span class="orth-arrow" aria-hidden="true">→</span>
+              <input
+                type="text"
+                class="orth-input ipa-text"
+                aria-label={locale === 'zh-CN' ? '对应 IPA 音段' : 'Target IPA'}
+                placeholder={locale === 'zh-CN' ? 'IPA (如 k / θ / ɛː)' : 'IPA (k, θ, ɛː)'}
+                bind:value={orthPhoneme}
+                onkeydown={(e) => e.key === 'Enter' && addOrthMapping()}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!orthGrapheme.trim() || !orthPhoneme.trim()}
+                onclick={addOrthMapping}
+              >
+                {locale === 'zh-CN' ? '+ 映射' : '+ Map'}
+              </Button>
             </div>
           </div>
 
@@ -1757,6 +1883,55 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
     align-items: end;
+  }
+
+  .orth-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .orth-presets {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .mini-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: 500 12px var(--font-ui);
+    color: var(--brand-ink);
+    cursor: pointer;
+  }
+
+  .mini-link:hover {
+    text-decoration: underline;
+  }
+
+  .orth-add-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .orth-input {
+    width: 150px;
+    height: var(--h-control-sm);
+    padding: 0 9px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    color: var(--ink-primary);
+    font-size: 13px;
+  }
+
+  .orth-arrow {
+    color: var(--ink-muted);
+    font-size: 13px;
   }
 
   .report-meta {

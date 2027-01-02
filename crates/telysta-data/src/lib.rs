@@ -593,17 +593,20 @@ pub fn ipa_reference_catalog() -> Vec<IpaReferenceEntry> {
 /// and no preset contains duplicate consonants, vowels, or syllable templates.
 pub fn phonology_style_presets() -> Vec<PhonologyStylePreset> {
     let mut elvish_map = BTreeMap::new();
+    elvish_map.insert("c".into(), "k".into());
     elvish_map.insert("th".into(), "θ".into());
     elvish_map.insert("sh".into(), "ʃ".into());
     elvish_map.insert("ng".into(), "ŋ".into());
     elvish_map.insert("y".into(), "j".into());
-    elvish_map.insert("ē".into(), "eː".into());
+    elvish_map.insert("ae".into(), "eː".into());
 
     let mut latin_map = BTreeMap::new();
+    latin_map.insert("c".into(), "k".into());
+    latin_map.insert("v".into(), "w".into());
     latin_map.insert("ch".into(), "t͡ʃ".into());
     latin_map.insert("kh".into(), "x".into());
     latin_map.insert("ā".into(), "aː".into());
-    latin_map.insert("ē".into(), "eː".into());
+    latin_map.insert("ae".into(), "eː".into());
 
     let mut moric_map = BTreeMap::new();
     moric_map.insert("sh".into(), "ʃ".into());
@@ -616,6 +619,7 @@ pub fn phonology_style_presets() -> Vec<PhonologyStylePreset> {
     nordic_map.insert("dh".into(), "ð".into());
     nordic_map.insert("kh".into(), "x".into());
     nordic_map.insert("gh".into(), "ɣ".into());
+    nordic_map.insert("v".into(), "w".into());
     nordic_map.insert("y".into(), "j".into());
     nordic_map.insert("ö".into(), "ø".into());
     nordic_map.insert("ō".into(), "oː".into());

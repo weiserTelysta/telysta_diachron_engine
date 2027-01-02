@@ -489,16 +489,21 @@ impl AppSession {
 
         let mut orthography_map = BTreeMap::new();
         orthography_map.insert("th".into(), "θ".into());
+        orthography_map.insert("ae".into(), "ɛː".into());
+        orthography_map.insert("ll".into(), "ʎ".into());
+        orthography_map.insert("sh".into(), "ʃ".into());
+        orthography_map.insert("c".into(), "k".into());
         orthography_map.insert("y".into(), "i".into());
 
         let phonology = PhonologyProfile {
             consonants: [
-                "p", "t", "k", "b", "d", "g", "f", "v", "s", "z", "θ", "l", "r", "m", "n", "h",
+                "p", "t", "k", "b", "d", "g", "f", "v", "s", "z", "ʃ", "θ", "l", "ʎ", "r", "m",
+                "n", "h",
             ]
             .into_iter()
             .map(str::to_string)
             .collect(),
-            vowels: ["a", "e", "i", "o", "u"]
+            vowels: ["a", "e", "ɛː", "i", "o", "u"]
                 .into_iter()
                 .map(str::to_string)
                 .collect(),
@@ -667,21 +672,21 @@ impl AppSession {
         );
         let _lex_deanhallia = add_lex(
             "Deanhallia",
-            "d e a n h a l i a",
+            "d e a n h a ʎ i a",
             "proper_noun",
             "登霍尔·德安霍拉",
             "Deanhallia, Sun-River Delta Port",
             Some("formal"),
-            None,
+            Some("正字法以双写 ⟨ll⟩ 记硬腭边音 /ʎ/ / Orthographic digraph ⟨ll⟩ represents palatal lateral /ʎ/"),
         );
-        let _lex_kaelis = add_lex(
+        let lex_kaelis = add_lex(
             "Kaelis",
-            "k a e l i s",
+            "k ɛː l i s",
             "proper_noun",
             "黑廷·卡埃利斯",
             "Kaelis, Obsidian Plateau Capital",
             Some("formal"),
-            Some("菲洛林龙脊高原黑曜石之城 / Obsidian capital on the Dragonspine plateau"),
+            Some("菲洛林龙脊高原黑曜石之城；正字法 ⟨ae⟩ 读作长半低前元音 /ɛː/ / Obsidian capital; digraph ⟨ae⟩ spells /ɛː/"),
         );
         let _lex_valmira = add_lex(
             "Valmira",
@@ -692,7 +697,7 @@ impl AppSession {
             Some("formal"),
             None,
         );
-        let _lex_serindor = add_lex(
+        let lex_serindor = add_lex(
             "Serindor",
             "s e r i n d o r",
             "proper_noun",
@@ -728,7 +733,7 @@ impl AppSession {
             Some("common"),
             Some("古旅人常用词，元音间 t 浊化得 /pada/ / Old traveler root voicing to /pada/"),
         );
-        let _lex_kapa = add_lex(
+        let lex_kapa = add_lex(
             "kapa",
             "k a p a",
             "noun",
@@ -737,7 +742,7 @@ impl AppSession {
             Some("common"),
             None,
         );
-        let _lex_saka = add_lex(
+        let lex_saka = add_lex(
             "saka",
             "s a k a",
             "noun",
@@ -772,8 +777,9 @@ impl AppSession {
             retired: false,
             private_note: None,
         }));
+        let sense_vela_loom = SenseId::generate();
         mutations.push(Mutation::UpsertSense(Sense {
-            id: SenseId::generate(),
+            id: sense_vela_loom.clone(),
             lexeme_id: lex_vela.clone(),
             glosses: gloss_vela_loom,
             register: Some("archaic".into()),
@@ -784,7 +790,7 @@ impl AppSession {
         }));
         mutations.push(Mutation::UpsertSense(Sense {
             id: SenseId::generate(),
-            lexeme_id: lex_vela,
+            lexeme_id: lex_vela.clone(),
             glosses: gloss_vela_sail,
             register: Some("common".into()),
             semantic_note: Some("双海商船引申义 / Maritime extension across the Two Seas".into()),
@@ -796,6 +802,7 @@ impl AppSession {
                             text: &str,
                             surface: &str,
                             lex_id: Option<LexemeId>,
+                            sense_id: Option<SenseId>,
                             ref_id: Option<ReferentId>|
          -> OccurrenceId {
             let occ_id = OccurrenceId::generate();
@@ -808,7 +815,7 @@ impl AppSession {
                 char_end: e,
                 spelling_confirmed: true,
                 lexeme_id: lex_id,
-                sense_id: None,
+                sense_id,
                 referent_id: ref_id,
                 needs_review: false,
             }));
@@ -820,6 +827,7 @@ impl AppSession {
             text_north,
             "Morisa",
             Some(lex_morisa),
+            None,
             Some(ref_morisa),
         );
         let occ_peretir = bind_occ(
@@ -827,14 +835,16 @@ impl AppSession {
             text_north,
             "Peretir",
             Some(lex_peretir),
+            None,
             Some(ref_peretir),
         );
-        let _occ_pata = bind_occ(&blk_north, text_north, "pata", Some(lex_pata), None);
+        let _occ_pata = bind_occ(&blk_north, text_north, "pata", Some(lex_pata), None, None);
         let occ_antheris = bind_occ(
             &blk_north,
             text_north,
             "Antheris",
             Some(lex_antheris.clone()),
+            None,
             Some(ref_antheris.clone()),
         );
         let _occ_lythara = bind_occ(
@@ -842,21 +852,64 @@ impl AppSession {
             text_river,
             "Lythara",
             Some(lex_lythara),
+            None,
             Some(ref_lythara),
         );
-        let _occ_vasa = bind_occ(&blk_river, text_river, "vasa", Some(lex_vasa), None);
+        let _occ_vasa = bind_occ(&blk_river, text_river, "vasa", Some(lex_vasa), None, None);
         let _occ_svelarnth = bind_occ(
             &blk_river,
             text_river,
             "Svelarnth",
             Some(lex_svelarnth),
+            None,
             Some(ref_svelarnth),
+        );
+        let _occ_kapa = bind_occ(
+            &blk_plateau,
+            text_plateau,
+            "kapa",
+            Some(lex_kapa),
+            None,
+            None,
+        );
+        let _occ_saka = bind_occ(
+            &blk_plateau,
+            text_plateau,
+            "saka",
+            Some(lex_saka),
+            None,
+            None,
+        );
+        let _occ_serindor = bind_occ(
+            &blk_plateau,
+            text_plateau,
+            "Serindor",
+            Some(lex_serindor),
+            None,
+            None,
+        );
+        let _occ_kaelis = bind_occ(
+            &blk_plateau,
+            text_plateau,
+            "Kaelis",
+            Some(lex_kaelis),
+            None,
+            None,
+        );
+        let _occ_vela = bind_occ(
+            &blk_plateau,
+            text_plateau,
+            "vela",
+            Some(lex_vela),
+            Some(sense_vela_loom),
+            None,
         );
         let _occ_antheris_gaz = bind_occ(
             &blk_gaz,
             text_gaz,
             "Antheris",
             Some(lex_antheris),
+            None,
             Some(ref_antheris),
         );
 
@@ -2031,6 +2084,13 @@ mod tests {
         let snap = session.seed_long_reach_demo(&path, "zh-CN").unwrap();
         assert_eq!(snap.lexemes.len(), 14);
         assert_eq!(snap.blocks.len(), 4);
+        assert_eq!(snap.occurrences.len(), 13);
+        assert!(snap
+            .occurrences
+            .iter()
+            .any(|o| o.surface == "vela" && o.sense_id.is_some()));
+        assert!(snap.phonology.orthography_map.contains_key("ae"));
+        assert!(snap.phonology.orthography_map.contains_key("ll"));
         assert_eq!(snap.stage_rules.len(), 1);
         assert_eq!(snap.stage_rules[0].rule_source, "p,t,k -> b,d,g / V _ V");
         assert_eq!(

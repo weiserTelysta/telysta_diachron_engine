@@ -237,7 +237,7 @@
       ({ height }) =>
         computePageCapacity({
           availableHeight: height,
-          reservedHeight: 38,
+          reservedHeight: 42,
           rowHeight: 41,
           minRows: 3,
         }),
@@ -711,8 +711,8 @@
             <th>{copy.colIpa}</th>
             <th>{copy.colFormalPron}</th>
             <th>{copy.colZh}</th>
-            <th>{copy.colEn}</th>
-            <th>{copy.registerLabel}</th>
+            <th class="col-en">{copy.colEn}</th>
+            <th class="col-register">{copy.registerLabel}</th>
           </tr>
         </thead>
         <tbody>
@@ -742,7 +742,12 @@
                   {/if}
                 </div>
               </td>
-              <td class="ipa-cell ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
+              <td
+                class="ipa-cell ipa-text"
+                title={lex.underlyingIpa ? `/${lex.underlyingIpa}/` : undefined}
+              >
+                {lex.underlyingIpa ? `/${lex.underlyingIpa.replace(/\s+/g, '')}/` : '—'}
+              </td>
               <td class={['ipa-cell', 'ipa-text', isPronEvolved(lex) && 'pron-evolved']}>
                 {#if formalPronError}
                   <span class="pron-err-tag" title={copy.lexSearchError}>
@@ -752,21 +757,21 @@
                   {getFormalPron(lex.id) ? `/${getFormalPron(lex.id)}/` : '—'}
                 {/if}
               </td>
-              <td class="gloss-cell">
+              <td class="gloss-cell" title={primaryGloss(lex.id, 'zh-CN') ?? undefined}>
                 {#if primaryGloss(lex.id, 'zh-CN')}
                   {primaryGloss(lex.id, 'zh-CN')}
                 {:else}
                   <span class="missing-txt">{copy.missingTranslation}</span>
                 {/if}
               </td>
-              <td class="gloss-cell">
+              <td class="gloss-cell col-en" title={primaryGloss(lex.id, 'en') ?? undefined}>
                 {#if primaryGloss(lex.id, 'en')}
                   {primaryGloss(lex.id, 'en')}
                 {:else}
                   <span class="missing-txt">{copy.missingTranslation}</span>
                 {/if}
               </td>
-              <td>
+              <td class="col-register">
                 {#if findSenses(lex.id)[0]?.register}
                   <span class="register-name">{formatRegister(findSenses(lex.id)[0]?.register)}</span>
                 {:else}
@@ -1075,7 +1080,7 @@
   }
 
   .ipa-cell {
-    font-size: 17px;
+    font-size: 14.5px;
     white-space: nowrap;
   }
 
@@ -1093,6 +1098,10 @@
 
   .gloss-cell {
     color: var(--ink-primary);
+    max-width: 220px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .missing-txt,
@@ -1172,12 +1181,14 @@
     justify-content: center;
   }
 
-  .register-name { color: var(--ink-secondary); font-size: 12px; }
-  @container canvas (max-width: 740px) {
-    .lex-table td, .lex-table th { padding-inline: 6px; }
-    .lex-table th { white-space: normal; }
-    .lex-table .ipa-cell { white-space: normal; overflow-wrap: anywhere; }
-    .lex-table .gloss-cell { overflow-wrap: anywhere; }
+  .register-name { color: var(--ink-secondary); font-size: 12px; white-space: nowrap; }
+  @container canvas (max-width: 820px) {
+    .lex-table .col-register { display: none; }
+  }
+  @container canvas (max-width: 680px) {
+    .lex-table td, .lex-table th { padding-inline: 8px; }
+    .lex-table .col-en { display: none; }
+    .lex-table .gloss-cell { max-width: 150px; }
   }
 
   @container canvas (max-width: 860px) {
