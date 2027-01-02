@@ -535,11 +535,12 @@
   let editBlockOutcomeUncertain = $state(false);
   const editBlockCommitGuard = createFrozenCommitGuard<UpdateBlockTextRequest>();
 
-  // Session-lifted EvolutionDiffTable filter/page/expanded state (`U09` — preserved across Lexicon/Story jumps!)
+  // Session-lifted EvolutionDiffTable filter/page/expanded state (`U09`, `N04` — preserved across Lexicon/Story jumps!)
   let evoFilter = $state<'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review'>('all');
   let evoExpandedLexemeId = $state<string | null>(null);
   let evoPage = $state(1);
   let evoPageSize = $state(25);
+  let evoAutoFit = $state(true);
 
   // Session-lifted Phonology Draft, Root Forge & Instant Scratchpad state (`3BR05`, `3BR13` / `U06`)
   let phonologyDraft = $state<PhonologyDraftState | null>(null);
@@ -601,6 +602,10 @@
     evoExpandedLexemeId = null;
     evoPage = 1;
     evoPageSize = 25;
+    evoAutoFit = true;
+    lexiconPage = 1;
+    lexiconPageSize = 25;
+    lexiconAutoFit = true;
 
     forgeSeedStr = '42';
     forgeGenCountStr = '18';
@@ -630,6 +635,7 @@
   let lexiconSearchMode = $state<LexiconSearchMode>('gloss_contains');
   let lexiconPage = $state(1);
   let lexiconPageSize = $state(25);
+  let lexiconAutoFit = $state(true);
   let lexiconReturnContext = $state<{
     lexemeId: string;
     label: string;
@@ -2703,6 +2709,7 @@
             bind:searchMode={lexiconSearchMode}
             bind:page={lexiconPage}
             bind:pageSize={lexiconPageSize}
+            bind:autoFitPageSize={lexiconAutoFit}
             bind:showAddDrawer={lexShowAddDrawer}
             bind:draft={lexFormDraft}
             submitting={lexSubmitting}
@@ -2718,6 +2725,7 @@
           <RuleBuilder
             {locale}
             projectId={snapshot.projectId}
+            sessionToken={snapshot.sessionToken ?? 0}
             currentRevision={snapshot.currentRevision}
             projectPhonology={snapshot.phonology}
             ipaCatalog={catalog.ipaCatalog}
@@ -2732,6 +2740,7 @@
             bind:evoExpandedLexemeId
             bind:evoPage
             bind:evoPageSize
+            bind:evoAutoFit
             onDraftChange={updateSessionRuleDraft}
             onSaveDraftNow={() => void handleManualSaveRuleDraft()}
             onRetryDraftSave={() => void ruleDraftController.flush()}

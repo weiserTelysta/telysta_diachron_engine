@@ -33,6 +33,7 @@
     expandedLexemeId?: string | null;
     page?: number;
     pageSize?: number;
+    autoFitPageSize?: boolean;
     onJumpToLexeme?: (lexemeId: string) => void;
     onGoToForge?: () => void;
     onGoToLexicon?: () => void;
@@ -47,6 +48,7 @@
     expandedLexemeId = $bindable<string | null>(null),
     page = $bindable(1),
     pageSize = $bindable(25),
+    autoFitPageSize = $bindable(true),
     onJumpToLexeme,
     onGoToForge,
     onGoToLexicon,
@@ -54,7 +56,6 @@
 
   const copy = $derived(t(locale));
   let diffWrapEl = $state<HTMLDivElement | null>(null);
-  let autoFitPageSize = $state(true);
   let autoMeasuredRows = $state(12);
 
   const attributionSummary = $derived(summarizeAttribution(report?.rows ?? []));

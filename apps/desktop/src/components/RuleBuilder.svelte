@@ -56,6 +56,7 @@
   interface Props {
     locale: UiLocale;
     projectId: string;
+    sessionToken?: number;
     currentRevision: string;
     projectPhonology?: PhonologyProfile | null;
     ipaCatalog?: IpaReferenceEntry[];
@@ -70,6 +71,7 @@
     evoExpandedLexemeId?: string | null;
     evoPage?: number;
     evoPageSize?: number;
+    evoAutoFit?: boolean;
     onDraftChange: (next: { ruleSource: string; vowels: string[]; paused: boolean }) => void;
     onSaveDraftNow: () => void;
     onRetryDraftSave: () => void;
@@ -92,6 +94,7 @@
   let {
     locale,
     projectId,
+    sessionToken = 0,
     currentRevision,
     projectPhonology = null,
     ipaCatalog = [],
@@ -106,6 +109,7 @@
     evoExpandedLexemeId = $bindable<string | null>(null),
     evoPage = $bindable(1),
     evoPageSize = $bindable(25),
+    evoAutoFit = $bindable(true),
     onDraftChange,
     onSaveDraftNow,
     onRetryDraftSave,
@@ -650,24 +654,25 @@
       </div>
     </header>
 
-    {#if showingTrial}
-      <div class="trial-full-body">
-        {#if effectiveRuleError}
-          <div class="error-strip" role="alert">
-            <StatusBadge tone="danger" label={`${copy.projectResults} · ${effectiveRuleError}`} />
-          </div>
-        {/if}
-        {#key JSON.stringify([projectId, ruleDsl, ruleVowels, rulePaused])}
-          <RuleProbability
-            {locale}
-            expanded={true}
-            currentRule={ruleDsl}
-            vowels={ruleVowels}
-            blocked={trialBlocked}
-          />
-        {/key}
-      </div>
-    {:else}
+    <!-- Keep RuleProbability mounted across diff-table toggles so 1-8 rounds & samples persist (`N05`) -->
+    <div class="trial-full-body" hidden={!showingTrial} inert={!showingTrial}>
+      {#if showingTrial && effectiveRuleError}
+        <div class="error-strip" role="alert">
+          <StatusBadge tone="danger" label={`${copy.projectResults} · ${effectiveRuleError}`} />
+        </div>
+      {/if}
+      {#key JSON.stringify([projectId, sessionToken, ruleDsl.trim(), [...ruleVowels].sort(), rulePaused])}
+        <RuleProbability
+          {locale}
+          expanded={showingTrial}
+          currentRule={ruleDsl}
+          vowels={ruleVowels}
+          blocked={trialBlocked}
+        />
+      {/key}
+    </div>
+
+    <div class="diff-canvas-wrap" hidden={showingTrial} inert={showingTrial}>
       {#if projectReport?.isApaDemo && showApaTutorial && apaReport}
         <section class="sandbox-card">
           <div class="card-header">
@@ -733,11 +738,12 @@
         bind:expandedLexemeId={evoExpandedLexemeId}
         bind:page={evoPage}
         bind:pageSize={evoPageSize}
+        bind:autoFitPageSize={evoAutoFit}
         {onJumpToLexeme}
         {onGoToForge}
         {onGoToLexicon}
       />
-    {/if}
+    </div>
   </div>
 
   <!-- Fixed-Width Collapsible Right Rule & Review Inspector (Overlay Drawer on < 1180px) -->
@@ -1499,6 +1505,19 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .trial-full-body[hidden],
+  .diff-canvas-wrap[hidden] {
+    display: none;
+  }
+
+  .diff-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
 
   /* Fixed-width Right Inspector (360px docked, clean overlay drawer on narrow windows) */

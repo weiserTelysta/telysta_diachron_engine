@@ -48,6 +48,7 @@
     searchMode?: LexiconSearchMode;
     page?: number;
     pageSize?: number;
+    autoFitPageSize?: boolean;
     showAddDrawer?: boolean;
     draft: LexemeDraftInput;
     submitting: boolean;
@@ -70,6 +71,7 @@
     searchMode = $bindable<LexiconSearchMode>('gloss_contains'),
     page = $bindable(1),
     pageSize = $bindable(25),
+    autoFitPageSize = $bindable(true),
     showAddDrawer = $bindable(false),
     draft = $bindable(),
     submitting,
@@ -85,8 +87,8 @@
   const copy = $derived(t(locale));
   let showIpaPicker = $state(false);
   let tableWrapEl = $state<HTMLDivElement | null>(null);
-  let autoFitPageSize = $state(true);
   let autoMeasuredRows = $state(12);
+  let formalPronError = $state(false);
 
   // Stale-safe search state (3 modes via compact dropdown, P1-4 / C25)
   let matchedIds = $state<Set<string> | null>(null);
@@ -185,9 +187,11 @@
           );
         }
         formalPronMap = map;
+        formalPronError = false;
       } catch {
         if (seq === pronEvalSeq) {
           formalPronMap = new Map();
+          formalPronError = true;
         }
       }
     })();
@@ -740,7 +744,13 @@
               </td>
               <td class="ipa-cell ipa-text">{lex.underlyingIpa ? `/${lex.underlyingIpa}/` : '—'}</td>
               <td class={['ipa-cell', 'ipa-text', isPronEvolved(lex) && 'pron-evolved']}>
-                {getFormalPron(lex.id) ? `/${getFormalPron(lex.id)}/` : '—'}
+                {#if formalPronError}
+                  <span class="pron-err-tag" title={copy.lexSearchError}>
+                    {locale === 'zh-CN' ? '待重算' : 'Eval err'}
+                  </span>
+                {:else}
+                  {getFormalPron(lex.id) ? `/${getFormalPron(lex.id)}/` : '—'}
+                {/if}
               </td>
               <td class="gloss-cell">
                 {#if primaryGloss(lex.id, 'zh-CN')}
@@ -1072,6 +1082,13 @@
   .pron-evolved {
     color: var(--brand-ink);
     font-weight: 600;
+  }
+
+  .pron-err-tag {
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--status-warn);
   }
 
   .gloss-cell {

@@ -4,6 +4,7 @@
   import SegmentedControl from './SegmentedControl.svelte';
   import { formatDiagnostic, type UiLocale } from '../lib/i18n';
   import { isDiagnostic } from '../lib/ipc';
+  import { paginateItems } from '../lib/lexiconQuery';
   import {
     companions, demoWords, fromPrimary, newRound, prepareTrial, previewLinkedChanges, primaries, shares, sourceFor,
     type Draft, type Scope, type Trace,
@@ -24,16 +25,26 @@
   let savedSamples = $state<string | null>(null);
   let customSamples = $state<string | null>(demoWords([initial]) ? null : '');
   let rounds = $state<Draft[]>([initial]);
+  let activeRoundIndex = $state(0);
   let nextKey = 2;
   let busy = $state(false);
   let finished = $state.raw<{ fingerprint: string; rows?: Trace[]; error?: string }>();
+  let samplePage = $state(1);
+  const SAMPLE_PAGE_SIZE = 8;
+  let expandedTraceIdx = $state<number | null>(null);
   const demo = $derived(demoWords(rounds));
   const samples = $derived(customSamples ?? demo);
   const compact = (s: string) => s.replaceAll(' ', '');
   const items = $derived(rounds.map(step => ({ step, example: sourceFor(step), parts: shares(step) })));
+  const safeRoundIndex = $derived(Math.min(Math.max(0, activeRoundIndex), Math.max(0, items.length - 1)));
+  const activeItem = $derived(items[safeRoundIndex] ?? items[0]);
   const prepared = $derived(prepareTrial(scope, seed, samples, vowels, rounds));
   const fingerprint = $derived(JSON.stringify(prepared.request));
   const result = $derived(finished?.fingerprint === fingerprint ? finished : undefined);
+  const resultSlice = $derived(paginateItems(result?.rows ?? [], samplePage, SAMPLE_PAGE_SIZE));
+  $effect(() => {
+    if (samplePage > resultSlice.totalPages) samplePage = resultSlice.totalPages;
+  });
   const invalid = $derived.by(() => {
     switch (prepared.problem) {
       case 'seed': return t('种子需为 0–4294967295 的整数。', 'Use an integer seed from 0 to 4294967295.');
@@ -50,16 +61,40 @@
     const followsNasal = rounds.some(r => sourceFor(r)?.id === 'nasal');
     const preset = (followsNasal && unused.find(p => p.id === 'register')) || unused[0];
     rounds.push(newRound(key, custom ? undefined : preset));
+    activeRoundIndex = rounds.length - 1;
     if (custom && customSamples === null) customSamples = demo;
     await tick();
     panel.querySelector<HTMLElement>(custom ? `#linked-rule-${key}` : `#linked-choice-${key}`)?.focus();
   }
 
   function move(i: number, delta: number) {
+    const nextIdx = i + delta;
+    if (nextIdx < 1 || nextIdx >= rounds.length) return;
     const copy = [...rounds];
     const [step] = copy.splice(i, 1);
-    copy.splice(i + delta, 0, step);
+    copy.splice(nextIdx, 0, step);
     rounds = copy;
+    activeRoundIndex = nextIdx;
+  }
+
+  function removeRound(i: number) {
+    if (i <= 0 || i >= rounds.length) return;
+    rounds.splice(i, 1);
+    activeRoundIndex = Math.max(0, Math.min(activeRoundIndex, rounds.length - 1));
+  }
+
+  function handleRoundTabKeydown(event: KeyboardEvent, idx: number) {
+    let target: number | null = null;
+    if (event.key === 'ArrowRight') target = (idx + 1) % rounds.length;
+    else if (event.key === 'ArrowLeft') target = (idx - 1 + rounds.length) % rounds.length;
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = rounds.length - 1;
+    if (target === null) return;
+    event.preventDefault();
+    activeRoundIndex = target;
+    void tick().then(() => {
+      panel?.querySelector<HTMLButtonElement>(`#round-tab-${target}`)?.focus();
+    });
   }
 
   function choose(step: Draft, rule: string) {
@@ -81,17 +116,26 @@
   }
 
   async function run() {
-    if (busy || !prepared.request) return;
+    if (busy) return;
+    if (!prepared.request) {
+      if (prepared.at !== undefined && prepared.at >= 1 && prepared.at <= rounds.length) {
+        activeRoundIndex = prepared.at - 1;
+      }
+      return;
+    }
     const snapshot = prepared.request;
     const sent = fingerprint;
     busy = true;
     finished = undefined;
+    samplePage = 1;
+    expandedTraceIdx = null;
     try {
       finished = { fingerprint: sent, rows: await previewLinkedChanges(snapshot) };
     } catch (err) {
       let error = t('试演未完成，请检查输入后重试。', 'Trial failed. Check the inputs and try again.');
       if (isDiagnostic(err)) {
         const i = snapshot.steps.findIndex(s => String(s.key) === err.params.step);
+        if (i >= 0 && i < rounds.length) activeRoundIndex = i;
         error = (i < 0 ? '' : t(`第 ${i + 1} 轮 · `, `Round ${i + 1} · `)) + formatDiagnostic(locale, err);
       }
       finished = { fingerprint: sent, error };
@@ -121,24 +165,49 @@
     <p>{t('试演需要启用一条完整的规则。暂不支持插入或并行映射。', 'Enable one complete rule. Insertions and parallel mappings are unsupported.')}</p>
   {:else if expanded}
   <div class="columns">
-    <section aria-label={t('演化步骤', 'History steps')}>
-      {#each items as { step, example, parts }, i (step.key)}
-        <article aria-label={t(`第 ${i + 1} 轮`, `Round ${i + 1}`)}>
+    <section class="rounds-col" aria-label={t('演化步骤', 'History steps')}>
+      <!-- Compact single-row 1..8 round selector (`N06`) -->
+      <div class="round-nav-bar">
+        <div class="round-tabs" role="tablist" aria-label={t('轮次切换', 'Select round')}>
+          {#each items as item, idx (item.step.key)}
+            <button
+              type="button"
+              role="tab"
+              id={`round-tab-${idx}`}
+              class={['round-pill', idx === safeRoundIndex && 'active', prepared.at === idx + 1 && 'invalid']}
+              aria-selected={idx === safeRoundIndex}
+              tabindex={idx === safeRoundIndex ? 0 : -1}
+              onclick={() => (activeRoundIndex = idx)}
+              onkeydown={(e) => handleRoundTabKeydown(e, idx)}
+            >
+              {idx + 1}
+            </button>
+          {/each}
+        </div>
+        <div class="actions">
+          <Button size="sm" disabled={rounds.length >= 8} onclick={() => append()}>+ {t('下一轮', 'Add round')}</Button>
+          <Button size="sm" variant="ghost" disabled={rounds.length >= 8}
+            onclick={() => append(true)}>{t('自定义', 'Custom')}</Button>
+        </div>
+      </div>
+
+      {#if activeItem}
+        <article aria-label={t(`第 ${safeRoundIndex + 1} 轮`, `Round ${safeRoundIndex + 1}`)}>
           <div class="row">
-            <h3>{t(`第 ${i + 1} 轮`, `Round ${i + 1}`)}{i === 0 ? ' · ' + (example ? t(example.zh, example.en) : currentRule) : ''}</h3>
-            {#if i > 0}
+            <h3>{t(`第 ${safeRoundIndex + 1} 轮`, `Round ${safeRoundIndex + 1}`)}{safeRoundIndex === 0 ? ' · ' + (activeItem.example ? t(activeItem.example.zh, activeItem.example.en) : currentRule) : ''}</h3>
+            {#if safeRoundIndex > 0}
               <div class="actions">
-                <Button size="sm" variant="ghost" disabled={i === 1} onclick={() => move(i, -1)}>{t('上移', 'Up')}</Button>
-                <Button size="sm" variant="ghost" disabled={i === rounds.length - 1} onclick={() => move(i, 1)}>{t('下移', 'Down')}</Button>
-                <Button size="sm" variant="ghost" onclick={() => rounds.splice(i, 1)}>{t('移除', 'Remove')}</Button>
+                <Button size="sm" variant="ghost" disabled={safeRoundIndex === 1} onclick={() => move(safeRoundIndex, -1)}>{t('上移', 'Up')}</Button>
+                <Button size="sm" variant="ghost" disabled={safeRoundIndex === rounds.length - 1} onclick={() => move(safeRoundIndex, 1)}>{t('下移', 'Down')}</Button>
+                <Button size="sm" variant="ghost" onclick={() => removeRound(safeRoundIndex)}>{t('移除', 'Remove')}</Button>
               </div>
             {/if}
           </div>
           <div class="row">
-            {#if i > 0}
+            {#if safeRoundIndex > 0}
             <div class="picker">
-              <select id={`linked-choice-${step.key}`} aria-label={t('选择主变化', 'Choose a primary change')}
-                value={example?.rule ?? ''} onchange={e => choose(step, e.currentTarget.value)}>
+              <select id={`linked-choice-${activeItem.step.key}`} aria-label={t('选择主变化', 'Choose a primary change')}
+                value={activeItem.example?.rule ?? ''} onchange={e => choose(activeItem.step, e.currentTarget.value)}>
                 <option value="" disabled>{t('自拟规则 · 选择示例', 'Custom · choose example')}</option>
                 {#each primaries as preset}
                   <option value={preset.rule}>{t(preset.zh, preset.en)}　{compact(preset.sample)} → {compact(preset.primary)}</option>
@@ -146,25 +215,25 @@
               </select>
             </div>
             {/if}
-            {#if customSamples !== null && example && !samples.split('\n').some(s => s.trim() === example.sample)}
-              <Button size="sm" onclick={() => customSamples = [samples.trim(), example.sample].filter(Boolean).join('\n')}>
-                + {compact(example.sample)}
+            {#if customSamples !== null && activeItem.example && !samples.split('\n').some(s => s.trim() === activeItem.example?.sample)}
+              <Button size="sm" onclick={() => activeItem.example && (customSamples = [samples.trim(), activeItem.example.sample].filter(Boolean).join('\n'))}>
+                + {compact(activeItem.example.sample)}
               </Button>
             {/if}
           </div>
-          {@render probability(step, 'chance', t('主变化概率', 'Primary probability'))}
-          {#if example}
+          {@render probability(activeItem.step, 'chance', t('主变化概率', 'Primary probability'))}
+          {#if activeItem.example}
             <label class="companion">
               {t('伴随变化', 'Companion')}
               <span class="picker">
-                <select value={step.enabled ? example.id : ''}
+                <select value={activeItem.step.enabled ? activeItem.example.id : ''}
                   onchange={e => {
-                    const picked = companions(step.rule).find(p => p.id === e.currentTarget.value);
-                    step.enabled = !!picked;
-                    if (picked) step.output = picked.output;
+                    const picked = companions(activeItem.step.rule).find(p => p.id === e.currentTarget.value);
+                    activeItem.step.enabled = !!picked;
+                    if (picked) activeItem.step.output = picked.output;
                   }}>
-                  <option value="">{t('仅主变化', 'Primary only')} · {compact(example.sample)} → {compact(example.primary)}</option>
-                  {#each companions(step.rule) as option}
+                  <option value="">{t('仅主变化', 'Primary only')} · {compact(activeItem.example.sample)} → {compact(activeItem.example.primary)}</option>
+                  {#each companions(activeItem.step.rule) as option}
                     <option value={option.id}>{t(option.alsoZh, option.alsoEn)} · {compact(option.sample)} → {compact(option.joint)}</option>
                   {/each}
                 </select>
@@ -173,43 +242,43 @@
           {:else}
             <p>{t('当前规则暂无匹配的文献示例。可只设主变化概率。', 'No matching evidence example. You can set the primary probability alone.')}</p>
             <label class="toggle">
-              <input type="checkbox" bind:checked={step.enabled} />
+              <input type="checkbox" bind:checked={activeItem.step.enabled} />
               {t('自定义伴随结果', 'Define a custom companion')}
             </label>
           {/if}
-          {#if step.enabled}
-            {@render probability(step, 'conditional', t('伴随条件概率', 'Conditional probability'))}
+          {#if activeItem.step.enabled}
+            {@render probability(activeItem.step, 'conditional', t('伴随条件概率', 'Conditional probability'))}
           {/if}
-          {#if parts && step.enabled}
+          {#if activeItem.parts && activeItem.step.enabled}
             <div class="distribution">
               <div class="bar" aria-hidden="true">
-                <i style:width={parts.linked + '%'}></i><i style:width={parts.primary + '%'}></i>
+                <i style:width={activeItem.parts.linked + '%'}></i><i style:width={activeItem.parts.primary + '%'}></i>
               </div>
               <div class="legend">
-                {#if step.enabled}<strong>{t('同时发生', 'Both')} {parts.linked}%</strong>{/if}
-                <span>{t('仅主变化', 'Primary only')} {parts.primary}%</span>
-                <span>{t('不发生', 'Neither')} {parts.skipped}%</span>
+                {#if activeItem.step.enabled}<strong>{t('同时发生', 'Both')} {activeItem.parts.linked}%</strong>{/if}
+                <span>{t('仅主变化', 'Primary only')} {activeItem.parts.primary}%</span>
+                <span>{t('不发生', 'Neither')} {activeItem.parts.skipped}%</span>
               </div>
             </div>
           {/if}
-          {#if example && step.enabled}<p>{t(example.explainZh, example.explainEn)}</p>{/if}
-          <details class="advanced" open={!example && (i > 0 || step.enabled)}>
-            <summary>{example ? t('音理依据与规则', 'Evidence and rule') : t('自定义规则', 'Custom rule')}</summary>
-            {#if example}
-              <p>{t(example.noteZh, example.noteEn)}</p>
-              <small>{example.source}</small>
+          {#if activeItem.example && activeItem.step.enabled}<p>{t(activeItem.example.explainZh, activeItem.example.explainEn)}</p>{/if}
+          <details class="advanced" open={!activeItem.example && (safeRoundIndex > 0 || activeItem.step.enabled)}>
+            <summary>{activeItem.example ? t('音理依据与规则', 'Evidence and rule') : t('自定义规则', 'Custom rule')}</summary>
+            {#if activeItem.example}
+              <p>{t(activeItem.example.noteZh, activeItem.example.noteEn)}</p>
+              <small>{activeItem.example.source}</small>
             {/if}
             <label>{t('主变化规则', 'Primary rule')}
-              <input id={`linked-rule-${step.key}`} class="ipa-text" spellcheck="false" readonly={i === 0}
-                placeholder="k -> kʲ / * _ i" value={step.rule}
-                oninput={e => changeRule(step, e.currentTarget.value)} />
+              <input id={`linked-rule-${activeItem.step.key}`} class="ipa-text" spellcheck="false" readonly={safeRoundIndex === 0}
+                placeholder="k -> kʲ / * _ i" value={activeItem.step.rule}
+                oninput={e => changeRule(activeItem.step, e.currentTarget.value)} />
             </label>
-            {#if step.enabled}
+            {#if activeItem.step.enabled}
               <label>{t('两者同时发生时的完整替换', 'Full replacement when both occur')}
-                <input class="ipa-text" spellcheck="false" placeholder="t͡ʃ" value={step.output}
+                <input class="ipa-text" spellcheck="false" placeholder="t͡ʃ" value={activeItem.step.output}
                   oninput={e => {
                     if (customSamples === null) customSamples = demo;
-                    step.output = e.currentTarget.value;
+                    activeItem.step.output = e.currentTarget.value;
                   }} />
               </label>
             {/if}
@@ -217,13 +286,7 @@
             <p>V = {vowels.join(' ') || '∅'}</p>
           </details>
         </article>
-      {/each}
-      <div class="actions">
-        <Button size="sm" disabled={rounds.length >= 8} onclick={() => append()}>+ {t('下一轮', 'Add round')}</Button>
-        <Button size="sm" variant="ghost" disabled={rounds.length >= 8}
-          onclick={() => append(true)}>{t('自定义下一轮', 'Custom round')}</Button>
-      </div>
-
+      {/if}
     </section>
 
     <section class="trial" aria-label={t('试演结果', 'Trial result')}>
@@ -239,7 +302,7 @@
           {customSamples === null ? t('使用自己的词', 'Use my words') : t('恢复示例', 'Use examples')}
         </Button>
       </div>
-      <p>{t('仅试演，不写入词库。更换主规则或离开音变页会清空。', 'Trial only. Changing the rule or leaving Evolve clears this trial.')}</p>
+      <p>{t('仅试演，不写入词库。更换主规则、项目或会话会重置。', 'Trial only. Changing the primary rule or project resets this trial.')}</p>
       {#if customSamples === null}
         <div class="sample-list">
           {#each samples.split('\n') as word}
@@ -277,30 +340,52 @@
         {#if invalid || result?.error}
           <p class="error">{invalid || result?.error}</p>
         {:else if result?.rows}
-          <div class="result-count">{result.rows.filter(row => row.input !== row.steps.at(-1)?.output).length} / {result.rows.length} {t('试词有变化', 'samples changed')}</div>
-          {#each result.rows as trace}
-            <details>
-              <summary><span class="ipa-text">{compact(trace.input)} → {compact(trace.steps.at(-1)?.output || '∅')}</span>
+          <div class="result-head">
+            <div class="result-count">{result.rows.filter(row => row.input !== row.steps.at(-1)?.output).length} / {result.rows.length} {t('试词有变化', 'samples changed')}</div>
+            {#if resultSlice.totalPages > 1}
+              <div class="sample-pager">
+                <Button size="sm" variant="ghost" disabled={samplePage <= 1} onclick={() => { samplePage -= 1; expandedTraceIdx = null; }}>‹</Button>
+                <span>{resultSlice.page}/{resultSlice.totalPages}</span>
+                <Button size="sm" variant="ghost" disabled={samplePage >= resultSlice.totalPages} onclick={() => { samplePage += 1; expandedTraceIdx = null; }}>›</Button>
+              </div>
+            {/if}
+          </div>
+          {#each resultSlice.items as trace, localIdx}
+            <div class="trace-item">
+              <button
+                type="button"
+                class={['trace-toggle', expandedTraceIdx === resultSlice.startIndex + localIdx && 'open']}
+                aria-expanded={expandedTraceIdx === resultSlice.startIndex + localIdx}
+                onclick={() => {
+                  const idx = resultSlice.startIndex + localIdx;
+                  expandedTraceIdx = expandedTraceIdx === idx ? null : idx;
+                }}
+              >
+                <span class="ipa-text">{compact(trace.input)} → {compact(trace.steps.at(-1)?.output || '∅')}</span>
                 <small>{!trace.steps.some(s => s.hits.length)
                   ? t('未匹配', 'No match')
                   : trace.steps.some(s => s.hits.some(h => h.outcome === 'linked'))
                     ? t('含伴随', 'Linked') : t('看过程', 'Inspect')}</small>
-              </summary>
-              <p>{t('抽值 / 阈值，抽值不超过阈值即发生。', 'Draw / threshold. A draw at or below its threshold passes.')}</p>
-              {#each trace.steps as round, j}
-                <p>{j + 1} · {round.output || '∅'} <small>#{round.key}</small>
-                  {#if !round.hits.length} · {t('未匹配', 'No match')}{/if}
-                </p>
-                {#each round.hits as hit}
-                  <small>
-                    {t('位置', 'Position')} {hit.offset + 1} ·
-                    {hit.outcome === 'skipped' ? t('主变化未发生', 'Skipped') : hit.outcome === 'primary' ? t('仅主变化', 'Primary only') : t('同时发生', 'Both')} ·
-                    {t('主', 'Primary')} {hit.primaryRoll}/{rounds[j].chance}
-                    {#if hit.companionRoll !== null} · {t('伴随', 'Linked')} {hit.companionRoll}/{rounds[j].conditional}{/if}
-                  </small>
-                {/each}
-              {/each}
-            </details>
+              </button>
+              {#if expandedTraceIdx === resultSlice.startIndex + localIdx}
+                <div class="trace-detail">
+                  <p>{t('抽值 / 阈值，抽值不超过阈值即发生。', 'Draw / threshold. A draw at or below its threshold passes.')}</p>
+                  {#each trace.steps as round, j}
+                    <p>{j + 1} · {round.output || '∅'} <small>#{round.key}</small>
+                      {#if !round.hits.length} · {t('未匹配', 'No match')}{/if}
+                    </p>
+                    {#each round.hits as hit}
+                      <small>
+                        {t('位置', 'Position')} {hit.offset + 1} ·
+                        {hit.outcome === 'skipped' ? t('主变化未发生', 'Skipped') : hit.outcome === 'primary' ? t('仅主变化', 'Primary only') : t('同时发生', 'Both')} ·
+                        {t('主', 'Primary')} {hit.primaryRoll}/{rounds[j]?.chance ?? 100}
+                        {#if hit.companionRoll !== null} · {t('伴随', 'Linked')} {hit.companionRoll}/{rounds[j]?.conditional ?? 0}{/if}
+                      </small>
+                    {/each}
+                  {/each}
+                </div>
+              {/if}
+            </div>
           {/each}
 
         {:else if finished}
@@ -316,7 +401,103 @@
 
 <style>
   .extension { padding: 0; border: 0; overflow-wrap: anywhere; container-type: inline-size; }
-  .result-count { font-weight: 600; color: var(--brand-ink); margin: 12px 0 6px; }
+  .result-count { font-weight: 600; color: var(--brand-ink); margin: 0; }
+  .result-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0 6px;
+  }
+  .sample-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .round-nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+  .round-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .round-pill {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-elevated);
+    color: var(--ink-secondary);
+    font: 600 12.5px var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease, color var(--dur-micro) ease;
+  }
+  .round-pill:hover {
+    border-color: var(--brand-border);
+    color: var(--brand-ink);
+  }
+  .round-pill.active {
+    background: var(--brand-fill);
+    border-color: var(--brand-fill);
+    color: var(--brand-on-fill);
+  }
+  .round-pill.invalid {
+    border-color: var(--status-danger);
+    color: var(--status-danger);
+  }
+  .round-pill.active.invalid {
+    background: var(--status-danger);
+    color: var(--brand-on-fill);
+  }
+  .trace-item {
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+  .trace-toggle {
+    width: 100%;
+    padding: 8px 2px;
+    border: 0;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--brand-ink);
+  }
+  .trace-toggle:hover {
+    background: var(--surface-subtle);
+  }
+  .trace-toggle small {
+    color: var(--ink-muted);
+    flex-shrink: 0;
+  }
+  .trace-detail {
+    padding: 0 4px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .trace-detail p {
+    color: var(--ink-secondary);
+  }
+  .trace-detail p small {
+    display: inline;
+  }
   .sampling { padding: 4px 0; border: 0; }
   .sampling .controls { margin: 8px 0; }
   .sampling summary { color: var(--ink-secondary); font-size: 13px; }
@@ -333,8 +514,7 @@
   h3 { font-size: 15px; }
   p, small { font-size: 12px; color: var(--ink-muted); }
   small { display: block; }
-  article { padding-bottom: 16px; }
-  article + article { padding-top: 16px; border-top: 1px solid var(--hairline-subtle); }
+  article { padding-bottom: 12px; }
   article > * + *, .trial > * + * { margin-top: 11px; }
   .actions { flex-wrap: wrap; gap: 4px; }
   .probability { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
@@ -394,9 +574,7 @@
   .error { color: var(--status-danger); }
   details { border-bottom: 1px solid var(--hairline-subtle); padding: 8px 0; }
   summary { cursor: pointer; color: var(--brand-ink); }
-  summary small { float: right; line-height: 25px; }
   details p { color: var(--ink-secondary); margin-top: 5px; }
-  details p small { display: inline; }
   @container canvas (min-width: 735px) {
     .extension:not([hidden]) { flex: 1; min-height: 260px; display: flex; flex-direction: column; }
     .columns {
@@ -407,14 +585,6 @@
       gap: 18px;
     }
     .columns > section { overflow: auto; padding: 8px 6px; }
-    .columns > section:first-child > .actions {
-      position: sticky;
-      bottom: -8px;
-      padding: 8px 0;
-      border-top: 1px solid var(--hairline-subtle);
-      background: var(--surface-elevated);
-    }
-    .columns > section:first-child { scroll-padding-bottom: 58px; }
     .trial {
       display: flex;
       flex-direction: column;
