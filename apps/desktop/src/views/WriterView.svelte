@@ -724,11 +724,21 @@
   .watched-card { border-top: 1px solid var(--hairline-subtle); }
 
   @container canvas (min-width: 821px) {
-    .composer-panel {
-      position: sticky;
-      top: 0;
-      max-height: calc(100dvh - var(--topbar-height) - 36px);
+    .story-two-col {
+      flex: 1;
+      min-height: 240px;
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) clamp(310px, 34%, 500px);
+      align-items: stretch;
+    }
+    .story-stream, .composer-panel {
+      min-height: 0;
       overflow: auto;
+      scroll-padding-block: 8px;
+    }
+    .story-stream { padding: 4px; }
+    .prose-card, .watched-card, .composer-panel > :global(*) { flex-shrink: 0; }
+    .composer-panel {
       padding: 8px 8px 16px 20px;
       border-left: 1px solid var(--hairline-subtle);
     }

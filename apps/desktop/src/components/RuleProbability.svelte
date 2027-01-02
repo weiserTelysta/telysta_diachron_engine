@@ -99,7 +99,7 @@
       busy = false;
       await tick();
       if (expanded && sent === fingerprint) {
-        panel?.querySelector<HTMLElement>('.result-count, .trial [role="alert"]')?.scrollIntoView({ block: 'nearest' });
+        panel?.querySelector<HTMLElement>('.result-count, .trial .error')?.scrollIntoView({ block: 'nearest' });
       }
     }
   }
@@ -273,7 +273,7 @@
           {t('换个种子试演', 'Try next seed')}
         </Button>
       </div>
-      <div aria-live="polite">
+      <div class="trial-output" aria-live="polite">
         {#if invalid || result?.error}
           <p class="error">{invalid || result?.error}</p>
         {:else if result?.rows}
@@ -397,9 +397,36 @@
   summary small { float: right; line-height: 25px; }
   details p { color: var(--ink-secondary); margin-top: 5px; }
   details p small { display: inline; }
-  @container (min-width: 735px) {
-    .columns { grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.2fr); gap: 24px; }
-    .trial { padding-left: 24px; border-top: 0; border-left: 1px solid var(--hairline-subtle); }
+  @container canvas (min-width: 735px) {
+    .extension:not([hidden]) { flex: 1; min-height: 260px; display: flex; flex-direction: column; }
+    .columns {
+      min-height: 0;
+      flex: 1;
+      grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1.2fr);
+      grid-template-rows: minmax(0, 1fr);
+      gap: 18px;
+    }
+    .columns > section { overflow: auto; padding: 8px 6px; }
+    .columns > section:first-child > .actions {
+      position: sticky;
+      bottom: -8px;
+      padding: 8px 0;
+      border-top: 1px solid var(--hairline-subtle);
+      background: var(--surface-elevated);
+    }
+    .columns > section:first-child { scroll-padding-bottom: 58px; }
+    .trial {
+      display: flex;
+      flex-direction: column;
+      padding-left: 18px;
+      border-top: 0;
+      border-left: 1px solid var(--hairline-subtle);
+    }
+    .trial > * { flex: none; }
+    .trial .trial-output { flex: 1; min-height: 110px; overflow: auto; padding: 0 4px; }
+    .sample-list { max-height: 85px; overflow: auto; }
+    .columns > section.trial { padding-left: 18px; }
+
   }
   @container (max-width: 360px) {
     .probability, .row { flex-wrap: wrap; }

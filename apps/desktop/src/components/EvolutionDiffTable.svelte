@@ -142,7 +142,7 @@
         >
           {copy.evoFilterMissingIpa} ({report.missingIpaCount})
         </button>
-        {#if (report.needsAnchorReviewCount ?? 0) > 0}
+        {#if activeFilter === 'needs_anchor_review' || (report.needsAnchorReviewCount ?? 0) > 0}
           <button
             type="button"
             aria-pressed={activeFilter === 'needs_anchor_review'}
@@ -373,6 +373,12 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  @container canvas (min-width: 735px) {
+    .diff-shell { flex: 1; min-height: 190px; }
+    .diff-shell .diff-table-wrap { max-height: none; min-height: 100px; }
+    .diff-top, .pagination-bar { flex: none; }
   }
 
   .diff-top {

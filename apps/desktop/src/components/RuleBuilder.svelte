@@ -495,63 +495,63 @@
 {#snippet composerSection()}
   <section class="composer-card" hidden={isNarrowLayout && !narrowComposerOpen}>
     <div class="rule-toolbar">
-    <div class="composer-heading">
-      <h2 class="serif-heading">{copy.presetsLabel}</h2>
-      {#if isNarrowLayout}
-        <Button size="sm" variant="ghost" onclick={() => narrowComposerOpen = false}>{copy.narrowHideRuleBtn}</Button>
-      {/if}
-    </div>
-    <RulePicker {locale} selectedId={selectedRule} disabled={visualModeLocked}
-      onpick={choice => {
-        if (choice.preset) applyPreset(choice.preset);
-        else emitDraft(choice.rule, ruleVowels, rulePaused);
-      }} />
+      <div class="composer-heading">
+        <h2 class="serif-heading">{copy.presetsLabel}</h2>
+        {#if isNarrowLayout}
+          <Button size="sm" variant="ghost" onclick={() => narrowComposerOpen = false}>{copy.narrowHideRuleBtn}</Button>
+        {/if}
+      </div>
+      <RulePicker {locale} selectedId={selectedRule} disabled={visualModeLocked}
+        onpick={choice => {
+          if (choice.preset) applyPreset(choice.preset);
+          else emitDraft(choice.rule, ruleVowels, rulePaused);
+        }} />
     </div>
     <div class="tool-strip">
-    <div class="editor-tools" role="group" aria-label={copy.presetsLabel}>
-      <button type="button" aria-expanded={tool === 'conditions'} disabled={visualModeLocked}
-        onclick={() => tool = tool === 'conditions' ? 'none' : 'conditions'}>{copy.refinePreset}</button>
-      <button type="button" aria-expanded={tool === 'trial'} disabled={visualModeLocked || !!adoptedRefreshLockRev}
-        onclick={() => tool = tool === 'trial' ? 'none' : 'trial'}>
-        {tool === 'trial' ? copy.returnToProject : copy.probabilityOptions}
-      </button>
-      <button type="button" aria-expanded={tool === 'text'}
-        onclick={() => tool = tool === 'text' ? 'none' : 'text'}>
-        {tool === 'text' ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}
-      </button>
-    </div>
+      <div class="editor-tools" role="group" aria-label={copy.presetsLabel}>
+        <button type="button" aria-expanded={tool === 'conditions'} disabled={visualModeLocked}
+          onclick={() => tool = tool === 'conditions' ? 'none' : 'conditions'}>{copy.refinePreset}</button>
+        <button type="button" aria-expanded={tool === 'trial'} disabled={visualModeLocked || !!adoptedRefreshLockRev}
+          onclick={() => tool = tool === 'trial' ? 'none' : 'trial'}>
+          {tool === 'trial' ? copy.returnToProject : copy.probabilityOptions}
+        </button>
+        <button type="button" aria-expanded={tool === 'text'}
+          onclick={() => tool = tool === 'text' ? 'none' : 'text'}>
+          {tool === 'text' ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}
+        </button>
+      </div>
       <div class="dsl-actions" hidden={showingTrial && draftStatus.state !== 'error'}>
         <label class="pause-toggle-row">
           <input type="checkbox" checked={rulePaused} onchange={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)} />
           {copy.sandboxTempBToggle}
         </label>
-          {#if draftStatus.state === 'error'}
-            <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
-              {copy.autosaveRetryBtn}
-            </Button>
+        {#if draftStatus.state === 'error'}
+          <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
+            {copy.autosaveRetryBtn}
+          </Button>
+        {/if}
+        {#if hasRecoverableDraft}
+          <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
+            {copy.candidateRecoverDraftBtn}
+          </Button>
+        {/if}
+        <span
+          class={[
+            'autosave-hint',
+            draftStatus.state === 'error' && 'autosave-error',
+            draftStatus.state === 'saving' && 'autosave-saving',
+          ]}
+        >
+          {#if draftStatus.state === 'saving'}
+            {copy.autosaveSaving}
+          {:else if draftStatus.state === 'dirty'}
+            {copy.autosaveDirty}
+          {:else if draftStatus.state === 'error'}
+            {copy.autosaveError}
+          {:else}
+            {copy.autosaveIdle}
           {/if}
-          {#if hasRecoverableDraft}
-            <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
-              {copy.candidateRecoverDraftBtn}
-            </Button>
-          {/if}
-          <span
-            class={[
-              'autosave-hint',
-              draftStatus.state === 'error' && 'autosave-error',
-              draftStatus.state === 'saving' && 'autosave-saving',
-            ]}
-          >
-            {#if draftStatus.state === 'saving'}
-              {copy.autosaveSaving}
-            {:else if draftStatus.state === 'dirty'}
-              {copy.autosaveDirty}
-            {:else if draftStatus.state === 'error'}
-              {copy.autosaveError}
-            {:else}
-              {copy.autosaveIdle}
-            {/if}
-          </span>
+        </span>
         <Button variant="ghost" size="sm" onclick={onSaveDraftNow}>
           {copy.wizardSaveDraftBtn}
         </Button>
@@ -559,167 +559,167 @@
     </div>
     {#if tool === 'conditions'}
       <div class="conditions">
-      <div class="step-block">
-        <div class="step-label">{copy.wizardStepAction}</div>
-        <SegmentedControl
-          options={actionOptions}
-          value={config.action}
-          ariaLabel={copy.wizardStepAction}
-          disabled={visualModeLocked}
-          onchange={setAction}
-        />
-      </div>
-
-      <div class="step-block">
-        <div class="step-label">{copy.wizardStepSegments}</div>
-        <div class="seg-inputs">
-          {#if config.action !== 'insert'}
-            <div class="seg-field">
-              <TextInput
-                id="rule-target"
-                label={copy.wizardTargetLabel}
-                bind:value={config.target}
-                ipa
-                disabled={visualModeLocked}
-                onfocus={(e) => trackFieldSelection('target', e)}
-                onselect={(e) => trackFieldSelection('target', e)}
-                onkeyup={(e) => trackFieldSelection('target', e)}
-                onclick={(e) => trackFieldSelection('target', e)}
-                oncompositionstart={imeGuard.onCompositionStart}
-                oncompositionend={imeGuard.onCompositionEnd}
-                oninput={() => {
-                  activePresetId = null;
-                  syncDslFromControls();
-                }}
-              />
-            </div>
-          {/if}
-          <div class="arrow-glyph" aria-hidden="true">→</div>
-          {#if config.action !== 'delete'}
-            <div class="seg-field">
-              <TextInput
-                id="rule-result"
-                label={copy.wizardResultLabel}
-                bind:value={config.replacement}
-                ipa
-                disabled={visualModeLocked}
-                onfocus={(e) => trackFieldSelection('replacement', e)}
-                onselect={(e) => trackFieldSelection('replacement', e)}
-                onkeyup={(e) => trackFieldSelection('replacement', e)}
-                onclick={(e) => trackFieldSelection('replacement', e)}
-                oncompositionstart={imeGuard.onCompositionStart}
-                oncompositionend={imeGuard.onCompositionEnd}
-                oninput={() => {
-                  activePresetId = null;
-                  syncDslFromControls();
-                }}
-              />
-            </div>
-          {:else}
-            <div class="zero-pill ipa-text">∅ (0)</div>
-          {/if}
+        <div class="step-block">
+          <div class="step-label">{copy.wizardStepAction}</div>
+          <SegmentedControl
+            options={actionOptions}
+            value={config.action}
+            ariaLabel={copy.wizardStepAction}
+            disabled={visualModeLocked}
+            onchange={setAction}
+          />
         </div>
 
-        <div class="ipa-palette" aria-label="IPA segment picker">
-          {#each COMMON_CONSONANTS as c}
-            <button
-              type="button"
-              class="ipa-chip ipa-text"
-              disabled={visualModeLocked}
-              onclick={() => insertSegmentChip(c)}
-            >
-              {c}
-            </button>
-          {/each}
-        </div>
-      </div>
-
-      <div class="step-block">
-        <div class="step-label">{copy.wizardStepEnv}</div>
-        <div class="env-grid">
-          <div class="env-col">
-            <span class="mini-label">{copy.wizardLeftEnv}</span>
-            <div class="env-select-row">
-              <select
-                class="select-control"
-                value={config.leftKind}
-                disabled={visualModeLocked}
-                onchange={(e) => {
-                  activePresetId = null;
-                  config.leftKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
-                  syncDslFromControls();
-                }}
-              >
-                {#each leftContextOptions as opt}
-                  <option value={opt.value}>{opt.label}</option>
-                {/each}
-              </select>
-              {#if config.leftKind === 'literal'}
-                <input
-                  type="text"
-                  class="literal-input ipa-text"
-                  bind:value={config.leftLiteral}
+        <div class="step-block">
+          <div class="step-label">{copy.wizardStepSegments}</div>
+          <div class="seg-inputs">
+            {#if config.action !== 'insert'}
+              <div class="seg-field">
+                <TextInput
+                  id="rule-target"
+                  label={copy.wizardTargetLabel}
+                  bind:value={config.target}
+                  ipa
                   disabled={visualModeLocked}
-                  placeholder={copy.wizardLiteralPlaceholder}
+                  onfocus={(e) => trackFieldSelection('target', e)}
+                  onselect={(e) => trackFieldSelection('target', e)}
+                  onkeyup={(e) => trackFieldSelection('target', e)}
+                  onclick={(e) => trackFieldSelection('target', e)}
+                  oncompositionstart={imeGuard.onCompositionStart}
+                  oncompositionend={imeGuard.onCompositionEnd}
                   oninput={() => {
                     activePresetId = null;
                     syncDslFromControls();
                   }}
                 />
-              {/if}
-            </div>
-          </div>
-
-          <div class="env-slot" aria-hidden="true">_</div>
-
-          <div class="env-col">
-            <span class="mini-label">{copy.wizardRightEnv}</span>
-            <div class="env-select-row">
-              <select
-                class="select-control"
-                value={config.rightKind}
-                disabled={visualModeLocked}
-                onchange={(e) => {
-                  activePresetId = null;
-                  config.rightKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
-                  syncDslFromControls();
-                }}
-              >
-                {#each rightContextOptions as opt}
-                  <option value={opt.value}>{opt.label}</option>
-                {/each}
-              </select>
-              {#if config.rightKind === 'literal'}
-                <input
-                  type="text"
-                  class="literal-input ipa-text"
-                  bind:value={config.rightLiteral}
+              </div>
+            {/if}
+            <div class="arrow-glyph" aria-hidden="true">→</div>
+            {#if config.action !== 'delete'}
+              <div class="seg-field">
+                <TextInput
+                  id="rule-result"
+                  label={copy.wizardResultLabel}
+                  bind:value={config.replacement}
+                  ipa
                   disabled={visualModeLocked}
-                  placeholder={copy.wizardLiteralPlaceholder}
+                  onfocus={(e) => trackFieldSelection('replacement', e)}
+                  onselect={(e) => trackFieldSelection('replacement', e)}
+                  onkeyup={(e) => trackFieldSelection('replacement', e)}
+                  onclick={(e) => trackFieldSelection('replacement', e)}
+                  oncompositionstart={imeGuard.onCompositionStart}
+                  oncompositionend={imeGuard.onCompositionEnd}
                   oninput={() => {
                     activePresetId = null;
                     syncDslFromControls();
                   }}
                 />
-              {/if}
+              </div>
+            {:else}
+              <div class="zero-pill ipa-text">∅ (0)</div>
+            {/if}
+          </div>
+
+          <div class="ipa-palette" aria-label="IPA segment picker">
+            {#each COMMON_CONSONANTS as c}
+              <button
+                type="button"
+                class="ipa-chip ipa-text"
+                disabled={visualModeLocked}
+                onclick={() => insertSegmentChip(c)}
+              >
+                {c}
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="step-block">
+          <div class="step-label">{copy.wizardStepEnv}</div>
+          <div class="env-grid">
+            <div class="env-col">
+              <span class="mini-label">{copy.wizardLeftEnv}</span>
+              <div class="env-select-row">
+                <select
+                  class="select-control"
+                  value={config.leftKind}
+                  disabled={visualModeLocked}
+                  onchange={(e) => {
+                    activePresetId = null;
+                    config.leftKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
+                    syncDslFromControls();
+                  }}
+                >
+                  {#each leftContextOptions as opt}
+                    <option value={opt.value}>{opt.label}</option>
+                  {/each}
+                </select>
+                {#if config.leftKind === 'literal'}
+                  <input
+                    type="text"
+                    class="literal-input ipa-text"
+                    bind:value={config.leftLiteral}
+                    disabled={visualModeLocked}
+                    placeholder={copy.wizardLiteralPlaceholder}
+                    oninput={() => {
+                      activePresetId = null;
+                      syncDslFromControls();
+                    }}
+                  />
+                {/if}
+              </div>
+            </div>
+
+            <div class="env-slot" aria-hidden="true">_</div>
+
+            <div class="env-col">
+              <span class="mini-label">{copy.wizardRightEnv}</span>
+              <div class="env-select-row">
+                <select
+                  class="select-control"
+                  value={config.rightKind}
+                  disabled={visualModeLocked}
+                  onchange={(e) => {
+                    activePresetId = null;
+                    config.rightKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
+                    syncDslFromControls();
+                  }}
+                >
+                  {#each rightContextOptions as opt}
+                    <option value={opt.value}>{opt.label}</option>
+                  {/each}
+                </select>
+                {#if config.rightKind === 'literal'}
+                  <input
+                    type="text"
+                    class="literal-input ipa-text"
+                    bind:value={config.rightLiteral}
+                    disabled={visualModeLocked}
+                    placeholder={copy.wizardLiteralPlaceholder}
+                    oninput={() => {
+                      activePresetId = null;
+                      syncDslFromControls();
+                    }}
+                  />
+                {/if}
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div class="step-block">
-        <div class="step-label">{copy.wizardStepVowels}</div>
-        <div class="vowel-chips">
-          {#each COMMON_VOWELS as v}
-            <ChipToggle
-              label={v}
-              ipa
-              checked={config.vowels.includes(v)}
-              onclick={() => toggleVowel(v)}
-            />
-          {/each}
+        <div class="step-block">
+          <div class="step-label">{copy.wizardStepVowels}</div>
+          <div class="vowel-chips">
+            {#each COMMON_VOWELS as v}
+              <ChipToggle
+                label={v}
+                ipa
+                checked={config.vowels.includes(v)}
+                onclick={() => toggleVowel(v)}
+              />
+            {/each}
+          </div>
         </div>
-      </div>
       </div>
     {/if}
 
@@ -1171,7 +1171,7 @@
 {/snippet}
 
 <!-- Preserve the same editor instance and its trial across resizes. -->
-<div class="rules-layout">
+<div class={["rules-layout", showingTrial && "trial-open"]}>
   {#if isNarrowLayout && !narrowComposerOpen}
     <section class="narrow-rule-summary">
       <div class="narrow-summary-main">
@@ -1209,6 +1209,17 @@
 </div>
 
 <style>
+  @container canvas (min-width: 735px) {
+    .rules-layout { flex: 1; min-height: 320px; }
+    .right-diff-col, .trial-open .composer-card { flex: 1; min-height: 0; }
+    .conditions, .advanced-box {
+      max-height: max(180px, 33dvh);
+      overflow: auto;
+      padding-inline: 4px;
+    }
+    .review-card, .apa-tutorial-drawer { flex: none; }
+  }
+
   .rules-layout {
     display: flex;
     flex-direction: column;

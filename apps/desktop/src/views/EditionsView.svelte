@@ -356,6 +356,20 @@
     font-size: 13.5px;
   }
 
+  .editions-list { min-height: 120px; overflow: auto; }
+  .page-header, .backup, .reader-top { flex: none; }
+  @container canvas (min-width: 821px) {
+    .frozen-grid {
+      flex: 1;
+      min-height: 240px;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    .frozen-folio, .frozen-lexicon { overflow: auto; padding: 4px; }
+    .folio-block, .folio-heading, .pinned-meta { flex: none; }
+    .table-wrap { min-height: 100px; overflow: auto; }
+  }
+
   @container canvas (max-width: 820px) {
       .frozen-grid {
       grid-template-columns: 1fr;

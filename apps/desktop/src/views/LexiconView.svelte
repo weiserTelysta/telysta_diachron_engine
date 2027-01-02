@@ -892,15 +892,16 @@
   }
 
   .lex-table-shell {
+    flex: 1;
+    min-height: 176px;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
 
   .table-wrap {
-    flex-shrink: 0;
+    min-height: 105px;
     border-top: 1px solid var(--hairline-subtle);
-    max-height: max(260px, calc(100dvh - 230px));
     overflow: auto;
   }
 

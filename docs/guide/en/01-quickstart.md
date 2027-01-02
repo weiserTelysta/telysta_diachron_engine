@@ -5,14 +5,16 @@ This is a development preview. Use a copy for experiments. Before changing build
 ## 1. Create an Offline `.telysta` Project
 
 1. Launch the desktop app (100% offline, zero outbound network requests; supports both Route A pure conlanging with zero prose and Route B worldbuilding prose/gazetteers).
-2. Click **Choose Path & Create** to create a local `.telysta` file via your native file dialog (or launch the **Apa Bilingual Demo**).
+2. Click **Choose Path & Create** to create a local `.telysta` file via your native file dialog. Use **Open Existing Project** to resume work. **Open Apa Bilingual Demo** creates a separate temporary project each time. Export a backup from **Versions** to keep changes.
 3. The topbar status badge displays `● Disk Confirmed` only after SQLite confirms the write on disk.
 
 > **Single-writer lock**: Only one writer instance may hold a `.telysta` file at a time; a second instance receives `project_locked_read_only` to prevent data corruption.
 
 Opening a project checks its version, journal and structure. Allow temporary space for the database and its write-ahead log. If verification fails, close other writers, preserve the entire file set and check storage and permissions. Never discard the journal or edit the version manually. Open the local file directly, avoiding link aliases.
 
-## 2. Texts Workspace: Paragraphs, Gazetteers & Undecided Names
+## 2. Texts and gazetteers
+
+Use the outline to jump to a paragraph. Open **More** for structural edits. **Annotations** lists word links and expands for items needing review. On narrow screens use the shortcut beside the title to reach the composer. On wider screens prose and input scroll independently.
 
 Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain workspace, `1080×700` floor, adaptive launch up to `1440×900`, freely expandable to 1080p/2K/4K with `Cmd/Ctrl +/-/0` 3-tier zoom):
 
@@ -24,7 +26,7 @@ Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain work
 
 ## 3. Forge, Lexicon & Evolve: Roots, Scratchpad, Session Drafts & the `Apa` Rule
 
-Use **Forge**, **Lexicon**, and **Evolve** from the left navigation rail:
+Choose a fixed syllable count or range in **Forge**. Open **Phonotactics & weights** for the sample recipe. On narrow screens use **Edit phonology**. Lexicon search shows matches and total entries. Clear an empty search or retry a failed query. Evolve places changed words first. Filtering and paging affect only the view.
 
 - In **Forge**, use arrow keys to browse phonology presets, Enter to select and Escape to cancel. Apply Preset updates the draft only. Save the phonology you want to use. Try a small batch before filling the lexicon. Use a blank fixed sequence to control length with the 1–6 selectors. A fixed recipe such as `VC.CCV` locks both selectors at 2. Use `C V O N K` as template symbols and positive integer weights such as `t r:3`. Disabling a saved recipe retains its contents. A bulk fill removes newly used spellings from the candidate list. Add intentional homographs manually in Lexicon.
 - In **Lexicon**, choose any Part of Speech when adding a word, and use **Edit Lexeme** or per-sense **Edit** in the Context Inspector to revise spelling, underlying IPA, POS, bilingual glosses, register, or semantic shift notes in place (preserving `LexemeId`/`SenseId`, prose, and frozen editions with one-click Undo). In Morphology, choose the current entry to see its paradigm. Examples are separate. The preview creates no entries. Try a prefix, suffix or second stem. Under Formation time, select Stage start or Stage end. Enable project sound changes to compare applying or skipping the stage rules. Leave unknown affix IPA blank. Use arrow keys in radio groups.
@@ -54,20 +56,22 @@ In Evolve, choose **Edit rule text** to edit the rule directly. **Save draft** k
 
 ### Probability and linked changes in the rule editor
 
-For an ordinary rule, pick a preset such as **Velar palatalization · ki → t͡ʃi**. Expand **Adjust segments, context and vowels** to refine it. Presets fill your draft. Adoption still requires review.
+For an ordinary rule, pick a preset such as **Velar palatalization · ki → t͡ʃi**. Expand **Sounds & context** to refine it. Presets fill your draft. Adoption still requires review.
 
-Choose a primary rule in **Evolve**. In a narrow window, click **Edit Rule** first. Expand **Probability and linked changes** for a trial of 1–8 rounds. Choosing a rule updates the usual draft. The trial uses that draft for round one. Trial settings and results stay in memory. Candidate adoption uses only the deterministic rule in the editor. Collapsing the editor or resizing the window retains the trial. Changing the rule, its vowel set or paused state, or leaving Evolve clears it.
+Choose a primary rule in **Evolve**. In a narrow window, click **Edit Rule** first. Expand **Probability & companions** for a trial of 1–8 rounds. Choosing a rule updates the usual draft. The trial uses that draft for round one. Trial settings and results stay in memory. Candidate adoption uses only the deterministic rule in the editor. Collapsing the editor or resizing the window retains the trial. Changing the rule, its vowel set or paused state, or leaving Evolve clears it.
 
-1. In **More sound changes**, pick **Final nasal loss** and expand **Probability and linked changes**. This rule targets only final `an`. With **Primary only**, `pan` can become `pa`.
+1. Search for `pan` in the primary rule picker, choose **Final nasal loss** and expand **Probability & companions**. This rule targets only final `an`. With **Primary only**, `pan` can become `pa`.
 2. Select **Retain vowel nasality**. Set the primary probability to `60` and the conditional probability to `25`. Each eligible position has a 15% chance of both, 45% of the primary alone and 40% of neither. The initial 100% values make the examples predictable. These are author settings.
-3. Choose **Per site**, seed `2`, then **Run history**. With the original round key 1 you should see `pan → pã`, `dan → da` and `ka → ka`. Expand the first word to see the draws 30 and 22. The last word has no match. **Per round** shares one decision across all matches in a round.
+3. Expand **Per round · Seed 42**, choose **Per site**, seed `2`, then **Run history**. With the original round key 1 you should see `pan → pã`, `dan → da` and `ka → ka`. Expand the first word to see the draws 30 and 22. The last word has no match. **Per round** shares one decision across all matches in a round.
 4. Add **Initial stop devoicing**. It targets initial `da` in the actual output of the previous round. An earlier `dã` will escape it. The first round stays fixed. Reordering later rounds preserves their keys. Deleting and recreating a round gives it a new key.
-5. **Evidence** explains the scope of the research. In **Advanced · IPA and rules**, inspect the first rule, set the full joint replacement or edit later rules with one nonempty target. Under **Use my words**, enter one word per line with spaces between segments, e.g. `k i kʲ i`. The trial supports up to 32 words and 256 segments per word at each step. Insertions and parallel mappings are unsupported. See the [source index](../../CHANGE_EVIDENCE.md).
+5. Open **Evidence and rule** to check research limits, inspect the first rule, set the full joint replacement or edit later rules with one nonempty target. Under **Use my words**, enter one word per line with spaces between segments, e.g. `k i kʲ i`. The trial supports up to 32 words and 256 segments per word at each step. Insertions and parallel mappings are unsupported. See the [source index](../../CHANGE_EVIDENCE.md).
 
-## 4. Watched Passages, Temp Candidate `B`, Immutable `E1` Reader & Backup
+## 4. Watched passages, candidates, editions and backup
+
+Open a frozen edition directly from the outline. Closing the reader returns focus to that edition in the list.
 
 - **Inline Click-to-Bind, Watches & Canon Constraints**: Bound surface tokens appear directly inside prose with a subtle Camellia dashed underline; click any token to edit its lexeme/referent binding, click **+ Watch** to monitor selected attributes against observed baselines without fabricating missing IPA, or click **+ Add Canon** to attach orthogonal spelling or pronunciation constraints (all with one-click Undo). Splitting preserves `OccurrenceId`s, duplicating allocates fresh IDs, and ambiguous edits mark `Needs Review` instead of guessing nearest matches.
-- **Guided Rule Builder, Temp `B` & Watched Passages**: Compose sound changes with 10 curated diachronic presets (voicing, palatalization, lenition, final devoicing, stop/vowel loss, coalescence, glide insertion, nasal assimilation, lengthening), IPA chips, environment selectors, and vowel checkboxes (working drafts auto-save after 2s). Stage changes as **Temp Candidate B** to inspect exact monitored-attribute deltas in **Watched Passages**, then either **Discard Temp B** or **Adopt B into Formal A**.
+- **Guided Rule Builder, Temp `B` & Watched Passages**: Browse the 21 rules by term, sound or example. Use arrow keys to browse, Enter to commit to the draft and Escape to cancel. Choose **Back to lexicon results** after a trial to review the deterministic rule. Stage changes as **Temp Candidate B** to inspect exact monitored-attribute deltas in **Watched Passages**, then either **Discard Temp B** or **Adopt B into Formal A**.
 - **Immutable Edition `E1` Book Reader (Non-Recursive `EditionFolioV1`)**: The button shows the next edition number. Click **Versions → Publish E1** for your first edition to pin an atomic, non-recursive folio excluding drafts and candidates, storing underlying IPA and frozen formal pronunciation side by side. Legacy pre-3B editions remain read-only with an explicit note and are never backfilled with live rules; formal undo across `E1` is rejected (`cannot_erase_published_revision`).
 - **Repair a passage link**. Select the flagged word under the edited passage. Choose a matching excerpt and confirm. Occupied positions are excluded. If none remain, restore the word in the text. Replace or clear any retired sense. Use Undo to restore the previous link.
 - **Standalone backup**. Choose **Versions → Backup** and a fresh filename on a local drive that supports hard links. Existing files and sidecars are protected. This copy includes saved private data. Save outstanding edits separately first. To test recovery, copy the single `.telysta` file into an empty folder and reopen it.
