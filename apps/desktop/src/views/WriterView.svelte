@@ -139,6 +139,13 @@
     );
   }
 
+  function focusComposer() {
+    const input = document.getElementById('story-block-input') as HTMLTextAreaElement | null;
+    const target = input && !input.disabled ? input : document.getElementById('composer-title');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center' });
+  }
+
   function scrollAndFocusOccurrence(occId: string) {
     const exists = snapshot.occurrences.some((o) => o.id === occId);
     const el = exists ? findOccurrenceElement(occId) : null;
@@ -147,6 +154,8 @@
       return;
     }
     missingTargetOccurrenceId = null;
+    const group = el.closest('details');
+    if (group) group.open = true;
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
     el.focus({ preventScroll: true });
     if (typeof requestAnimationFrame === 'function') {
@@ -174,7 +183,16 @@
       if (group) group.push(occ);
       else result.set(occ.blockId, [occ]);
     }
-    return snapshot.blocks.map((blk) => ({ blk, blockOccurrences: result.get(blk.id) ?? [] }));
+    return snapshot.blocks.map(blk => {
+      const blockOccurrences = result.get(blk.id) ?? [];
+      let reviewCount = 0;
+      let unresolved = 0;
+      for (const occurrence of blockOccurrences) {
+        if (occurrence.needsReview) reviewCount++;
+        if (!occurrence.lexemeId) unresolved++;
+      }
+      return { blk, blockOccurrences, reviewCount, unresolved };
+    });
   });
 
   function jumpToWatched(occurrenceId: string) {
@@ -228,8 +246,11 @@
 {/if}
 
 <header class="page-header">
-  <h1 class="serif-title">{copy.storyHeading}</h1>
-  <p>{copy.storySubheading}</p>
+  <div class="story-toolbar">
+    <h1 class="serif-title">{copy.storyHeading}</h1>
+    <button class="to-composer" type="button" onclick={focusComposer}>{copy.storyComposerTitle} ↓</button>
+  </div>
+  {#if !snapshot.blocks.length}<p>{copy.storySubheading}</p>{/if}
 </header>
 
 <div class="story-two-col">
@@ -237,49 +258,49 @@
     {#if snapshot.blocks.length === 0}
       <div class="empty-card">{copy.emptyBlocks}</div>
     {:else}
-      {#each writerBlocks as { blk, blockOccurrences }, idx (blk.id)}
-        <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']} data-block-id={blk.id}>
+      {#each writerBlocks as { blk, blockOccurrences, reviewCount, unresolved }, idx (blk.id)}
+        <article class={['prose-card', blk.kind === 'gazetteer_row' && 'gazetteer']} data-block-id={blk.id} tabindex="-1">
           <div class="prose-meta">
             <div class="meta-left">
-              <StatusBadge
-                tone={blk.kind === 'gazetteer_row' ? 'compare' : 'muted'}
-                label={blk.kind === 'gazetteer_row'
-                  ? copy.blockKindGazetteer
-                  : copy.blockKindParagraph}
-              />
+              <span class="block-number">{idx + 1} · {blk.kind === 'gazetteer_row' ? copy.blockKindGazetteer : copy.blockKindParagraph}</span>
               <span class="lang-pill">{blk.langTag}</span>
             </div>
             <div class="block-tools">
               <button type="button" class="tool-btn edit-block" onclick={() => beginEdit(blk)}>
                 {copy.blockEditBtn}
               </button>
-              <button
-                type="button"
-                class="tool-btn"
-                disabled={editBlockDraft.blockId === blk.id || Array.from(blk.rawText).length < 4}
-                onclick={() => onSplitBlock(blk)}
-              >
-                {copy.blockSplitBtn}
-              </button>
-              <button type="button" class="tool-btn" disabled={editBlockDraft.blockId === blk.id} onclick={() => onDuplicateBlock(blk.id)}>
-                {copy.blockDuplicateBtn}
-              </button>
-              <button
-                type="button"
-                class="tool-btn"
-                disabled={idx === 0}
-                onclick={() => onMoveBlock(blk.id, true)}
-              >
-                {copy.blockMoveUpBtn}
-              </button>
-              <button
-                type="button"
-                class="tool-btn"
-                disabled={idx === snapshot.blocks.length - 1}
-                onclick={() => onMoveBlock(blk.id, false)}
-              >
-                {copy.blockMoveDownBtn}
-              </button>
+              <details class="paragraph-tools" name="paragraph-tools">
+                <summary>{locale === 'zh-CN' ? '更多' : 'More'}</summary>
+                <div class="paragraph-actions">
+                  <button
+                    type="button"
+                    class="tool-btn"
+                    disabled={editBlockDraft.blockId === blk.id || Array.from(blk.rawText).length < 4}
+                    onclick={() => onSplitBlock(blk)}
+                  >
+                    {copy.blockSplitBtn}
+                  </button>
+                  <button type="button" class="tool-btn" disabled={editBlockDraft.blockId === blk.id} onclick={() => onDuplicateBlock(blk.id)}>
+                    {copy.blockDuplicateBtn}
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-btn"
+                    disabled={idx === 0}
+                    onclick={() => onMoveBlock(blk.id, true)}
+                  >
+                    {copy.blockMoveUpBtn}
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-btn"
+                    disabled={idx === snapshot.blocks.length - 1}
+                    onclick={() => onMoveBlock(blk.id, false)}
+                  >
+                    {copy.blockMoveDownBtn}
+                  </button>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -354,7 +375,13 @@
           {/if}
 
           {#if blockOccurrences.length > 0}
-            <div class="occ-strip">
+            <details class="annotations" open={reviewCount > 0}>
+              <summary>
+                {locale === 'zh-CN' ? '词形标记' : 'Annotations'} {blockOccurrences.length}
+                {#if reviewCount}<span class="occ-review"> · {copy.needsReviewTag} {reviewCount}</span>{/if}
+                {#if unresolved}<span class="occ-unknown"> · {copy.pronunciationUnknown} {unresolved}</span>{/if}
+              </summary>
+              <div class="occ-strip">
               {#each blockOccurrences as occ}
                 <button
                   type="button"
@@ -377,7 +404,8 @@
                   {/if}
                 </button>
               {/each}
-            </div>
+              </div>
+            </details>
           {/if}
         </article>
       {/each}
@@ -461,7 +489,7 @@
 
   <!-- Right Column: Add Block Composer (Session-preserved & frozen-commit guarded, `3B04`) -->
   <section class="composer-panel">
-    <h2 class="panel-title">{copy.storyComposerTitle}</h2>
+    <h2 id="composer-title" tabindex="-1" class="panel-title">{copy.storyComposerTitle}</h2>
     <SegmentedControl
       options={blockKindOptions}
       bind:value={newBlockDraft.kind}
@@ -660,6 +688,14 @@
     color: var(--ink-muted);
   }
 
+  .story-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .to-composer {
+    display: none; padding: 5px; border: none; background: transparent;
+    color: var(--brand-ink); font: 500 13px var(--font-ui); cursor: pointer;
+  }
+  .block-number, .annotations summary { color: var(--ink-muted); font-size: 12px; }
+  .annotations summary { cursor: pointer; width: fit-content; padding: 2px 0; }
+
   .story-two-col {
     display: grid;
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
@@ -671,24 +707,35 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 0;
   }
 
   .prose-card,
   .watched-card,
   .composer-panel {
     min-width: 0;
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 18px 20px;
-    box-shadow: var(--shadow-sm);
+    padding: 8px 4px 18px;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
+  .prose-card { gap: 5px; scroll-margin: 12px; }
+  .watched-card { border-top: 1px solid var(--hairline-subtle); }
+
+  @container canvas (min-width: 821px) {
+    .composer-panel {
+      position: sticky;
+      top: 0;
+      max-height: calc(100dvh - var(--topbar-height) - 36px);
+      overflow: auto;
+      padding: 8px 8px 16px 20px;
+      border-left: 1px solid var(--hairline-subtle);
+    }
+  }
+
   .prose-card.gazetteer {
+    padding-left: 12px;
     border-left: 4px solid var(--track-compare);
   }
 
@@ -719,6 +766,21 @@
     flex-wrap: wrap;
   }
 
+  .paragraph-tools summary {
+    color: var(--ink-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 4px 6px;
+  }
+  .paragraph-tools[open] summary { color: var(--brand-ink); }
+  .paragraph-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-left: 1px solid var(--hairline-subtle);
+    padding-left: 6px;
+  }
+  .prose-card:focus { outline: 2px solid var(--brand-border); outline-offset: 2px; }
   .tool-btn {
     border: 1px solid transparent;
     background: transparent;
@@ -744,7 +806,8 @@
   .prose-body {
     margin: 0;
     max-width: 72ch;
-    font-size: 16px;
+    font-family: var(--font-serif);
+    font-size: 17px;
     line-height: 1.9;
     color: var(--ink-primary);
   }
@@ -812,10 +875,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--brand-border);
-    background: var(--surface-canvas);
+    padding: 4px 6px;
+    border: 1px solid transparent;
+    background: transparent;
     font-family: var(--font-ui);
     font-size: 12px;
     cursor: pointer;
@@ -1054,6 +1116,7 @@
   }
 
   @container canvas (max-width: 820px) {
+    .to-composer { display: block; }
     .story-two-col {
       grid-template-columns: 1fr;
     }

@@ -683,9 +683,10 @@
       : null,
   );
 
-  const inspectorVisible = $derived(
-    Boolean(showInspector && (selectedOccurrence || selectedLexeme)),
+  const inspectorTarget = $derived(
+    activeSection === 'story' ? selectedOccurrence : activeSection === 'lexicon' ? selectedLexeme : null,
   );
+  const inspectorVisible = $derived(Boolean(showInspector && inspectorTarget));
   const inspectorIsOverlayDrawer = $derived(Boolean(isNarrowViewport && inspectorVisible));
 
   $effect(() => {
@@ -779,12 +780,23 @@
   }
 
   const navItems = $derived<{ id: SectionId; label: string; icon: IconName; count?: number }[]>([
-    { id: 'phonology', label: copy.navPhonology, icon: 'sparkle' },
+    { id: 'phonology', label: copy.navPhonology, icon: 'sliders' },
     { id: 'lexicon', label: copy.navLexicon, icon: 'dictionary', count: snapshot?.lexemes.length },
     { id: 'rules', label: copy.navRules, icon: 'wave' },
     { id: 'story', label: copy.navStory, icon: 'book', count: snapshot?.blocks.length },
     { id: 'editions', label: copy.navEditions, icon: 'bookmark', count: snapshot?.editions.length },
   ]);
+
+  let reader = $state<EditionsView | undefined>();
+  let outlineBlockId = $state<string | null>(null);
+
+  function locateBlock(blockId: string) {
+    const block = document.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(blockId)}"]`);
+    if (!block) return;
+    outlineBlockId = blockId;
+    block.focus({ preventScroll: true });
+    block.scrollIntoView({ block: 'center' });
+  }
 
   function selectSection(next: SectionId) {
     activeSection = next;
@@ -973,6 +985,7 @@
       !snapshot ||
       snapshot.projectId !== next.projectId ||
       (snapshot.sessionToken ?? 0) !== (next.sessionToken ?? 0);
+    if (switchingProject) outlineBlockId = null;
     if (switchingProject || next.currentRevision !== snapshot?.currentRevision) {
       locationStart = null;
       bindingReload = false;
@@ -2403,7 +2416,7 @@
           <Icons name="redo" size={15} />
           <span>{copy.topbarRedo}</span>
         </Button>
-        {#if selectedOccurrence || selectedLexeme}
+        {#if inspectorTarget}
           <Button
             variant="ghost"
             size="sm"
@@ -2532,6 +2545,7 @@
             <button
               type="button"
               class={['nav-item', activeSection === item.id && 'active']}
+              aria-current={activeSection === item.id ? "page" : undefined}
               onclick={() => selectSection(item.id)}
             >
               <Icons name={item.icon} size={16} />
@@ -2546,19 +2560,20 @@
         <div class="outline-group">
           {#if activeSection === 'story' && snapshot.blocks.length > 0}
             <div class="nav-heading">{copy.navOutlineBlocks}</div>
-            {#each snapshot.blocks.slice(0, 12) as blk, idx}
-              <div class="outline-item">
+            {#each snapshot.blocks as blk, idx (blk.id)}
+              <button type="button" class="outline-item" aria-current={outlineBlockId === blk.id ? 'location' : undefined}
+                onclick={() => locateBlock(blk.id)}>
                 <span class="outline-idx">#{idx + 1}</span>
-                <span class="outline-text">{blk.rawText.slice(0, 26)}</span>
-              </div>
+                <span class="outline-text">{blk.rawText.slice(0, 60)}</span>
+              </button>
             {/each}
           {:else if activeSection === 'editions' && snapshot.editions.length > 0}
             <div class="nav-heading">{copy.navOutlineEditions}</div>
             {#each snapshot.editions as ed}
-              <div class="outline-item edition-link">
+              <button type="button" class="outline-item edition-link" onclick={() => reader?.openEdition(ed.id)}>
                 <bdi title={ed.label}>{ed.label}</bdi>
                 <code title={ed.pinnedRevision}>{ed.pinnedRevision.slice(0, 10)}</code>
-              </div>
+              </button>
             {/each}
           {/if}
         </div>
@@ -2573,7 +2588,7 @@
       </aside>
 
       <!-- Pane 2: Fluid Center Canvas with Container Queries -->
-      <main class="center-canvas" inert={inspectorIsOverlayDrawer}>
+      <main class="center-canvas" aria-label={navItems.find(item => item.id === activeSection)?.label} inert={inspectorIsOverlayDrawer}>
         {#if activeSection === 'story'}
           <WriterView
             {locale}
@@ -2700,10 +2715,6 @@
             onReloadCheckUncertain={() => void handleReloadCheckLex()}
           />
         {:else if activeSection === 'rules'}
-          <header class="page-header compact-header">
-            <h1 class="serif-title">{copy.navRules}</h1>
-          </header>
-
           <RuleBuilder
             {locale}
             projectId={snapshot.projectId}
@@ -2748,6 +2759,7 @@
           />
         {:else}
           <EditionsView
+            bind:this={reader}
             {locale}
             editions={snapshot.editions}
             nextLabel={upcomingEdition.label}
@@ -3227,7 +3239,6 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    box-shadow: var(--shadow-xs);
     z-index: 10;
   }
 
@@ -3305,6 +3316,11 @@
   }
 
   .studio-grid {
+    --sidebar-width: 192px;
+    --surface-mat: var(--surface-panel);
+    --radius-sm: 4px;
+    --radius-md: 5px;
+    --radius-lg: 6px;
     flex: 1;
     min-height: 0;
     display: grid;
@@ -3320,10 +3336,10 @@
     min-height: 0;
     background: var(--surface-mat);
     border-right: 1px solid var(--hairline-subtle);
-    padding: 14px 12px;
+    padding: 14px 8px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
     overflow: hidden;
   }
 
@@ -3358,8 +3374,8 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 9px 11px;
-    border-radius: 8px;
+    padding: 7px 10px;
+    border-radius: 3px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--ink-secondary);
@@ -3377,11 +3393,10 @@
   }
 
   .nav-item.active {
-    background: var(--surface-elevated);
-    border-color: var(--brand-border);
+    background: var(--brand-tint);
     color: var(--brand-ink);
     font-weight: 600;
-    box-shadow: var(--shadow-xs);
+    box-shadow: inset 3px 0 var(--brand-ink);
   }
 
   .nav-label {
@@ -3390,18 +3405,24 @@
 
   .nav-count {
     font-size: 11px;
-    padding: 1px 7px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-canvas);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-muted);
   }
 
   .nav-item.active .nav-count {
-    background: var(--brand-wash);
     color: var(--brand-ink);
   }
 
+  .outline-item:hover, .outline-item[aria-current] {
+    background: var(--brand-tint);
+    color: var(--brand-ink);
+  }
   .outline-item {
+    font-family: inherit;
+    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
+    cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -3466,26 +3487,11 @@
     overflow-x: hidden;
     container-type: inline-size;
     container-name: canvas;
-    padding: 24px 28px 36px;
-    background: var(--surface-canvas);
+    padding: 16px 22px 28px;
+    background: var(--surface-elevated);
     display: flex;
     flex-direction: column;
-    gap: 20px;
-  }
-
-  .page-header {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--hairline-subtle);
-  }
-
-  .page-header h1 {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 600;
-    color: var(--ink-primary);
+    gap: 14px;
   }
 
   .inspector {
@@ -3660,10 +3666,6 @@
   .offline-subtle {
     font-size: 12px;
     color: var(--ink-muted);
-  }
-
-  .compact-header {
-    padding-bottom: 8px;
   }
 
   .sense-head-actions {
@@ -3930,15 +3932,15 @@
 
   @media (max-width: 1279px) {
     .studio-grid {
-      grid-template-columns: 204px minmax(0, 1fr);
+      grid-template-columns: clamp(144px, 17vw, 184px) minmax(0, 1fr);
     }
 
     .studio-grid.no-inspector {
-      grid-template-columns: 204px minmax(0, 1fr);
+      grid-template-columns: clamp(144px, 17vw, 184px) minmax(0, 1fr);
     }
 
     .center-canvas {
-      padding: 18px 20px 28px;
+      padding: 12px 16px 24px;
       gap: 16px;
     }
   }

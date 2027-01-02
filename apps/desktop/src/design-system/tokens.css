@@ -24,6 +24,7 @@
   --surface-canvas: var(--camellia-porcelain);
   --surface-mat: var(--camellia-pearl);
   --surface-elevated: #ffffff;
+  --surface-panel: color-mix(in srgb, var(--surface-canvas) 52%, #eeefee);
   --surface-raised: color-mix(in srgb, var(--camellia-porcelain) 55%, #ffffff);
   --surface-subtle: color-mix(in srgb, var(--camellia-pearl) 62%, #ffffff);
   --surface-atmosphere:

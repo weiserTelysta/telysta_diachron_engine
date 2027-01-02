@@ -3,7 +3,6 @@
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import IpaReferencePicker from '../components/IpaReferencePicker.svelte';
-  import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
   import { formatDiagnostic, interpolate, t, type UiLocale } from '../lib/i18n';
   import { createImeGuard } from '../lib/ime';
@@ -212,7 +211,7 @@
   );
 
   $effect(() => {
-    if (page > pageSlice.totalPages) {
+    if (!searching && !searchError && page > pageSlice.totalPages) {
       page = pageSlice.totalPages;
     }
   });
@@ -376,7 +375,11 @@
 <div class="lex-toolbar">
   <div class="lex-title-cluster">
     <h1 class="serif-title">{copy.navLexicon}</h1>
-    <span class="lex-count">{activeLexemes.length}</span>
+    <span class="lex-count" role="status">
+      {#if searching}…{:else if searchError}—{:else if lexiconQuery.trim()}
+        {filteredLexemes.length} / {activeLexemes.length}
+      {:else}{activeLexemes.length}{/if}
+    </span>
   </div>
 
   <div class="lex-search-cluster">
@@ -404,7 +407,7 @@
     <select
       class="mode-select"
       bind:value={searchMode}
-      aria-label={copy.lexiconSearchLabel}
+      aria-label={locale === 'zh-CN' ? '搜索字段' : 'Search field'}
     >
       <option value="gloss_contains">{copy.searchModeGloss}</option>
       <option value="exact_literal">{copy.searchModeExact}</option>
@@ -589,9 +592,18 @@
         {copy.lexSearchRetryBtn}
       </Button>
     </div>
+  {:else if searching}
+    <div class="empty-card" role="status">{locale === 'zh-CN' ? '正在检索词典…' : 'Searching the lexicon…'}</div>
   {:else if pageSlice.items.length === 0}
     <div class="empty-card">
-      <span>{searching ? copy.evoLoading : copy.emptyLexemes}</span>
+      {#if lexiconQuery.trim() && activeLexemes.length}
+        <span>{locale === 'zh-CN' ? '当前字段没有匹配的词条。' : 'No matching entries in this field.'}</span>
+        <Button size="sm" onclick={() => { lexiconQuery = ''; document.getElementById('lex-search')?.focus(); }}>
+          {copy.lexSearchClearBtn}
+        </Button>
+      {:else}
+        <span>{copy.emptyLexemes}</span>
+      {/if}
       {#if spellingFallbackHits > 0}
         <div class="fallback-search-row">
           <Button
@@ -670,10 +682,7 @@
               </td>
               <td>
                 {#if findSenses(lex.id)[0]?.register}
-                  <StatusBadge
-                    tone={findSenses(lex.id)[0]?.register === 'auto_generated' ? 'compare' : 'muted'}
-                    label={formatRegister(findSenses(lex.id)[0]?.register)}
-                  />
+                  <span class="register-name">{formatRegister(findSenses(lex.id)[0]?.register)}</span>
                 {:else}
                   <span class="pos-muted">{lex.pos ?? '—'}</span>
                 {/if}
@@ -743,9 +752,7 @@
   .lex-count {
     font-size: 12.5px;
     color: var(--ink-muted);
-    background: var(--surface-mat);
-    padding: 1px 8px;
-    border-radius: var(--radius-pill);
+    font-variant-numeric: tabular-nums;
   }
 
   .lex-search-cluster {
@@ -804,11 +811,8 @@
   }
 
   .lex-add-drawer {
-    background: var(--surface-elevated);
-    border: 1px solid var(--brand-border);
-    border-radius: var(--radius-md);
-    padding: 14px 16px;
-    box-shadow: var(--shadow-sm);
+    border-block: 1px solid var(--hairline-subtle);
+    padding: 14px 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -894,10 +898,10 @@
   }
 
   .table-wrap {
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
-    overflow-x: auto;
+    flex-shrink: 0;
+    border-top: 1px solid var(--hairline-subtle);
+    max-height: max(260px, calc(100dvh - 230px));
+    overflow: auto;
   }
 
   .lex-table {
@@ -907,6 +911,9 @@
   }
 
   .lex-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     text-align: left;
     padding: 9px 12px;
     font-size: 12px;
@@ -1047,6 +1054,14 @@
   .fallback-search-row {
     display: flex;
     justify-content: center;
+  }
+
+  .register-name { color: var(--ink-secondary); font-size: 12px; }
+  @container canvas (max-width: 740px) {
+    .lex-table td, .lex-table th { padding-inline: 6px; }
+    .lex-table th { white-space: normal; }
+    .lex-table .ipa-cell { white-space: normal; overflow-wrap: anywhere; }
+    .lex-table .gloss-cell { overflow-wrap: anywhere; }
   }
 
   @container canvas (max-width: 860px) {

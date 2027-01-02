@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
@@ -26,6 +27,26 @@
     return parseEditionSnapshot(viewingEdition.snapshotJson);
   });
 
+  let readerTitle = $state<HTMLHeadingElement>();
+  let editionList = $state<HTMLElement>();
+  export async function openEdition(id: string) {
+    const ed = editions.find(e => e.id === id);
+    if (!ed) return;
+    viewingEdition = ed;
+    await tick();
+    if (viewingEdition?.id === ed.id) {
+      readerTitle?.focus();
+      readerTitle?.scrollIntoView({ block: 'start' });
+    }
+  }
+
+  async function closeEdition() {
+    const id = viewingEdition?.id;
+    viewingEdition = null;
+    await tick();
+    if (id) editionList?.querySelector<HTMLButtonElement>(`[data-edition="${CSS.escape(id)}"] button`)?.focus();
+  }
+
   function findFrozenSense(lexemeId: string) {
     return parsedFrozenSnapshot?.senses.find((s) => s.lexemeId === lexemeId && !s.retired)
       ?? parsedFrozenSnapshot?.senses.find((s) => s.lexemeId === lexemeId);
@@ -38,11 +59,11 @@
     <div>
       <div class="reader-title-row">
         <StatusBadge tone="ok" label={viewingEdition.label} />
-        <h1 class="serif-title">{parsedFrozenSnapshot.name}</h1>
+        <h1 bind:this={readerTitle} tabindex="-1" class="serif-title">{parsedFrozenSnapshot.name}</h1>
       </div>
       <p class="reader-banner">{copy.editionReaderBanner}</p>
     </div>
-    <Button variant="secondary" size="sm" onclick={() => (viewingEdition = null)}>
+    <Button variant="secondary" size="sm" onclick={closeEdition}>
       {copy.editionCloseReaderBtn}
     </Button>
   </header>
@@ -115,50 +136,42 @@
 {:else}
   <header class="page-header">
     <h1 class="serif-title">{copy.editionsHeading}</h1>
-    <p>{copy.editionsSubheading}</p>
+    <Button variant="primary" disabled={publishing} onclick={(event) => { if (event.detail < 2) onPublish(); }}>
+      <Icons name="bookmark" size={14} />
+      {interpolate(copy.topbarPublish, { label: nextLabel })}
+    </Button>
   </header>
-
-  <div class="editions-grid">
-    <article class="action-panel">
-      <h2 class="panel-title">{copy.editionsPublishCard}</h2>
-      <p class="panel-desc">{copy.editionsPublishDesc}</p>
-      <Button variant="primary" disabled={publishing} onclick={(event) => { if (event.detail < 2) onPublish(); }}>
-        <Icons name="bookmark" size={14} />
-        <span>{interpolate(copy.topbarPublish, { label: nextLabel })}</span>
-      </Button>
-    </article>
-
-    <article class="action-panel">
+  <p class="panel-desc">{copy.editionsPublishDesc}</p>
+  {#if viewingEdition && !parsedFrozenSnapshot}
+    <p role="alert">{locale === 'zh-CN' ? '无法读取此卷的冻结内容。' : 'Cannot read this frozen edition.'}</p>
+  {/if}
+  <section class="editions-list" bind:this={editionList}>
+    <h2 class="panel-title">{locale === 'zh-CN' ? '已封卷' : 'Frozen editions'} · {editions.length}</h2>
+    {#each editions as ed (ed.id)}
+      <article class="edition-card" data-edition={ed.id}>
+        <bdi class="edition-title">{ed.label}</bdi>
+        <details>
+          <summary>{locale === 'zh-CN' ? '修订信息' : 'Revision details'}</summary>
+          <code>{ed.pinnedRevision}</code>
+          <code>{ed.id}</code>
+        </details>
+        <Button variant="ghost" size="sm" onclick={() => openEdition(ed.id)}>
+          <Icons name="book" size={14} />{copy.editionOpenReaderBtn}
+        </Button>
+      </article>
+    {:else}
+      <div class="empty-card">{copy.editionsEmpty}</div>
+    {/each}
+  </section>
+  <section class="backup">
+    <div>
       <h2 class="panel-title">{copy.editionsBackupCard}</h2>
       <p class="panel-desc">{copy.editionsBackupDesc}</p>
-      <Button variant="tinted" disabled={backupBusy} onclick={onExportBackup}>
-        <Icons name="download" size={14} />
-        <span>{backupBusy ? copy.backupBusy : copy.topbarBackup}</span>
-      </Button>
-    </article>
-  </div>
-
-  {#if editions.length === 0}
-    <div class="empty-card">{copy.editionsEmpty}</div>
-  {:else}
-    <div class="editions-list">
-      {#each editions as ed}
-        <article class="edition-card">
-          <div class="edition-top">
-            <bdi class="edition-title">{ed.label}</bdi>
-            <code title={ed.pinnedRevision}>{ed.pinnedRevision.slice(0, 14)}</code>
-          </div>
-          <p class="edition-meta">{ed.id}</p>
-          <div class="edition-actions">
-            <Button variant="tinted" size="sm" onclick={() => (viewingEdition = ed)}>
-              <Icons name="book" size={14} />
-              <span>{copy.editionOpenReaderBtn}</span>
-            </Button>
-          </div>
-        </article>
-      {/each}
     </div>
-  {/if}
+    <Button disabled={backupBusy} onclick={onExportBackup}>
+      <Icons name="download" size={14} />{backupBusy ? copy.backupBusy : copy.topbarBackup}
+    </Button>
+  </section>
 {/if}
 
 <style>
@@ -172,10 +185,7 @@
     border-bottom: 1px solid var(--hairline-subtle);
   }
 
-  .page-header {
-    flex-direction: column;
-    gap: 4px;
-  }
+  .page-header { flex-wrap: wrap; align-items: center; }
 
   .page-header h1,
   .reader-title-row h1 {
@@ -185,7 +195,6 @@
     color: var(--ink-primary);
   }
 
-  .page-header p,
   .reader-banner {
     margin: 4px 0 0;
     font-size: 13px;
@@ -198,7 +207,6 @@
     gap: 10px;
   }
 
-  .editions-grid,
   .frozen-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -206,16 +214,11 @@
     align-items: start;
   }
 
-  .action-panel,
-  .edition-card,
   .frozen-folio,
   .frozen-lexicon {
     min-width: 0;
     background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 20px;
-    box-shadow: var(--shadow-sm);
+    padding: 12px 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -237,43 +240,23 @@
     line-height: 1.6;
   }
 
-  .editions-list {
+  .editions-list { display: grid; gap: 0; }
+  .editions-list h2 { padding: 10px 0; }
+  .edition-card {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-    gap: 14px;
+    grid-template-columns: minmax(80px, .5fr) minmax(0, 1fr) auto;
+    align-items: center; gap: 12px; border-top: 1px solid var(--hairline-subtle);
+    padding: 10px 0;
   }
-
-  .editions-grid { align-items: stretch; }
-  .action-panel .panel-desc { flex: 1; }
-  .edition-top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px 12px;
-    overflow-wrap: anywhere;
+  .edition-title { font: 600 17px var(--font-serif); overflow-wrap: anywhere; }
+  .edition-card summary { color: var(--ink-secondary); font-size: 12px; cursor: pointer; }
+  .edition-card code { display: block; font-size: 11px; overflow-wrap: anywhere; }
+  .backup {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 18px;
+    padding: 18px 0; border-top: 1px solid var(--hairline-strong);
   }
-  .edition-title {
-    font: 600 16px/1.45 var(--font-serif);
-    color: var(--brand-ink);
-  }
-  .edition-top code {
-    font-size: 11px;
-    color: var(--ink-secondary);
-  }
-
-  .edition-meta {
-    overflow-wrap: anywhere;
-    margin: 0;
-    font-size: 12px;
-    color: var(--ink-muted);
-    font-family: var(--font-mono);
-  }
-
-  .edition-actions {
-    padding-top: 4px;
-  }
-
+  .backup div { flex: 1 1 260px; }
+  .backup .panel-desc { margin-top: 4px; }
   .folio-block {
     padding: 14px 16px;
     background: var(--surface-canvas);
@@ -368,15 +351,13 @@
     padding: 28px;
     text-align: center;
     background: var(--surface-elevated);
-    border: 1px dashed var(--hairline-strong);
-    border-radius: var(--radius-lg);
+    border-top: 1px solid var(--hairline-subtle);
     color: var(--ink-muted);
     font-size: 13.5px;
   }
 
   @container canvas (max-width: 820px) {
-    .editions-grid,
-    .frozen-grid {
+      .frozen-grid {
       grid-template-columns: 1fr;
     }
   }

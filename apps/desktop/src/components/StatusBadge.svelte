@@ -26,14 +26,15 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 9px;
-    border-radius: var(--radius-pill);
+    max-width: 100%;
+    padding: 2px 5px;
+    border-radius: 3px;
     font-size: 11.5px;
     font-weight: 500;
     border: 1px solid var(--hairline-subtle);
     background: var(--surface-elevated);
     color: var(--ink-secondary);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .shape {
