@@ -208,10 +208,8 @@ impl AppSession {
     ) -> Result<ProjectSnapshot, Diagnostic> {
         self.close_project()?;
         let path_ref = path.as_ref();
-        if path_ref.exists() {
-            std::fs::remove_file(path_ref)
-                .map_err(|_| Diagnostic::error(DiagnosticCode::StorageIoError))?;
-        }
+        // ProjectStore::create rejects existing paths. Never unlink an earlier demo
+        // or another writer's project to make room for the sample.
 
         let is_en = ui_locale.starts_with("en");
         let default_lang = if is_en { "en" } else { "zh-CN" };
@@ -1557,6 +1555,23 @@ mod tests {
 
         session.close_project().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn demo_never_replaces_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!("telysta_demo_{}", ProjectId::generate()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("existing.telysta");
+        let sentinel = b"an author's earlier work";
+        std::fs::write(&path, sentinel).unwrap();
+
+        let mut session = AppSession::default();
+        let result = session.seed_apa_demo(&path, "zh-CN");
+        session.close_project().unwrap();
+        let retained = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(result.is_err());
+        assert_eq!(retained, sentinel);
     }
 
     #[test]

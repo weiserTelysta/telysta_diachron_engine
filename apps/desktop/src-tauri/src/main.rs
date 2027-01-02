@@ -62,7 +62,8 @@ fn seed_apa_demo(
     state: tauri::State<'_, AppState>,
     ui_locale: String,
 ) -> Result<ProjectSnapshot, Diagnostic> {
-    let demo_path = std::env::temp_dir().join("telysta_apa_demo_studio.telysta");
+    let demo_path =
+        std::env::temp_dir().join(format!("telysta_apa_{}.telysta", ProjectId::generate()));
     lock_session(&state)?.seed_apa_demo(demo_path, &ui_locale)
 }
 
