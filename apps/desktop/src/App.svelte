@@ -32,7 +32,7 @@
     type DraftSaveRequest,
   } from './lib/draftController';
   import { RULE_PRESETS } from './lib/ruleBuilder';
-  import { createFrozenCommitGuard } from './lib/idempotentSubmit';
+  import { createFrozenCommitGuard, type FrozenExecuteResult } from './lib/idempotentSubmit';
   import { buildUpdateSenseCommitRequest } from './lib/authoringControls';
   import {
     createLeaveGuardCoordinator,
@@ -1906,12 +1906,12 @@
     item: ForgeCandidateItem,
     concept: CoreConcept | null,
   ): Promise<boolean> {
-    if (!snapshot || forgeRootSubmitting || forgeRootLockedRev) return false;
-    if (!forgeRootOutcomeUncertain && (!forgeReportMeta || !phonologyDraft ||
+    if (!snapshot || forgeRootSubmitting || forgeRootLockedRev || forgeRootOutcomeUncertain) return false;
+    if (!forgeReportMeta || !phonologyDraft ||
         forgeReportMeta.phonologyDigest !== computePhonologyDigest(snapshot.phonology) ||
         isPhonologyDraftDirty(phonologyDraft, snapshot.phonology) ||
         !forgeCandidates.some((candidate) => candidate.id === item.id) ||
-        (concept && isConceptCovered(concept, snapshot.senses)))) return false;
+        (concept && isConceptCovered(concept, snapshot.senses))) return false;
     const snap = snapshot;
     const cleanSpelling = item.candidate.spelling.trim();
     if (!cleanSpelling) return false;
@@ -1921,52 +1921,69 @@
     const pos = concept?.pos ?? 'noun';
     const fingerprint = `${snap.projectId}|root|${item.id}|${cleanSpelling}|${cleanIpa ?? ''}|${concept?.id ?? 0}`;
 
+    return submitForgeRoot(item.id, {
+      fingerprint,
+      build: () => buildLexemeAdoptRequest(snap, cleanSpelling, cleanIpa, cleanZh, cleanEn, pos, 'adopt root'),
+    });
+  }
+
+  async function retryPendingForgeRoot() {
+    if (!snapshot || !forgePendingCandidateId || !forgeRootOutcomeUncertain) return;
+    await submitForgeRoot(forgePendingCandidateId);
+  }
+
+  async function submitForgeRoot(
+    candidateId: string,
+    fresh?: { fingerprint: string; build: () => CommitRequest },
+  ): Promise<boolean> {
+    if (forgeRootSubmitting || forgeRootLockedRev) return false;
+    const guardState = forgeRootCommitGuard.getState();
+    if (guardState.submitting || guardState.reconciling) return false;
+    const execute = async (req: CommitRequest): Promise<FrozenExecuteResult> => {
+      let committedRevision: string;
+      try {
+        notice = null;
+        const receipt = await ipc.commitForgeRoot(req);
+        committedRevision = receipt.revisionId;
+      } catch (err) {
+        showError(err);
+        return {
+          status: 'commit_failed',
+          error: err,
+          outcomeUncertain: !isDeterministicDomainRejection(err),
+        };
+      }
+      try {
+        await refreshSnapshot();
+        return { status: 'committed', revisionId: committedRevision };
+      } catch (err) {
+        // Committed on disk, only list refresh failed (`3BR05`, `W3`) — NEVER claim "unsaved"!
+        notice = {
+          tone: 'warn',
+          text: interpolate(copy.forgeRefreshFailedBanner, { rev: committedRevision.slice(0, 12) }),
+        };
+        return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
+      }
+    };
+
     forgeRootSubmitting = true;
     try {
-      if (!forgePendingCandidateId) {
-        forgePendingCandidateId = item.id;
-      }
-      const outcome = await forgeRootCommitGuard.submit(
-        fingerprint,
-        () => buildLexemeAdoptRequest(snap, cleanSpelling, cleanIpa, cleanZh, cleanEn, pos, 'adopt root'),
-        async (req) => {
-          let committedRevision: string;
-          try {
-            notice = null;
-            const receipt = await ipc.commitForgeRoot(req);
-            committedRevision = receipt.revisionId;
-          } catch (err) {
-            showError(err);
-            return {
-              status: 'commit_failed',
-              error: err,
-              outcomeUncertain: !isDeterministicDomainRejection(err),
-            };
-          }
-          try {
-            await refreshSnapshot();
-            return { status: 'committed', revisionId: committedRevision };
-          } catch (err) {
-            // Committed on disk, only list refresh failed (`3BR05`, `W3`) — NEVER claim "unsaved"!
-            notice = {
-              tone: 'warn',
-              text: interpolate(copy.forgeRefreshFailedBanner, { rev: committedRevision.slice(0, 12) }),
-            };
-            return { status: 'committed_refresh_failed', revisionId: committedRevision, error: err };
-          }
-        },
-      );
+      if (fresh) forgePendingCandidateId = candidateId;
+      const outcome = fresh
+        ? await forgeRootCommitGuard.submit(fresh.fingerprint, fresh.build, execute)
+        : await forgeRootCommitGuard.retryPending(execute);
+      if (!outcome) return false;
 
       if (outcome.status === 'committed') {
         forgeRootLockedRev = null;
         forgeRootOutcomeUncertain = false;
-        consumeConfirmedForgeCandidate(forgePendingCandidateId ?? item.id);
+        consumeConfirmedForgeCandidate(candidateId);
         return true;
       }
       if (outcome.status === 'committed_refresh_failed') {
         forgeRootLockedRev = outcome.revisionId;
         forgeRootOutcomeUncertain = false;
-        consumeConfirmedForgeCandidate(forgePendingCandidateId ?? item.id);
+        consumeConfirmedForgeCandidate(candidateId);
         return false;
       }
       if (outcome.status === 'commit_failed') {
@@ -2692,6 +2709,7 @@
             onSavePhonology={handleSavePhonology}
             onAutoSeedCore={handleAutoSeedCore}
             onAdoptForgeRoot={handleAdoptForgeRoot}
+            onRetryPendingForgeRoot={() => void retryPendingForgeRoot()}
             onRetryForgeRootRefresh={() => void handleRetryForgeRootRefresh()}
             onReloadCheckForgeRoot={() => void handleReloadCheckForgeRoot()}
             onAdoptScratchpad={handleAdoptScratchpad}

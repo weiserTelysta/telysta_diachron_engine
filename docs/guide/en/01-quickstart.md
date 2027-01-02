@@ -26,6 +26,8 @@ Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain work
 
 ## 3. Forge, Lexicon & Evolve: Roots, Scratchpad, Session Drafts & the `Apa` Rule
 
+If a root adoption receipt is missing, check the receipt or use **Retry Same Request**. Retrying sends the original request even after paging.
+
 Choose a fixed syllable count or range in **Forge**. Open **Phonotactics & weights** for the sample recipe. On narrow screens use **Edit phonology**. Lexicon search shows matches and total entries. Clear an empty search or retry a failed query. Evolve places changed words first. Filtering and paging affect only the view.
 
 - **Forge** — Apply a preset, adjust consonants/vowels via the **IPA chart**, and configure **Orthography mappings** (e.g. `c → /k/`, `th → /θ/`, `ae → /ɛː/`, `ll → /ʎ/`) in **Phonology & Templates** so generated spellings stay distinct from underlying IPA. Save the phonology, open **Root Forge**, choose a syllable range, then generate roots and assign a concept. Clicking a candidate never overwrites manual scratchpad input (use **Send to scratchpad** explicitly with replace confirmation), and adoption is strictly bound to a visible on-page candidate. **Fill core lexicon** writes to the project.

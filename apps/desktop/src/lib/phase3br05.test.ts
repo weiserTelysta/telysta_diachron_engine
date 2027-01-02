@@ -162,3 +162,26 @@ describe('3BR05 · Forge & Scratchpad session persistence and commit/refresh sep
     expect(lexemeCount).toBe(43);
   });
 });
+
+it('N08 retries only the original uncertain request, once per flight and within its session', async () => {
+  const guard = createFrozenCommitGuard<{ operationId: string }>('project:a');
+  const original = { operationId: 'first' };
+  const seen: typeof original[] = [];
+  const send = async (req: typeof original) => {
+    seen.push(req);
+    return { status: 'committed' as const, revisionId: 'rev2' };
+  };
+  expect(await guard.retryPending(send)).toBeNull();
+  const loseReceipt = () => guard.submit('a', () => original, async () =>
+    ({ status: 'commit_failed', error: 'io', outcomeUncertain: true }));
+  await loseReceipt();
+  const first = guard.retryPending(send);
+  expect(await guard.retryPending(send)).toBeNull();
+  expect((await first)?.status).toBe('committed');
+  expect(await guard.retryPending(send)).toBeNull();
+  await loseReceipt();
+  guard.bindScope('project:b');
+  expect(await guard.retryPending(send)).toBeNull();
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toBe(original);
+});

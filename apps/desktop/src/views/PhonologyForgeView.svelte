@@ -85,6 +85,7 @@
     onSavePhonology: (profile: PhonologyProfile) => Promise<boolean>;
     onAutoSeedCore: (seed: number, count: number, minSyl: number, maxSyl: number) => Promise<void>;
     onAdoptForgeRoot: (item: ForgeCandidateItem, concept: CoreConcept | null) => Promise<boolean>;
+    onRetryPendingForgeRoot: () => void;
     onRetryForgeRootRefresh: () => void;
     onReloadCheckForgeRoot: () => void;
     onAdoptScratchpad: (payload: ScratchpadAdoptionPayload) => Promise<boolean>;
@@ -118,6 +119,7 @@
     onSavePhonology,
     onAutoSeedCore,
     onAdoptForgeRoot,
+    onRetryPendingForgeRoot,
     onRetryForgeRootRefresh,
     onReloadCheckForgeRoot,
     onAdoptScratchpad,
@@ -606,6 +608,7 @@
   async function adoptSelectedRoot() {
     if (!canAdoptVisibleCandidate || !visibleSelectedCandidate) return;
     const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId) ?? null;
+    if (!concept || !uncoveredConcepts.some((c) => c.id === concept.id)) return;
     await onAdoptForgeRoot(visibleSelectedCandidate, concept);
   }
 
@@ -1116,7 +1119,7 @@
         <div class="forge-lock-banner" role="alert">
           <span>{copy.submitUncertainBanner}</span>
           <div class="lock-banner-actions">
-            <Button variant="primary" size="sm" disabled={forgeRootSubmitting} onclick={() => void adoptSelectedRoot()}>
+            <Button variant="primary" size="sm" disabled={forgeRootSubmitting} onclick={onRetryPendingForgeRoot}>
               {copy.submitRetrySameBtn}
             </Button>
             <Button variant="secondary" size="sm" onclick={onReloadCheckForgeRoot}>

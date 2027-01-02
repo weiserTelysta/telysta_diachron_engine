@@ -94,7 +94,16 @@ export function createFrozenCommitGuard<TReq>(initialScope = 'default') {
     editVersion = 0;
   }
 
-  return {
+  const guard = {
+    // Never consult the current form or mint a second operation after losing a receipt.
+    async retryPending(
+      execute: (req: TReq) => Promise<FrozenExecuteResult>,
+    ): Promise<FrozenSubmitOutcome | null> {
+      if (!pinned || !outcomeUncertain || submitting || reconciling || lockedRevisionId) return null;
+      const original = pinned;
+      return guard.submit(original.fingerprint, () => original.request, execute);
+    },
+
     getState(): FrozenCommitGuardState<TReq> {
       return {
         scopeKey,
@@ -314,4 +323,5 @@ export function createFrozenCommitGuard<TReq>(initialScope = 'default') {
       clearStateOnly();
     },
   };
+  return guard;
 }
