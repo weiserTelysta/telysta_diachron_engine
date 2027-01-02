@@ -22,6 +22,11 @@
    - Never fabricate missing pronunciation/etymology or rewrite golden expectations to make failing tests pass.
 3. **Public Export Privacy**: Public exports start from a blank copy and copy only explicitly authorized fields. Private notes, unpublished branches, and unapproved spoilers must be absent from every byte of exported files (HTML, Markdown, JSON, metadata).
 4. **Honest Boundaries**: Never present budget-truncated analysis as "unique" or incomplete impact checks as "zero conflicts".
+5. **Anti-AI-Slop UI Discipline (Global UI Contract)**:
+   - **Zero Filler / Zero Marketing Prose**: Never add promotional subtitles, onboarding paragraphs, verbose tooltips, or redundant explanations ("每次创建独立临时副本，如需保留请导出备份", etc.) to the launcher or workstation. Control labels must be self-explanatory; keep short prose ONLY for data-safety boundaries, irreversible consequences, or error recovery.
+   - **Zero Raw Dev Leakage in Desktop UI**: Never expose raw filesystem path inputs (`/tmp/*.telysta`), debug toggles, or untranslated internal tokens to desktop users. Project creation and opening must use native OS dialogs or a clean default workspace folder (`!isTauriRuntime()` fallback only).
+   - **Zero Orphan Character Wrapping & Visual Clutter**: Never apply `overflow-wrap: anywhere` to IPA, phonemes, or headwords (which splits `/valmira/` into `/valmira` + `/`). Keep IPA cells strictly `white-space: nowrap`, hide secondary columns cleanly on narrow widths, never decorate neutral rows with badge spam, and mark brand logos/wordmarks `user-select: none`.
+   - **One Primary Action Per Surface**: Highlight at most one primary wine-red action per toolbar/modal/sheet; never embed inline creation forms inside a launcher action list.
 
 ---
 
