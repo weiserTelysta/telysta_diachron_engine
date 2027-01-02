@@ -64,7 +64,7 @@ In Evolve, choose **Edit rule text** to edit the rule directly. **Save draft** k
 
 For an ordinary rule, pick a preset such as **Velar palatalization · ki → t͡ʃi**. Expand **Sounds & context** to refine it. Presets fill your draft. Adoption still requires review.
 
-Choose a primary rule in **Evolve**. In a narrow window, click **Edit Rule** first. Expand **Probability & companions** for a trial of 1–8 rounds. Choosing a rule updates the usual draft. The trial uses that draft for round one. Trial settings and results stay in memory. Candidate adoption uses only the deterministic rule in the editor. In this preview, returning to the lexicon results resets the trial. Record the settings and samples first. Changing the rule, its vowel set or paused state, or leaving Evolve clears it.
+Choose a primary rule in **Evolve**. In a narrow window, click **Edit Rule** first. Expand **Probability & companions** for a trial of 1–8 rounds. Choosing a rule updates the usual draft. The trial uses that draft for round one. Trial settings and results stay in memory. Candidate adoption uses only the deterministic rule in the editor. Returning to the lexicon results preserves the rounds and sample words. Changing the rule, its vowel set or paused state, or leaving Evolve clears it.
 
 1. Search for `pan` in the primary rule picker, choose **Final nasal loss** and expand **Probability & companions**. This rule targets only final `an`. With **Primary only**, `pan` can become `pa`.
 2. Select **Retain vowel nasality**. Set the primary probability to `60` and the conditional probability to `25`. Each eligible position has a 15% chance of both, 45% of the primary alone and 40% of neither. The initial 100% values make the examples predictable. These are author settings.
