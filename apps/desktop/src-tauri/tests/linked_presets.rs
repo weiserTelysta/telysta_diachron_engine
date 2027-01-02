@@ -97,3 +97,176 @@ fn natural_class_rules_parse_in_deterministic_engine() {
         "expected >= 16 natural-class rules, found {parsed_count}"
     );
 }
+
+// N09: inputs/outputs are segment sequences. Never derive expectations from the DSL.
+// Each row has a positive, a nonmatching control, and a boundary/contrast example.
+#[test]
+fn natural_class_catalog_matches_segment_examples_and_controls() {
+    use std::collections::BTreeMap;
+    use telysta_core::id::{EventId, RuleId};
+    use telysta_core::sound_change::{SoundChangeRule, MAX_OUTPUT_SEGMENTS};
+
+    let mut rules = BTreeMap::new();
+    let mut pending = None;
+    for line in include_str!("../../src/lib/naturalClassRules.ts")
+        .lines()
+        .map(str::trim)
+    {
+        if let Some(id) = line
+            .strip_prefix("id: 'nc_")
+            .and_then(|s| s.strip_suffix("',"))
+        {
+            assert!(pending.replace(id).is_none(), "missing rule before {id}");
+        }
+        if let Some(dsl) = line
+            .strip_prefix("rule: '")
+            .and_then(|s| s.strip_suffix("',"))
+        {
+            let id = pending.take().expect("rule missing a catalog id");
+            assert!(rules.insert(id, dsl).is_none(), "duplicate {id}");
+        }
+    }
+    assert!(pending.is_none());
+    let vowels = ["a", "e", "i", "o", "u"]
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    let cases = [
+        (
+            "intervocalic_stop_voicing",
+            "a p a t a k a",
+            "a b a d a g a",
+            "s p a",
+            "p a k",
+            "p a k",
+        ),
+        (
+            "intervocalic_spirantization",
+            "a b a d a g a",
+            "a β a ð a ɣ a",
+            "a b r",
+            "b i g",
+            "b i g",
+        ),
+        (
+            "voiceless_stop_spirantization",
+            "p a t a k",
+            "f a θ a x",
+            "b d g",
+            "p",
+            "f",
+        ),
+        (
+            "word_final_devoicing",
+            "a z",
+            "a s",
+            "d a",
+            "b d g v",
+            "b d g f",
+        ),
+        (
+            "velar_palatalization_series",
+            "k i g e",
+            "t͡ʃ i d͡ʒ e",
+            "k a g u",
+            "i k",
+            "i k",
+        ),
+        (
+            "coronal_palatalization",
+            "t i d j s i n j",
+            "t͡ʃ i d͡ʒ j ʃ i ɲ j",
+            "t a",
+            "i t",
+            "i t",
+        ),
+        (
+            "nasal_labial_assimilation",
+            "a n p a n b",
+            "a m p a m b",
+            "n t",
+            "p n",
+            "p n",
+        ),
+        (
+            "nasal_velar_assimilation",
+            "n k a n g",
+            "ŋ k a ŋ g",
+            "n p",
+            "k n",
+            "k n",
+        ),
+        (
+            "intervocalic_rhotacism",
+            "a s a z a",
+            "a r a r a",
+            "t s a",
+            "s a z",
+            "s a z",
+        ),
+        (
+            "diphthong_monophthongization",
+            "a i a u",
+            "eː oː",
+            "a t i",
+            "a i a",
+            "eː a",
+        ),
+        ("back_vowel_fronting", "k u t o", "k y t ø", "i e", "o", "ø"),
+        ("mid_vowel_raising", "e t o", "i t u", "i u", "e", "i"),
+        (
+            "final_stop_deletion_series",
+            "a k",
+            "a",
+            "t a",
+            "a p t",
+            "a p",
+        ),
+        (
+            "final_high_vowel_apocope",
+            "t i",
+            "t",
+            "i t",
+            "a i u",
+            "a i",
+        ),
+        (
+            "intervocalic_debuccalization",
+            "i s e",
+            "i h e",
+            "i s t",
+            "s i s",
+            "s i s",
+        ),
+        (
+            "coda_l_vocalization",
+            "a l",
+            "a w",
+            "a l a",
+            "l a l",
+            "l a w",
+        ),
+    ];
+    for (id, input, output, control, edge, edge_output) in cases {
+        let dsl = rules
+            .remove(id)
+            .unwrap_or_else(|| panic!("missing nc_{id}"));
+        let rule = SoundChangeRule::parse_minimal(
+            RuleId::new("rul_nc").unwrap(),
+            EventId::new("evt_nc").unwrap(),
+            dsl,
+            &vowels,
+        )
+        .unwrap();
+        for (before, after) in [(input, output), (control, control), (edge, edge_output)] {
+            let segments: Vec<_> = before.split_whitespace().map(str::to_string).collect();
+            let result = rule.apply_bounded(&segments, MAX_OUTPUT_SEGMENTS).unwrap();
+            assert_eq!(
+                result.output,
+                after.split_whitespace().collect::<Vec<_>>(),
+                "{id} / {before}"
+            );
+        }
+    }
+    assert!(rules.is_empty(), "unverified rules {rules:?}");
+}
