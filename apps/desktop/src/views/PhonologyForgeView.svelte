@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import PhonologyPresetPicker from '../components/PhonologyPresetPicker.svelte';
   import Button from '../components/Button.svelte';
   import ChipToggle from '../components/ChipToggle.svelte';
@@ -48,9 +48,13 @@
   import { paginateItems } from '../lib/lexiconQuery';
   import {
     attachPageKeyNav,
+    captureFocusedItemIndex,
     computePageCapacity,
     createViewportCapacityObserver,
+    pickVisibleResizeAnchor,
     resolvePageAfterResize,
+    restoreFocusAfterPageTurn,
+    shouldIgnorePageKeyNav,
   } from '../lib/viewportPagination';
 
   type ForgeStep = 'phonology' | 'roots' | 'scratchpad';
@@ -191,12 +195,43 @@
   }
 
   let localBatchSeq = 0;
-  const selectedCandidateItem = $derived(
-    forgeCandidates.find((item) => item.id === selectedCandidateId) ?? null,
-  );
   const candPageSlice = $derived(paginateItems(forgeCandidates, candPage, candPageSize));
+  // Strictly bind adoption to an item VISIBLE on the current page (`N02`)
+  const visibleSelectedCandidate = $derived(
+    candPageSlice.items.find((item) => item.id === selectedCandidateId) ?? null,
+  );
+  // Explicit scratchpad handoff confirmation state (`N01`)
+  let pendingScratchCandidate = $state<ForgeCandidateItem | null>(null);
+  const canSendToScratchpad = $derived(
+    Boolean(visibleSelectedCandidate) &&
+      !generating &&
+      !scratchSubmitting &&
+      !scratchLockedRev &&
+      !scratchOutcomeUncertain,
+  );
 
-  // Observe candidate viewport container to compute exact non-scrolling page capacity (`UX01`)
+  // Clear stale inline replace prompt if page changes or batch refreshes
+  $effect(() => {
+    const curVisible = visibleSelectedCandidate;
+    if (pendingScratchCandidate && (!curVisible || curVisible.id !== pendingScratchCandidate.id)) {
+      pendingScratchCandidate = null;
+    }
+  });
+
+  function sendCandidateToScratchpad(item: ForgeCandidateItem, confirmed = false) {
+    if (scratchSubmitting || scratchLockedRev || scratchOutcomeUncertain) return;
+    if (!confirmed && scratchInput.trim().length > 0) {
+      pendingScratchCandidate = item;
+      return;
+    }
+    pendingScratchCandidate = null;
+    scratchMode = 'ipa';
+    scratchInput = item.candidate.ipaSpaced;
+    onScratchEdited();
+    activeStep = 'scratchpad';
+  }
+
+  // Observe candidate viewport container to compute exact non-scrolling page capacity (`UX01` / `N03`)
   $effect(() => {
     const el = candViewportEl;
     if (!el || activeStep !== 'roots') return;
@@ -217,13 +252,17 @@
         const currentItems = untrack(() => forgeCandidates);
         const currentPage = untrack(() => candPage);
         const curSlice = paginateItems(currentItems, currentPage, untrack(() => candPageSize));
-        const fallbackId = curSlice.items[0]?.id ?? null;
+        const visibleIds = curSlice.items.map((item) => item.id);
+        const anchorId = pickVisibleResizeAnchor(
+          visibleIds,
+          untrack(() => selectedCandidateId),
+        );
         candPageSize = nextSize;
         candPage = resolvePageAfterResize({
           items: currentItems,
           getId: (item) => item.id,
-          anchorId: untrack(() => selectedCandidateId),
-          fallbackId,
+          anchorId,
+          fallbackId: visibleIds[0] ?? null,
           currentPage,
           newPageSize: nextSize,
         });
@@ -244,12 +283,17 @@
   });
 
   function handleCandidateGridKeydown(event: KeyboardEvent) {
+    if (shouldIgnorePageKeyNav(event)) return;
     if (event.key === 'PageDown' && candPage < candPageSlice.totalPages) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(candViewportEl, '.cand-pill');
       candPage += 1;
+      void tick().then(() => restoreFocusAfterPageTurn(candViewportEl, '.cand-pill', idx));
     } else if (event.key === 'PageUp' && candPage > 1) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(candViewportEl, '.cand-pill');
       candPage -= 1;
+      void tick().then(() => restoreFocusAfterPageTurn(candViewportEl, '.cand-pill', idx));
     }
   }
 
@@ -327,6 +371,16 @@
 
   const uncoveredConcepts = $derived.by(() =>
     catalog.swadesh100.filter((c) => !isConceptCovered(c, snapshot.senses)),
+  );
+  const canAdoptVisibleCandidate = $derived(
+    Boolean(visibleSelectedCandidate) &&
+      uncoveredConcepts.length > 0 &&
+      !generating &&
+      !filling &&
+      !forgeRootSubmitting &&
+      !forgeRootOutcomeUncertain &&
+      !forgeRootLockedRev &&
+      !batchStaleReason,
   );
 
   $effect(() => {
@@ -488,10 +542,9 @@
   }
 
   async function adoptSelectedRoot() {
-    if (generating || filling || !selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev)
-      return;
+    if (!canAdoptVisibleCandidate || !visibleSelectedCandidate) return;
     const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId) ?? null;
-    await onAdoptForgeRoot(selectedCandidateItem, concept);
+    await onAdoptForgeRoot(visibleSelectedCandidate, concept);
   }
 
   async function adoptScratchpad(spellingOnly: boolean) {
@@ -1015,12 +1068,8 @@
                 class={['cand-pill', selectedCandidateId === item.id && 'selected']}
                 disabled={generating || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
                 onclick={() => {
+                  // Selection ONLY changes candidate ID; NEVER overwrites manual scratchpad draft (`N01`).
                   selectedCandidateId = item.id;
-                  if (!scratchLockedRev && !scratchOutcomeUncertain) {
-                    scratchMode = 'ipa';
-                    scratchInput = item.candidate.ipaSpaced;
-                    onScratchEdited();
-                  }
                 }}
               >
                 <strong>{item.candidate.spelling}</strong>
@@ -1036,11 +1085,24 @@
 
         <footer class="roots-footer">
           <div class="cand-pager">
-            <span>
-              {locale === 'zh-CN'
-                ? `第 ${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} 项，共 ${candPageSlice.totalItems} 项`
-                : `${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} of ${candPageSlice.totalItems}`}
-            </span>
+            <div class="cand-pager-left">
+              <span>
+                {locale === 'zh-CN'
+                  ? `第 ${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} 项，共 ${candPageSlice.totalItems} 项`
+                  : `${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} of ${candPageSlice.totalItems}`}
+              </span>
+              {#if visibleSelectedCandidate}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canSendToScratchpad}
+                  onclick={() =>
+                    visibleSelectedCandidate && sendCandidateToScratchpad(visibleSelectedCandidate)}
+                >
+                  {locale === 'zh-CN' ? '送到试词' : 'Send to scratchpad'}
+                </Button>
+              {/if}
+            </div>
             {#if candPageSlice.totalPages > 1}
               <div class="pager-btns">
                 <Button
@@ -1064,7 +1126,29 @@
             {/if}
           </div>
 
-          {#if selectedCandidateItem && uncoveredConcepts.length > 0}
+          {#if pendingScratchCandidate}
+            <div class="scratch-confirm-bar" role="status">
+              <span>
+                {locale === 'zh-CN'
+                  ? `试词草稿已有内容，是否替换为 /${pendingScratchCandidate.candidate.ipaSegments.join('')}/？`
+                  : `Scratchpad has unsaved input. Replace with /${pendingScratchCandidate.candidate.ipaSegments.join('')}/?`}
+              </span>
+              <div class="scratch-confirm-actions">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onclick={() => pendingScratchCandidate && sendCandidateToScratchpad(pendingScratchCandidate, true)}
+                >
+                  {locale === 'zh-CN' ? '确认替换' : 'Replace'}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={() => (pendingScratchCandidate = null)}>
+                  {locale === 'zh-CN' ? '保留原稿' : 'Keep draft'}
+                </Button>
+              </div>
+            </div>
+          {/if}
+
+          {#if uncoveredConcepts.length > 0}
             <div class="assign-bar">
               <label class="assign-select-wrap">
                 <span>{copy.forgeAssignConceptLabel}</span>
@@ -1083,10 +1167,14 @@
               <Button
                 variant="primary"
                 size="md"
-                disabled={generating || filling || forgeRootOutcomeUncertain || forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
+                disabled={!canAdoptVisibleCandidate}
                 onclick={() => void adoptSelectedRoot()}
               >
-                {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})
+                {visibleSelectedCandidate
+                  ? `${copy.forgeAdoptRootBtn} (${visibleSelectedCandidate.candidate.spelling})`
+                  : locale === 'zh-CN'
+                    ? '先在本页点选词根'
+                    : 'Select on this page'}
               </Button>
             </div>
           {/if}
@@ -1699,6 +1787,26 @@
     flex-wrap: wrap;
     padding-top: 8px;
     border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .scratch-confirm-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--status-warn-bg);
+    border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
+    font-size: 12.5px;
+    color: var(--ink-primary);
+  }
+
+  .scratch-confirm-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .assign-select-wrap {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Button from './Button.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import { alignFormalAVsCandidateB } from '../lib/diffAlignment';
@@ -13,9 +13,13 @@
   import { paginateItems } from '../lib/lexiconQuery';
   import {
     attachPageKeyNav,
+    captureFocusedItemIndex,
     computePageCapacity,
     createViewportCapacityObserver,
+    pickVisibleResizeAnchor,
     resolvePageAfterResize,
+    restoreFocusAfterPageTurn,
+    shouldIgnorePageKeyNav,
   } from '../lib/viewportPagination';
 
   export type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
@@ -88,13 +92,17 @@
         const currentItems = untrack(() => filteredRows);
         const currentPage = untrack(() => page);
         const curSlice = paginateItems(currentItems, currentPage, untrack(() => autoMeasuredRows));
-        const fallbackId = curSlice.items[0]?.lexemeId ?? null;
+        const visibleIds = curSlice.items.map((row) => row.lexemeId);
+        const anchorId = pickVisibleResizeAnchor(
+          visibleIds,
+          untrack(() => expandedLexemeId),
+        );
         autoMeasuredRows = nextSize;
         page = resolvePageAfterResize({
           items: currentItems,
           getId: (row) => row.lexemeId,
-          anchorId: untrack(() => expandedLexemeId),
-          fallbackId,
+          anchorId,
+          fallbackId: visibleIds[0] ?? null,
           currentPage,
           newPageSize: nextSize,
         });
@@ -110,12 +118,21 @@
   });
 
   function handleDiffTableKeydown(event: KeyboardEvent) {
+    if (shouldIgnorePageKeyNav(event)) return;
     if (event.key === 'PageDown' && pageSlice.page < pageSlice.totalPages) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(diffWrapEl, 'tbody button[aria-expanded]');
       page += 1;
+      void tick().then(() =>
+        restoreFocusAfterPageTurn(diffWrapEl, 'tbody button[aria-expanded]', idx),
+      );
     } else if (event.key === 'PageUp' && pageSlice.page > 1) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(diffWrapEl, 'tbody button[aria-expanded]');
       page -= 1;
+      void tick().then(() =>
+        restoreFocusAfterPageTurn(diffWrapEl, 'tbody button[aria-expanded]', idx),
+      );
     }
   }
   const alignmentsByLexeme = $derived.by(() => {

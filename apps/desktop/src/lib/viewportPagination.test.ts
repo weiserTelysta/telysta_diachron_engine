@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { paginateItems } from './lexiconQuery';
 import {
   computePageCapacity,
+  pickVisibleResizeAnchor,
   resolvePageAfterResize,
 } from './viewportPagination';
 
@@ -116,5 +117,40 @@ describe('UX01 · Viewport pagination capacity & resize-stable entity recovery',
       const slice = paginateItems(items, page, nextSize);
       expect(slice.items.some((r) => r.id === 'row_17')).toBe(true);
     }
+  });
+
+  it('N03-resize: preserves current-page first item when historical selection is off-page', () => {
+    const items = makeRows(18);
+    const page3Slice = paginateItems(items, 3, 6);
+    const visibleIds = page3Slice.items.map((r) => r.id);
+    expect(visibleIds[0]).toBe('row_13');
+
+    const anchor = pickVisibleResizeAnchor(visibleIds, 'row_2');
+    expect(anchor).toBe('row_13');
+
+    const nextPage = resolvePageAfterResize({
+      items,
+      getId: (r) => r.id,
+      anchorId: anchor,
+      fallbackId: visibleIds[0],
+      currentPage: 3,
+      newPageSize: 8,
+    });
+    expect(nextPage).toBe(2);
+    expect(paginateItems(items, nextPage, 8).items.some((r) => r.id === 'row_13')).toBe(true);
+    expect(pickVisibleResizeAnchor(visibleIds, 'row_17')).toBe('row_17');
+  });
+
+  it('traverses 1,000 items across all pages with zero omissions or duplicates', () => {
+    const items = makeRows(1000);
+    const seen: string[] = [];
+    const pageSize = 13;
+    const totalPages = Math.ceil(items.length / pageSize);
+    for (let p = 1; p <= totalPages; p += 1) {
+      const slice = paginateItems(items, p, pageSize);
+      seen.push(...slice.items.map((r) => r.id));
+    }
+    expect(seen).toHaveLength(1000);
+    expect(new Set(seen).size).toBe(1000);
   });
 });

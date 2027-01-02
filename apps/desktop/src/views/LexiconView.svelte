@@ -18,9 +18,13 @@
   import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
   import {
     attachPageKeyNav,
+    captureFocusedItemIndex,
     computePageCapacity,
     createViewportCapacityObserver,
+    pickVisibleResizeAnchor,
     resolvePageAfterResize,
+    restoreFocusAfterPageTurn,
+    shouldIgnorePageKeyNav,
   } from '../lib/viewportPagination';
   import {
     computeSpellingFallbackCount,
@@ -237,13 +241,17 @@
         const currentItems = untrack(() => filteredLexemes);
         const currentPage = untrack(() => page);
         const curSlice = paginateItems(currentItems, currentPage, untrack(() => autoMeasuredRows));
-        const fallbackId = curSlice.items[0]?.id ?? null;
+        const visibleIds = curSlice.items.map((item) => item.id);
+        const anchorId = pickVisibleResizeAnchor(
+          visibleIds,
+          untrack(() => selectedLexemeId),
+        );
         autoMeasuredRows = nextSize;
         page = resolvePageAfterResize({
           items: currentItems,
           getId: (item) => item.id,
-          anchorId: untrack(() => selectedLexemeId),
-          fallbackId,
+          anchorId,
+          fallbackId: visibleIds[0] ?? null,
           currentPage,
           newPageSize: nextSize,
         });
@@ -259,12 +267,17 @@
   });
 
   function handleTableKeydown(event: KeyboardEvent) {
+    if (shouldIgnorePageKeyNav(event)) return;
     if (event.key === 'PageDown' && pageSlice.page < pageSlice.totalPages) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(tableWrapEl, '[data-lexeme-btn]');
       page += 1;
+      void tick().then(() => restoreFocusAfterPageTurn(tableWrapEl, '[data-lexeme-btn]', idx));
     } else if (event.key === 'PageUp' && pageSlice.page > 1) {
       event.preventDefault();
+      const idx = captureFocusedItemIndex(tableWrapEl, '[data-lexeme-btn]');
       page -= 1;
+      void tick().then(() => restoreFocusAfterPageTurn(tableWrapEl, '[data-lexeme-btn]', idx));
     }
   }
 

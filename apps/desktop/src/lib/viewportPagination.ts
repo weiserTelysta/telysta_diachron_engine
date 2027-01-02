@@ -142,6 +142,79 @@ export function createViewportCapacityObserver(
 }
 
 /**
+ * Picks the resize anchor strictly from items currently visible on screen (`N03`).
+ * If the historically selected entity is visible on the current page, keep it;
+ * otherwise anchor to the first visible item of the current page so manual page
+ * turns are never snapped back to an off-page selection.
+ */
+export function pickVisibleResizeAnchor(
+  visibleIds: readonly string[],
+  selectedId?: string | null,
+): string | null {
+  if (selectedId && visibleIds.includes(selectedId)) {
+    return selectedId;
+  }
+  return visibleIds[0] ?? null;
+}
+
+/**
+ * Guard preventing PageUp/PageDown pagination from hijacking text inputs,
+ * selects, IME composition, or modified browser/OS shortcuts (`N03`).
+ */
+export function shouldIgnorePageKeyNav(event: KeyboardEvent): boolean {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  ) {
+    return true;
+  }
+  const target = event.target as HTMLElement | null;
+  if (!target) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable) return true;
+  return false;
+}
+
+/**
+ * Captures the focused item slot index within `container` prior to a keyboard
+ * page turn so focus can be restored cleanly onto the new page after render (`N03`).
+ */
+export function captureFocusedItemIndex(
+  container: HTMLElement | null | undefined,
+  selector: string,
+): number {
+  if (!container || typeof document === 'undefined') return 0;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || !container.contains(active)) return 0;
+  const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
+  const idx = items.findIndex((el) => el === active || el.contains(active));
+  return idx >= 0 ? idx : 0;
+}
+
+/**
+ * Restores keyboard focus into `container` after a page turn without altering selection (`N03`).
+ */
+export function restoreFocusAfterPageTurn(
+  container: HTMLElement | null | undefined,
+  selector: string,
+  preferredIndex: number,
+): boolean {
+  if (!container || typeof document === 'undefined') return false;
+  const items = Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !(el as HTMLButtonElement).disabled,
+  );
+  if (items.length === 0) return false;
+  const safeIdx = Math.min(Math.max(0, preferredIndex), items.length - 1);
+  items[safeIdx].focus({ preventScroll: true });
+  return true;
+}
+
+/**
  * Attaches PageUp / PageDown keyboard pagination to a scrollable table or grid container
  * cleanly inside a Svelte `$effect` without deprecated `use:` actions or a11y warnings.
  */
