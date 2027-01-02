@@ -567,7 +567,7 @@
       <span class="step-sep" aria-hidden="true">·</span>
       <button
         type="button"
-        class={['step-tab', 'secondary-tab', activeStep === 'scratchpad' && 'active']}
+        class={['step-tab', activeStep === 'scratchpad' && 'active']}
         aria-current={activeStep === 'scratchpad' ? 'step' : undefined}
         onclick={() => (activeStep = 'scratchpad')}
       >
@@ -637,9 +637,7 @@
           <div class="field-block">
             <div class="block-label-row">
               <span class="block-label">
-                {locale === 'zh-CN'
-                  ? `辅语音库（${phonologyDraft.consonants.length}，点 × 移除）`
-                  : `Consonants (${phonologyDraft.consonants.length}, click × to remove)`}
+                {copy.phonConsonantsLabel} <span class="inventory-count">{phonologyDraft.consonants.length}</span>
               </span>
             </div>
             <div class="chip-wrap">
@@ -659,9 +657,7 @@
           <div class="field-block">
             <div class="block-label-row">
               <span class="block-label">
-                {locale === 'zh-CN'
-                  ? `元语音库（${phonologyDraft.vowels.length}，点 × 移除）`
-                  : `Vowels (${phonologyDraft.vowels.length}, click × to remove)`}
+                {copy.phonVowelsLabel} <span class="inventory-count">{phonologyDraft.vowels.length}</span>
               </span>
             </div>
             <div class="chip-wrap">
@@ -700,7 +696,7 @@
               onclick={() => (showIpaPicker = !showIpaPicker)}
             >
               <Icons name="sliders" size={14} />
-              <span>{showIpaPicker ? (locale === 'zh-CN' ? '收起 IPA 点选盘' : 'Hide IPA picker') : copy.ipaPickerToggle}</span>
+              <span>{showIpaPicker ? (locale === 'zh-CN' ? '收起音标表' : 'Hide IPA picker') : copy.ipaPickerToggle}</span>
             </Button>
           </div>
 
@@ -1099,18 +1095,9 @@
         <div class="roots-empty">
           <p>
             {locale === 'zh-CN'
-              ? '按上方音节参数生成候选词根，选中满意的词根即可分配核心概念入库。'
-              : 'Generate root candidates with the settings above, then pick a form and assign a concept to add it to your lexicon.'}
+              ? '尚未生成候选词根'
+              : 'No root candidates yet'}
           </p>
-          <Button
-            variant="primary"
-            size="md"
-            disabled={generating || filling}
-            onclick={() => void runGenerateRoots(phonologyDirty)}
-          >
-            <Icons name="sliders" size={14} />
-            <span>{phonologyDirty ? copy.forgeSaveAndGenerateBtn : copy.forgeGenerateBtn}</span>
-          </Button>
         </div>
       {/if}
     </section>
@@ -1321,62 +1308,28 @@
     gap: 6px;
     height: 32px;
     padding: 0 12px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--hairline-strong);
-    background: var(--surface-elevated);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
     color: var(--ink-secondary);
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 500;
+    font: 13px var(--font-ui);
     cursor: pointer;
-    transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease, color var(--dur-micro) ease;
   }
 
-  .step-tab:hover {
-    border-color: var(--brand-border);
-    color: var(--brand-ink);
-  }
-
+  .step-tab:hover { background: var(--surface-mat); }
   .step-tab.active {
-    background: var(--brand-wash);
-    border-color: var(--brand-ink);
+    border-bottom-color: var(--brand-fill);
     color: var(--brand-ink);
     font-weight: 600;
   }
 
-  .step-tab.secondary-tab {
-    border-style: dashed;
+  .inventory-count, .step-num, .step-count {
+    color: var(--ink-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
   }
 
-  .step-tab.secondary-tab.active {
-    border-style: solid;
-  }
-
-  .step-num {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    display: inline-grid;
-    place-items: center;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--surface-mat);
-    color: var(--ink-secondary);
-  }
-
-  .step-tab.active .step-num {
-    background: var(--brand-fill);
-    color: var(--brand-fill-ink);
-  }
-
-  .step-count {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    padding: 0 6px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-mat);
-    color: var(--ink-primary);
-  }
+  .inventory-count { margin-left: 4px; }
 
   .step-dot.warn {
     width: 7px;
@@ -1422,10 +1375,37 @@
     background: var(--surface-elevated);
   }
 
+  .phonology-step > .step-scroll-body {
+    max-width: 1040px;
+    width: 100%;
+    align-self: center;
+  }
+
+  .inventory-section > .field-block:has(.block-label-row) {
+    display: grid;
+    grid-template-columns: 106px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px;
+  }
+
+  .inventory-section .block-label-row { min-height: 32px; }
+  .inventory-section .block-label-row + .chip-wrap { gap: 4px; }
+  .inventory-section .chip-wrap :global(.chip[role="checkbox"]) {
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink-primary);
+  }
+  .inventory-section .chip-wrap :global(.chip[role="checkbox"]:hover) {
+    background: var(--surface-mat);
+  }
+
   .inventory-section {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
+    border-top: 1px solid var(--hairline-subtle);
+    padding-top: 12px;
   }
 
   .forge-ipa-picker {
@@ -1513,7 +1493,7 @@
 
   .cand-pill {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     text-align: left;
     min-width: 0;
@@ -1546,7 +1526,10 @@
     outline-offset: -2px;
   }
 
-  .cand-pill:hover,
+  .cand-pill:hover:not(.selected) {
+    background: var(--surface-mat);
+  }
+
   .cand-pill.selected {
     border-left-color: var(--brand-ink);
     background: var(--brand-wash);

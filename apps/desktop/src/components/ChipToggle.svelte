@@ -16,7 +16,7 @@
 {#if removable}
   <button
     type="button"
-    class={['chip', 'removable', checked && 'checked', ipa && 'ipa-text']}
+    class={['chip', 'removable', ipa && 'ipa-text']}
     aria-label={removeLabel ?? label}
     title={removeLabel ?? label}
     {onclick}
@@ -97,30 +97,24 @@
   }
 
   .chip.removable {
-    padding: 0 7px 0 11px;
-    gap: 6px;
+    padding: 0 4px 0 8px;
+    min-width: 40px;
+    height: 32px;
+    gap: 4px;
+    border-radius: var(--radius-sm);
+    border-color: transparent;
+    background: var(--surface-subtle);
+    color: var(--ink-primary);
   }
 
   .chip.removable .chip-sym {
-    font-weight: 600;
+    font-size: 17px;
     line-height: 1;
   }
 
   .remove-badge {
-    display: inline-grid;
-    place-items: center;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1;
+    font: 13px var(--font-ui);
     color: var(--ink-muted);
-    background: color-mix(in srgb, var(--ink-primary) 7%, transparent);
-    transition:
-      background-color var(--dur-micro) ease,
-      color var(--dur-micro) ease;
   }
 
   .chip.removable:hover,
@@ -132,7 +126,6 @@
 
   .chip.removable:hover .remove-badge,
   .chip.removable:focus-visible .remove-badge {
-    background: var(--status-danger);
-    color: #fff;
+    color: var(--status-danger);
   }
 </style>
