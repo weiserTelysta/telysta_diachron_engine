@@ -4,6 +4,7 @@
   import { alignFormalAVsCandidateB } from '../lib/diffAlignment';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
   import type { ProjectEvolutionReport, ProjectEvolutionRow } from '../lib/ipc';
+  import { reviewOrder } from '../lib/evolutionOrder';
   import { paginateItems } from '../lib/lexiconQuery';
 
   export type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
@@ -49,7 +50,7 @@
     if (activeFilter === 'needs_anchor_review') {
       return rows.filter((r) => r.status === 'needs_anchor_review');
     }
-    return rows;
+    return reviewOrder(rows);
   });
 
   const pageSlice = $derived(paginateItems(filteredRows, page, pageSize));
@@ -62,7 +63,7 @@
   });
 
   $effect(() => {
-    if (page > pageSlice.totalPages) {
+    if (report && !loading && !error && page > pageSlice.totalPages) {
       page = pageSlice.totalPages;
     }
   });
@@ -109,19 +110,17 @@
 
 <section class="diff-shell" aria-label={copy.evoTableAria}>
   <div class="diff-top">
-    <div class="diff-heading-row">
-      <h2 class="diff-title">{copy.evoHeading}</h2>
       {#if report && report.retiredExcluded > 0}
         <span class="retired-note">
           {interpolate(copy.evoRetiredExcluded, { n: report.retiredExcluded })}
         </span>
       {/if}
-    </div>
 
     {#if report}
-      <div class="filter-pills" role="tablist">
+      <div class="filter-pills" role="group" aria-label={copy.evoHeading}>
         <button
           type="button"
+          aria-pressed={activeFilter === 'all'}
           class={['filter-pill', activeFilter === 'all' && 'active']}
           onclick={() => setFilter('all')}
         >
@@ -129,6 +128,7 @@
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'changed'}
           class={['filter-pill', activeFilter === 'changed' && 'active']}
           onclick={() => setFilter('changed')}
         >
@@ -136,6 +136,7 @@
         </button>
         <button
           type="button"
+          aria-pressed={activeFilter === 'missing_ipa'}
           class={['filter-pill', activeFilter === 'missing_ipa' && 'active']}
           onclick={() => setFilter('missing_ipa')}
         >
@@ -144,7 +145,8 @@
         {#if (report.needsAnchorReviewCount ?? 0) > 0}
           <button
             type="button"
-            class={['filter-pill', activeFilter === 'needs_anchor_review' && 'active']}
+            aria-pressed={activeFilter === 'needs_anchor_review'}
+          class={['filter-pill', activeFilter === 'needs_anchor_review' && 'active']}
             onclick={() => setFilter('needs_anchor_review')}
           >
             {copy.evoFilterNeedsAnchor} ({report.needsAnchorReviewCount ?? 0})
@@ -162,7 +164,9 @@
     </div>
   {/if}
 
-  {#if loading && !report}
+  {#if error || report?.candidateBError}
+    <!-- An invalid evaluation must never fall through to the empty-lexicon CTA. -->
+  {:else if loading && !report}
     <div class="diff-empty">{copy.evoLoading}</div>
   {:else if !report || report.activeTotal === 0}
     <div class="diff-empty">
@@ -230,7 +234,7 @@
                   {formatSegments(row.formalASegments)}
                 {/if}
               </td>
-              <td class="ipa-cell ipa-text col-b-cell">
+              <td class={['ipa-cell ipa-text', row.differsAVsB && 'col-b-cell']}>
                 {#if row.status === 'missing_ipa'}
                   <span class="muted-cell">—</span>
                 {:else if row.candidateBSegments?.length === 0}
@@ -366,10 +370,6 @@
 
 <style>
   .diff-shell {
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 14px 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -379,21 +379,6 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  .diff-heading-row {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .diff-title {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink-primary);
   }
 
   .retired-note {
@@ -410,9 +395,9 @@
   .filter-pill {
     height: 28px;
     padding: 0 11px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--hairline-strong);
-    background: var(--surface-canvas);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
     color: var(--ink-secondary);
     font-family: var(--font-ui);
     font-size: 12px;
@@ -427,8 +412,7 @@
   }
 
   .filter-pill.active {
-    background: var(--brand-wash);
-    border-color: var(--brand-border);
+    border-color: var(--brand-ink);
     color: var(--brand-ink);
     font-weight: 600;
   }
@@ -452,9 +436,9 @@
   }
 
   .diff-table-wrap {
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
-    overflow-x: auto;
+    border-top: 1px solid var(--hairline-subtle);
+    max-height: max(250px, calc(100dvh - 346px));
+    overflow: auto;
   }
 
   .diff-table {
@@ -464,6 +448,9 @@
   }
 
   .diff-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     text-align: left;
     padding: 9px 12px;
     font-size: 12px;
@@ -483,6 +470,11 @@
     cursor: pointer;
     border-bottom: 1px solid var(--hairline-subtle);
     transition: background-color var(--dur-micro) ease;
+  }
+
+  .diff-row.has-diff {
+    background: color-mix(in srgb, var(--track-compare-bg) 52%, transparent);
+    box-shadow: inset 3px 0 var(--track-compare);
   }
 
   .diff-row:hover {
@@ -538,7 +530,7 @@
 
   .entry-head {
     font-weight: 600;
-    color: var(--brand-ink);
+    color: var(--ink-primary);
   }
 
   .entry-gloss {

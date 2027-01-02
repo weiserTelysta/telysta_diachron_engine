@@ -3,7 +3,7 @@
   import Button from './Button.svelte';
   import ChipToggle from './ChipToggle.svelte';
   import EvolutionDiffTable from './EvolutionDiffTable.svelte';
-  import Icons from './Icons.svelte';
+  import RulePicker from './RulePicker.svelte';
   import RuleProbability from './RuleProbability.svelte';
   import { extraPrimaries } from '../lib/linked';
   import SegmentedControl from './SegmentedControl.svelte';
@@ -119,9 +119,10 @@
   let activePresetId = $state<RulePreset['id'] | null>(null);
   let rawDslInput = $state('');
   let visualModeLocked = $state(false);
-  let refineOpen = $state(false);
+  let tool = $state<'none' | 'conditions' | 'trial' | 'text'>('none');
+  const selectedRule = $derived(activePresetId ?? extraPrimaries.find(p => p.rule === ruleDsl)?.id);
   let pendingSwitchToVisual = $state(false);
-  let showAdvancedDsl = $state(false);
+
   let showTechDetails = $state(false);
   let activeField = $state<'target' | 'replacement'>('target');
   let targetSelection = { start: null as number | null, end: null as number | null };
@@ -133,6 +134,7 @@
   let showApaTutorial = $state(false);
   let isNarrowLayout = $state(false);
   let narrowComposerOpen = $state(false);
+  const showingTrial = $derived(tool === 'trial' && !adoptedRefreshLockRev && (!isNarrowLayout || narrowComposerOpen));
 
   $effect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -201,7 +203,8 @@
     activePresetId = parsed.matchedPresetId;
     // Reveal custom or incomplete input. Recognizing a preset while typing must
     // not collapse the editor or move focus out of the active field.
-    if (!parsed.matchedPresetId && !extraPrimaries.some(p => p.rule === dsl)) refineOpen = true;
+    if (!parsed.matchedPresetId && !extraPrimaries.some(p => p.rule === dsl)
+      && untrack(() => tool) === 'none') tool = 'conditions';
     if (!parsed.visualModeLocked) {
       pendingSwitchToVisual = false;
       // Preserve explicit `literal` kind when author cleared literal input box (`U01`),
@@ -227,7 +230,7 @@
       untrack(() => {
         config.vowels = vowels;
       });
-      showAdvancedDsl = true;
+      tool = 'text';
     }
   });
 
@@ -431,6 +434,10 @@
 
     const seq = ++evalCounter;
     evalLoading = true;
+    // Never label the last successful report as the result of a new draft.
+    projectReport = null;
+    ruleError = null;
+    apaReport = null;
 
     const runEval = async () => {
       try {
@@ -487,43 +494,71 @@
 
 {#snippet composerSection()}
   <section class="composer-card" hidden={isNarrowLayout && !narrowComposerOpen}>
-    <div class="card-header">
-      <div>
-        <h2 class="serif-heading">{copy.presetsLabel}</h2>
-        <p class="card-sub">{copy.rulesSubheading}</p>
+    <div class="rule-toolbar">
+    <div class="composer-heading">
+      <h2 class="serif-heading">{copy.presetsLabel}</h2>
+      {#if isNarrowLayout}
+        <Button size="sm" variant="ghost" onclick={() => narrowComposerOpen = false}>{copy.narrowHideRuleBtn}</Button>
+      {/if}
+    </div>
+    <RulePicker {locale} selectedId={selectedRule} disabled={visualModeLocked}
+      onpick={choice => {
+        if (choice.preset) applyPreset(choice.preset);
+        else emitDraft(choice.rule, ruleVowels, rulePaused);
+      }} />
+    </div>
+    <div class="tool-strip">
+    <div class="editor-tools" role="group" aria-label={copy.presetsLabel}>
+      <button type="button" aria-expanded={tool === 'conditions'} disabled={visualModeLocked}
+        onclick={() => tool = tool === 'conditions' ? 'none' : 'conditions'}>{copy.refinePreset}</button>
+      <button type="button" aria-expanded={tool === 'trial'} disabled={visualModeLocked || !!adoptedRefreshLockRev}
+        onclick={() => tool = tool === 'trial' ? 'none' : 'trial'}>
+        {tool === 'trial' ? copy.returnToProject : copy.probabilityOptions}
+      </button>
+      <button type="button" aria-expanded={tool === 'text'}
+        onclick={() => tool = tool === 'text' ? 'none' : 'text'}>
+        {tool === 'text' ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}
+      </button>
+    </div>
+      <div class="dsl-actions" hidden={showingTrial && draftStatus.state !== 'error'}>
+        <label class="pause-toggle-row">
+          <input type="checkbox" checked={rulePaused} onchange={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)} />
+          {copy.sandboxTempBToggle}
+        </label>
+          {#if draftStatus.state === 'error'}
+            <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
+              {copy.autosaveRetryBtn}
+            </Button>
+          {/if}
+          {#if hasRecoverableDraft}
+            <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
+              {copy.candidateRecoverDraftBtn}
+            </Button>
+          {/if}
+          <span
+            class={[
+              'autosave-hint',
+              draftStatus.state === 'error' && 'autosave-error',
+              draftStatus.state === 'saving' && 'autosave-saving',
+            ]}
+          >
+            {#if draftStatus.state === 'saving'}
+              {copy.autosaveSaving}
+            {:else if draftStatus.state === 'dirty'}
+              {copy.autosaveDirty}
+            {:else if draftStatus.state === 'error'}
+              {copy.autosaveError}
+            {:else}
+              {copy.autosaveIdle}
+            {/if}
+          </span>
+        <Button variant="ghost" size="sm" onclick={onSaveDraftNow}>
+          {copy.wizardSaveDraftBtn}
+        </Button>
       </div>
     </div>
-
-    <div class="preset-grid">
-      {#each RULE_PRESETS as preset}
-        <button
-          type="button"
-          class={['preset-pill', activePresetId === preset.id && 'active']}
-          disabled={visualModeLocked}
-          aria-pressed={activePresetId === preset.id}
-          title={buildDslFromVisual(preset.config)}
-          onclick={() => applyPreset(preset)}
-        >
-          <span>{copy.presets[preset.id]}</span>
-        </button>
-      {/each}
-    </div>
-
-    <div class="preset-picker">
-      <select aria-label={copy.morePresets} disabled={visualModeLocked}
-        value={extraPrimaries.find(p => p.rule === ruleDsl)?.rule ?? ''}
-        onchange={e => emitDraft(e.currentTarget.value, ruleVowels, rulePaused)}>
-        <option value="" disabled>{copy.morePresets}</option>
-        {#each extraPrimaries as p}
-          <option value={p.rule}>{locale === 'zh-CN' ? p.zh : p.en} · {p.sample.replaceAll(' ', '')} → {p.primary.replaceAll(' ', '')}</option>
-        {/each}
-      </select>
-    </div>
-
-    <div class="divider"></div>
-
-    <details class="refine" bind:open={refineOpen}>
-      <summary>{copy.refinePreset}</summary>
+    {#if tool === 'conditions'}
+      <div class="conditions">
       <div class="step-block">
         <div class="step-label">{copy.wizardStepAction}</div>
         <SegmentedControl
@@ -685,61 +720,23 @@
           {/each}
         </div>
       </div>
-    </details>
+      </div>
+    {/if}
 
+    {#if showingTrial && effectiveRuleError}
+      <div role="alert">{copy.projectResults} · {effectiveRuleError}</div>
+    {/if}
     {#key JSON.stringify([projectId, ruleDsl, ruleVowels, rulePaused])}
-      <RuleProbability {locale} currentRule={ruleDsl} vowels={ruleVowels}
+      <RuleProbability {locale} expanded={showingTrial} currentRule={ruleDsl} vowels={ruleVowels}
         blocked={visualModeLocked || visualFieldErrors.length > 0 || rulePaused || config.action === 'insert'} />
     {/key}
 
-    <div class="dsl-footer">
-      <div class="dsl-preview-bar">
-        <div class="dsl-left">
-          <code class="dsl-code">{ruleDsl}</code>
-          <span
-            class={[
-              'autosave-hint',
-              draftStatus.state === 'error' && 'autosave-error',
-              draftStatus.state === 'saving' && 'autosave-saving',
-            ]}
-          >
-            {#if draftStatus.state === 'saving'}
-              {copy.autosaveSaving}
-            {:else if draftStatus.state === 'dirty'}
-              {copy.autosaveDirty}
-            {:else if draftStatus.state === 'error'}
-              {copy.autosaveError}
-            {:else}
-              {copy.autosaveIdle}
-            {/if}
-          </span>
-        </div>
-        <div class="dsl-actions">
-          {#if draftStatus.state === 'error'}
-            <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
-              {copy.autosaveRetryBtn}
-            </Button>
-          {/if}
-          {#if hasRecoverableDraft}
-            <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
-              {copy.candidateRecoverDraftBtn}
-            </Button>
-          {/if}
-          <Button variant="ghost" size="sm" onclick={() => (showAdvancedDsl = !showAdvancedDsl)}>
-            <Icons name="code" size={14} />
-            <span>{showAdvancedDsl ? copy.wizardAdvancedHide : copy.wizardAdvancedToggle}</span>
-          </Button>
-          <Button variant="primary" size="sm" onclick={onSaveDraftNow}>
-            {copy.wizardSaveDraftBtn}
-          </Button>
-        </div>
-      </div>
-
+    <div class="dsl-footer" hidden={showingTrial}>
       {#if visualModeLocked}
         <p class="advanced-limit-note">{copy.draftAdvancedOnlyNote}</p>
       {/if}
 
-      {#if showAdvancedDsl}
+      {#if tool === 'text'}
         <div class="advanced-box">
           <TextInput
             id="raw-dsl-input"
@@ -782,14 +779,6 @@
         </div>
       {/if}
 
-      <div class="pause-toggle-row">
-        <ChipToggle
-          label={copy.sandboxTempBToggle}
-          checked={rulePaused}
-          onclick={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)}
-        />
-      </div>
-
       {#if effectiveRuleError}
         <div class="error-strip" role="alert">
           <StatusBadge tone="danger" label={effectiveRuleError} />
@@ -800,7 +789,7 @@
 {/snippet}
 
 {#snippet reviewAndDiffColumn()}
-  <div class="right-diff-col">
+  <div class="right-diff-col" hidden={showingTrial}>
     <section class={['review-card', candidateDiverged && 'review-diverged']} aria-label={copy.candidateReviewTitle}>
       {#if adoptedRefreshLockRev}
         <div class="candidate-bar">
@@ -817,14 +806,20 @@
       {:else}
         <div class="review-head">
           <div class="review-title-block">
+            <div class="result-heading" aria-live="polite">
+              <h2>{copy.projectResults}</h2>
+              {#if projectReport && !effectiveRuleError && !evalLoading}
+                <strong>{interpolate(copy.projectChanged, { n: projectReport.changedAVsB })}</strong>
+              {/if}
+            </div>
             <div class="review-title-row">
-              <strong>
+              <span>
                 {tempCandidate
                   ? candidateDiverged
                     ? copy.candidateStale
                     : copy.candidateReviewTitle
                   : copy.candidateDraftOnlyTitle}
-              </strong>
+              </span>
               {#if evalLoading}
                 <StatusBadge tone="compare" label={copy.candidateComputing} />
               {:else if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
@@ -837,7 +832,9 @@
                 <StatusBadge tone="ok" label={copy.autosaveIdle} />
               {/if}
             </div>
-            <p class="review-plain-line">{plainRuleSummary}</p>
+            {#if !isNarrowLayout || narrowComposerOpen}
+              <p class="review-plain-line">{plainRuleSummary}</p>
+            {/if}
             {#if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
               <p class="review-diverge-note" role="status">{copy.candidateV3TrialOnlyNotice}</p>
             {/if}
@@ -914,6 +911,25 @@
                 {/if}
               </div>
             {/if}
+            <div class="review-tech-row">
+              <button
+                type="button"
+                class="tech-toggle-btn"
+                onclick={() => (showTechDetails = !showTechDetails)}
+              >
+                {showTechDetails ? copy.candidateTechDetailsHide : copy.candidateTechDetailsToggle}
+              </button>
+              {#if showTechDetails}
+                <div class="tech-meta">
+                  <code>DSL: {ruleDsl}</code>
+                  <code>V: {ruleVowels.join(', ')}</code>
+                  {#if tempCandidate}
+                    <code>B: {tempCandidate.id.slice(0, 12)} · {tempCandidate.digest.slice(0, 10)}</code>
+                    <code>Base: {tempCandidate.baseRevision.slice(0, 12)}</code>
+                  {/if}
+                </div>
+              {/if}
+            </div>
           </div>
 
           <div class="candidate-actions">
@@ -921,7 +937,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={evalLoading || Boolean(effectiveRuleError)}
+                disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
                 onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
               >
                 {copy.candidateStartBtn}
@@ -936,7 +952,7 @@
               <Button
                 variant="primary"
                 size="sm"
-                disabled={evalLoading || Boolean(effectiveRuleError)}
+                disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
                 onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
               >
                 {copy.candidateUpdateAndReviewBtn}
@@ -1024,31 +1040,12 @@
           </div>
         {/if}
 
-        <div class="review-tech-row">
-          <button
-            type="button"
-            class="tech-toggle-btn"
-            onclick={() => (showTechDetails = !showTechDetails)}
-          >
-            {showTechDetails ? copy.candidateTechDetailsHide : copy.candidateTechDetailsToggle}
-          </button>
-          {#if showTechDetails}
-            <div class="tech-meta">
-              <code>DSL: {ruleDsl}</code>
-              <code>V: {ruleVowels.join(', ')}</code>
-              {#if tempCandidate}
-                <code>B: {tempCandidate.id.slice(0, 12)} · {tempCandidate.digest.slice(0, 10)}</code>
-                <code>Base: {tempCandidate.baseRevision.slice(0, 12)}</code>
-              {/if}
-            </div>
-          {/if}
-        </div>
       {/if}
     </section>
 
     <EvolutionDiffTable
       {locale}
-      report={projectReport}
+      report={effectiveRuleError ? null : projectReport}
       loading={evalLoading}
       error={effectiveRuleError}
       bind:activeFilter={evoFilter}
@@ -1174,14 +1171,12 @@
 {/snippet}
 
 <!-- Preserve the same editor instance and its trial across resizes. -->
-<div class={isNarrowLayout ? 'rules-narrow-stack' : 'rules-layout'}>
-  {#if isNarrowLayout}
+<div class="rules-layout">
+  {#if isNarrowLayout && !narrowComposerOpen}
     <section class="narrow-rule-summary">
       <div class="narrow-summary-main">
-        <code class="dsl-code">{ruleDsl}</code>
-        {#if plainRuleSummary !== ruleDsl}
-          <span class="narrow-summary-text">{plainRuleSummary}</span>
-        {/if}
+        <strong>{copy.presetsLabel}</strong>
+        <span class="narrow-summary-text">{plainRuleSummary}</span>
       </div>
       <div class="narrow-summary-actions">
         <StatusBadge
@@ -1214,7 +1209,7 @@
 </div>
 
 <style>
-  .rules-narrow-stack {
+  .rules-layout {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -1227,10 +1222,8 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline-subtle);
   }
 
   .narrow-summary-main {
@@ -1255,27 +1248,30 @@
     gap: 8px;
   }
 
-  .rules-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-    gap: 18px;
-    align-items: start;
-    width: 100%;
-  }
+  .composer-card[hidden], .dsl-actions[hidden] { display: none; }
 
-  .composer-card[hidden] { display: none; }
-
-  .composer-card,
-  .sandbox-card {
+  .composer-card, .sandbox-card {
     min-width: 0;
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-lg);
-    padding: 20px;
-    box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
+    gap: 8px;
+  }
+  .rule-toolbar {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 460px);
+    align-items: center;
     gap: 16px;
+  }
+  .tool-strip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 14px;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+  @container canvas (max-width: 640px) {
+    .rule-toolbar { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   }
 
   .card-header {
@@ -1292,77 +1288,29 @@
     color: var(--ink-primary);
   }
 
-  .card-sub {
-    margin: 0;
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    line-height: 1.55;
+  .composer-heading, .result-heading {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   }
-
-  .preset-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .composer-heading { justify-content: space-between; }
+  .result-heading h2 { margin: 0; font: 600 19px/1.4 var(--font-serif); }
+  .result-heading strong { font-size: 14px; color: var(--brand-ink); }
+  .editor-tools {
+    display: flex; flex-wrap: wrap; gap: 3px 18px; align-items: center;
   }
-
-  .preset-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 11px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--hairline-strong);
-    background: var(--surface-canvas);
-    color: var(--ink-secondary);
-    font-family: var(--font-ui);
-    font-size: 12px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: var(--control-transition);
+  .editor-tools button {
+    border: 0; border-bottom: 2px solid transparent; background: none;
+    font: 500 13px var(--font-ui); color: var(--ink-secondary);
+    min-height: 32px; cursor: pointer; padding: 3px 0;
   }
-
-  .preset-pill:hover {
-    border-color: var(--brand-border);
-    color: var(--brand-ink);
-    background: var(--brand-tint);
+  .editor-tools button:disabled { cursor: not-allowed; color: var(--ink-muted); }
+  .editor-tools button:hover:not(:disabled), .editor-tools button[aria-expanded=true] {
+    color: var(--brand-ink); border-bottom-color: var(--brand-ink);
   }
-
-  .preset-pill.active {
-    background: var(--brand-wash);
-    border-color: var(--brand-ink);
-    color: var(--brand-ink);
+  .conditions { border-bottom: 1px solid var(--hairline-subtle); padding-bottom: 12px; }
+  @container canvas (min-width: 870px) {
+    .conditions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
   }
-
-  .divider {
-    height: 1px;
-    background: var(--hairline-subtle);
-  }
-
-  .preset-picker { position: relative; }
-  .preset-picker select {
-    appearance: none;
-    width: 100%;
-    height: var(--h-control-md);
-    padding: 0 32px 0 10px;
-    font: inherit;
-    background: var(--surface-raised);
-    border: 1px solid var(--hairline-strong);
-    border-radius: var(--radius-sm);
-    color: var(--ink-secondary);
-    cursor: pointer;
-    text-overflow: ellipsis;
-  }
-  .preset-picker::after {
-    content: ''; position: absolute; right: 14px; top: 13px; width: 6px; height: 6px;
-    border: solid var(--brand-ink); border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg); pointer-events: none;
-  }
-
-  .refine summary {
-    color: var(--brand-ink);
-    cursor: pointer;
-    font-weight: 500;
-  }
+  .dsl-footer[hidden], .right-diff-col[hidden] { display: none; }
 
   .step-block {
     margin-top: 14px;
@@ -1428,8 +1376,7 @@
     transition: var(--control-transition);
   }
 
-  .ipa-chip:disabled,
-  .preset-pill:disabled {
+  .ipa-chip:disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
@@ -1534,21 +1481,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--hairline-subtle);
   }
-
-  .dsl-preview-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 10px 12px;
-    background: var(--surface-mat);
-    border: 1px solid var(--hairline-subtle);
-    border-radius: var(--radius-md);
-  }
+  .dsl-footer:empty { display: none; }
 
   .composer-card .step-block :global(.segmented) {
     flex-wrap: wrap;
@@ -1561,23 +1495,6 @@
     justify-content: center;
     min-height: calc(var(--h-control-md) - 8px);
     padding-inline: 8px;
-  }
-
-  .dsl-left {
-    min-width: 0;
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .dsl-code {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--brand-ink);
   }
 
   .autosave-hint {
@@ -1781,10 +1698,15 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 4px;
   }
 
+  .pause-toggle-row input { accent-color: var(--brand-fill); margin: 0; }
   .pause-toggle-row {
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+    margin-right: auto;
+    cursor: pointer;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1817,19 +1739,15 @@
   }
 
   .review-card {
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-strong);
-    border-radius: var(--radius-lg);
-    padding: 10px 14px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    box-shadow: var(--shadow-xs);
+    gap: 4px;
   }
 
   .review-card.review-diverged {
-    border-color: var(--status-warn);
-    background: color-mix(in srgb, var(--status-warn-bg) 42%, var(--surface-elevated));
+    padding: 8px 12px;
+    border-left: 3px solid var(--status-warn);
+    background: var(--status-warn-bg);
   }
 
   .review-head {
@@ -1842,8 +1760,9 @@
 
   .review-title-block {
     display: flex;
-    flex-direction: column;
-    gap: 3px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 14px;
     min-width: min(240px, 100%);
     flex: 1;
   }
@@ -1853,15 +1772,15 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    font-size: 13px;
-    color: var(--ink-primary);
+    font-size: 12px;
+    color: var(--ink-secondary);
   }
 
   .review-plain-line {
     margin: 0;
     overflow-wrap: anywhere;
     font-size: 12.5px;
-    color: var(--brand-ink);
+    color: var(--ink-secondary);
     font-weight: 500;
   }
 
@@ -1880,16 +1799,7 @@
     margin-top: 2px;
   }
 
-  .impact-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px 8px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-canvas);
-    border: 1px solid var(--hairline-subtle);
-    font-size: 11.5px;
-    color: var(--ink-secondary);
-  }
+  .impact-pill { font-size: 12px; color: var(--ink-secondary); }
 
   .impact-pill.muted {
     color: var(--ink-muted);
@@ -1899,8 +1809,8 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    border-top: 1px solid var(--hairline-subtle);
-    padding-top: 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .canon-review-strip {
@@ -1990,15 +1900,4 @@
     color: var(--ink-secondary);
   }
 
-  @container canvas (min-width: 1280px) {
-    .rules-layout {
-      grid-template-columns: minmax(420px, 0.9fr) minmax(0, 1.35fr);
-    }
-  }
-
-  @container canvas (max-width: 920px) {
-    .rules-layout {
-      grid-template-columns: 1fr;
-    }
-  }
 </style>

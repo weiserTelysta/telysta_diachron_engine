@@ -9,16 +9,16 @@
     type Draft, type Scope, type Trace,
   } from '../lib/linked';
 
-  let { locale, vowels, currentRule, blocked }: {
-    locale: UiLocale; vowels: string[]; currentRule: string; blocked: boolean;
+  let { locale, vowels, currentRule, blocked, expanded }: {
+    locale: UiLocale; vowels: string[]; currentRule: string; blocked: boolean; expanded: boolean;
   } = $props();
 
   const t = (zh: string, en: string) => locale === 'zh-CN' ? zh : en;
   // The parent keys this component by project and exact draft. The first rule
   // can only be changed in the main editor.
   const initial = untrack(() => fromPrimary(currentRule));
-  let panel: HTMLDetailsElement;
-  let expanded = $state(false);
+  let panel: HTMLDivElement;
+
   let seed = $state<number | undefined>(42);
   let scope = $state<Scope>('event');
   let savedSamples = $state<string | null>(null);
@@ -97,6 +97,10 @@
       finished = { fingerprint: sent, error };
     } finally {
       busy = false;
+      await tick();
+      if (expanded && sent === fingerprint) {
+        panel?.querySelector<HTMLElement>('.result-count, .trial [role="alert"]')?.scrollIntoView({ block: 'nearest' });
+      }
     }
   }
 </script>
@@ -112,18 +116,16 @@
 {/snippet}
 
 
-<details class="extension" bind:this={panel} bind:open={expanded}>
-  <summary>{t('概率与伴随变化', 'Probability and linked changes')} <small>{t('可选 · 只读试演', 'Optional · trial only')}</small></summary>
+<div class="extension" bind:this={panel} hidden={!expanded}>
   {#if expanded && blocked}
     <p>{t('试演需要启用一条完整的规则。暂不支持插入或并行映射。', 'Enable one complete rule. Insertions and parallel mappings are unsupported.')}</p>
   {:else if expanded}
-  <p>{t('沿用上方主规则。概率由你设定，只用于试演。切换主规则或离开编辑器会清空试演。', 'Uses the rule above. Probabilities are yours and apply only to this trial. Changing the rule or leaving the editor clears it.')}</p>
   <div class="columns">
     <section aria-label={t('演化步骤', 'History steps')}>
       {#each items as { step, example, parts }, i (step.key)}
         <article aria-label={t(`第 ${i + 1} 轮`, `Round ${i + 1}`)}>
           <div class="row">
-            <h3>{t(`第 ${i + 1} 轮`, `Round ${i + 1}`)}</h3>
+            <h3>{t(`第 ${i + 1} 轮`, `Round ${i + 1}`)}{i === 0 ? ' · ' + (example ? t(example.zh, example.en) : currentRule) : ''}</h3>
             {#if i > 0}
               <div class="actions">
                 <Button size="sm" variant="ghost" disabled={i === 1} onclick={() => move(i, -1)}>{t('上移', 'Up')}</Button>
@@ -133,9 +135,7 @@
             {/if}
           </div>
           <div class="row">
-            {#if i === 0}
-              <strong>{example ? t(example.zh, example.en) : currentRule}</strong>
-            {:else}
+            {#if i > 0}
             <div class="picker">
               <select id={`linked-choice-${step.key}`} aria-label={t('选择主变化', 'Choose a primary change')}
                 value={example?.rule ?? ''} onchange={e => choose(step, e.currentTarget.value)}>
@@ -154,22 +154,22 @@
           </div>
           {@render probability(step, 'chance', t('主变化概率', 'Primary probability'))}
           {#if example}
-            <fieldset>
-              <legend>{t('主变化发生时', 'When the primary occurs')}</legend>
-              <label class="choice">
-                <input type="radio" name={`mode-${step.key}`} checked={!step.enabled} onchange={() => step.enabled = false} />
-                {t('仅主变化', 'Primary only')}
-                <span class="ipa-text">{compact(example.sample)} → {compact(example.primary)}</span>
-              </label>
-              {#each companions(step.rule) as option}
-                <label class="choice">
-                  <input type="radio" name={`mode-${step.key}`} checked={step.enabled && option.id === example.id}
-                    onchange={() => { step.output = option.output; step.enabled = true; }} />
-                  {t(option.alsoZh, option.alsoEn)}
-                  <span class="ipa-text">{compact(option.sample)} → {compact(option.joint)}</span>
-                </label>
-              {/each}
-            </fieldset>
+            <label class="companion">
+              {t('伴随变化', 'Companion')}
+              <span class="picker">
+                <select value={step.enabled ? example.id : ''}
+                  onchange={e => {
+                    const picked = companions(step.rule).find(p => p.id === e.currentTarget.value);
+                    step.enabled = !!picked;
+                    if (picked) step.output = picked.output;
+                  }}>
+                  <option value="">{t('仅主变化', 'Primary only')} · {compact(example.sample)} → {compact(example.primary)}</option>
+                  {#each companions(step.rule) as option}
+                    <option value={option.id}>{t(option.alsoZh, option.alsoEn)} · {compact(option.sample)} → {compact(option.joint)}</option>
+                  {/each}
+                </select>
+              </span>
+            </label>
           {:else}
             <p>{t('当前规则暂无匹配的文献示例。可只设主变化概率。', 'No matching evidence example. You can set the primary probability alone.')}</p>
             <label class="toggle">
@@ -180,7 +180,7 @@
           {#if step.enabled}
             {@render probability(step, 'conditional', t('伴随条件概率', 'Conditional probability'))}
           {/if}
-          {#if parts}
+          {#if parts && step.enabled}
             <div class="distribution">
               <div class="bar" aria-hidden="true">
                 <i style:width={parts.linked + '%'}></i><i style:width={parts.primary + '%'}></i>
@@ -192,19 +192,13 @@
               </div>
             </div>
           {/if}
-          {#if example}
-            <div class="source">
-              {#if step.enabled}
-                <p>{t(example.explainZh, example.explainEn)}</p>
-              {/if}
-              <details>
-                <summary>{t('音理依据', 'Evidence')} · {example.source}</summary>
-                <p>{t(example.noteZh, example.noteEn)}</p>
-              </details>
-            </div>
-          {/if}
+          {#if example && step.enabled}<p>{t(example.explainZh, example.explainEn)}</p>{/if}
           <details class="advanced" open={!example && (i > 0 || step.enabled)}>
-            <summary>{t('高级 · 音标与规则', 'Advanced · IPA and rules')}</summary>
+            <summary>{example ? t('音理依据与规则', 'Evidence and rule') : t('自定义规则', 'Custom rule')}</summary>
+            {#if example}
+              <p>{t(example.noteZh, example.noteEn)}</p>
+              <small>{example.source}</small>
+            {/if}
             <label>{t('主变化规则', 'Primary rule')}
               <input id={`linked-rule-${step.key}`} class="ipa-text" spellcheck="false" readonly={i === 0}
                 placeholder="k -> kʲ / * _ i" value={step.rule}
@@ -229,12 +223,12 @@
         <Button size="sm" variant="ghost" disabled={rounds.length >= 8}
           onclick={() => append(true)}>{t('自定义下一轮', 'Custom round')}</Button>
       </div>
-      <p>{t('最多 8 轮，每轮使用上一轮的实际结果。', 'Up to 8 rounds. Each uses the previous result.')}</p>
+
     </section>
 
     <section class="trial" aria-label={t('试演结果', 'Trial result')}>
       <div class="row">
-        <h3>{t('试词', 'Samples')}</h3>
+        <h3>{t('试词结果', 'Sample results')}</h3>
         <Button size="sm" variant="ghost" disabled={!demo} onclick={() => {
           if (customSamples === null) customSamples = savedSamples ?? demo;
           else {
@@ -245,18 +239,21 @@
           {customSamples === null ? t('使用自己的词', 'Use my words') : t('恢复示例', 'Use examples')}
         </Button>
       </div>
+      <p>{t('仅试演，不写入词库。更换主规则或离开音变页会清空。', 'Trial only. Changing the rule or leaving Evolve clears this trial.')}</p>
       {#if customSamples === null}
         <div class="sample-list">
           {#each samples.split('\n') as word}
             <span class="ipa-text">{compact(word)}</span>
           {/each}
         </div>
-        <p>{t('示例随主规则更新。请核对实际匹配范围。', 'Samples follow the rules. Check which words match.')}</p>
+
       {:else}
         <label>{t('每行一词，用空格分音段', 'One per line, space-separated IPA')}
           <textarea rows="3" class="ipa-text" aria-label={t('试词', 'Samples')} spellcheck="false" bind:value={customSamples}></textarea>
         </label>
       {/if}
+      <details class="sampling" open={seed === undefined || prepared.problem === 'seed'}>
+        <summary>{scope === 'site' ? t('逐处抽取', 'Per site') : t('整轮共享', 'Per round')} · {t('种子', 'Seed')} {seed ?? '—'}</summary>
       <div class="row controls">
         <SegmentedControl ariaLabel={t('抽取范围', 'Draw scope')}
           options={[{ value: 'event', label: t('整轮共享', 'Per round') }, { value: 'site', label: t('逐处抽取', 'Per site') }]}
@@ -266,6 +263,7 @@
       <p>{scope === 'event'
         ? t('同一轮的所有匹配处共用一次决定。', 'All matches in a round share one decision.')
         : t('按原词形与本轮位置抽取。相同的试词共享结果。', 'Draw by original form and current offset. Identical forms share results.')}</p>
+      </details>
       <div class="row">
         <Button variant="primary" disabled={busy || !!invalid} onclick={run}>
           {busy ? t('试演中…', 'Running…') : t('试演这段历史', 'Run history')}
@@ -279,7 +277,7 @@
         {#if invalid || result?.error}
           <p class="error">{invalid || result?.error}</p>
         {:else if result?.rows}
-          <h3>{t('演化轨迹', 'History')} · {result.rows.length}</h3>
+          <div class="result-count">{result.rows.filter(row => row.input !== row.steps.at(-1)?.output).length} / {result.rows.length} {t('试词有变化', 'samples changed')}</div>
           {#each result.rows as trace}
             <details>
               <summary><span class="ipa-text">{compact(trace.input)} → {compact(trace.steps.at(-1)?.output || '∅')}</span>
@@ -288,6 +286,7 @@
                   : trace.steps.some(s => s.hits.some(h => h.outcome === 'linked'))
                     ? t('含伴随', 'Linked') : t('看过程', 'Inspect')}</small>
               </summary>
+              <p>{t('抽值 / 阈值，抽值不超过阈值即发生。', 'Draw / threshold. A draw at or below its threshold passes.')}</p>
               {#each trace.steps as round, j}
                 <p>{j + 1} · {round.output || '∅'} <small>#{round.key}</small>
                   {#if !round.hits.length} · {t('未匹配', 'No match')}{/if}
@@ -303,29 +302,32 @@
               {/each}
             </details>
           {/each}
-          <p>{t('展开看抽值 / 阈值。抽值不超过阈值即发生。', 'Expand for draw / threshold. A draw at or below its threshold passes.')}</p>
+
         {:else if finished}
           <p>{t('输入已变，请重新试演。', 'Inputs changed. Run again.')}</p>
+        {:else if !busy}
+          <p>{t('运行后在这里查看每个词的变化。', 'Run the trial to see each outcome here.')}</p>
         {/if}
       </div>
     </section>
   </div>
   {/if}
-</details>
+</div>
 
 <style>
   .extension { padding: 0; border: 0; overflow-wrap: anywhere; container-type: inline-size; }
-  .extension > summary { font-weight: 500; }
-  .extension > summary small { display: inline; color: var(--ink-muted); margin-left: 8px; font-weight: 400; }
+  .result-count { font-weight: 600; color: var(--brand-ink); margin: 12px 0 6px; }
+  .sampling { padding: 4px 0; border: 0; }
+  .sampling .controls { margin: 8px 0; }
+  .sampling summary { color: var(--ink-secondary); font-size: 13px; }
   .extension > p { margin: 8px 0 12px; }
-  .row, .actions, .legend, .controls label { display: flex; align-items: center; gap: 8px; }
+.row, .actions, .legend, .controls label { display: flex; align-items: center; gap: 8px; }
   .row, .legend { justify-content: space-between; }
   .columns {
     display: grid;
-    border: 1px solid var(--hairline-subtle);
-    background: var(--surface-raised); border-radius: var(--radius-md);
+    gap: 16px;
   }
-  section { min-width: 0; padding: 14px; }
+  section { min-width: 0; padding: 10px 0; }
   .trial { background: var(--surface-elevated); border-top: 1px solid var(--hairline-subtle); }
   h3, p { margin: 0; }
   h3 { font-size: 15px; }
@@ -335,7 +337,6 @@
   article + article { padding-top: 16px; border-top: 1px solid var(--hairline-subtle); }
   article > * + *, .trial > * + * { margin-top: 11px; }
   .actions { flex-wrap: wrap; gap: 4px; }
-  .actions + p { margin-top: 8px; }
   .probability { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
   .probability label { display: flex; align-items: center; }
   .probability input[type=number] { width: 66px; height: var(--h-control-sm); }
@@ -343,18 +344,9 @@
     flex: 1; min-width: 45px; height: 26px; padding: 0; margin: 0;
     accent-color: var(--brand-fill); cursor: pointer; border: 0; background: transparent;
   }
-  fieldset { padding: 0; margin: 10px 0 0; min-width: 0; border: none; }
-  legend { padding: 0; font-size: 12px; color: var(--ink-secondary); }
-  .choice {
-    display: flex; gap: 9px; align-items: center; padding: 6px 10px; margin-top: 6px;
-    cursor: pointer; background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle); border-radius: var(--radius-sm);
-  }
-  .choice:has(:checked) { background: var(--brand-tint); color: var(--brand-ink); border-color: var(--brand-border); }
-  .choice input[type=radio] { width: 15px; flex: none; height: 15px; margin: 0; accent-color: var(--brand-fill); }
-  .choice span { margin-left: auto; flex: none; }
+  .companion { grid-template-columns: auto 1fr; align-items: center; gap: 12px; }
   .sample-list { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sample-list span { padding: 3px 12px; border-radius: var(--radius-sm); background: var(--surface-subtle); }
+  .sample-list span { margin-right: 12px; font-size: 18px; }
   .advanced label { margin: 8px 0; }
   label { display: grid; gap: 4px; font-weight: 500; font-size: 12.5px; color: var(--ink-secondary); }
   input, select, textarea {
@@ -394,8 +386,6 @@
   .legend { flex-wrap: wrap; margin-top: 5px; font-variant-numeric: tabular-nums; color: var(--ink-secondary); font-size: 12px; }
   strong { color: var(--brand-ink); }
   .legend span:first-of-type { color: var(--track-compare); }
-  .source { padding-left: 11px; border-left: 2px solid var(--brand-border); }
-  .source > p { font-size: 13px; color: var(--ink-primary); }
   article details { padding: 3px 0; font-size: 12px; border: 0; }
   article details summary { color: var(--ink-secondary); }
   textarea { height: auto; resize: vertical; display: block; }
@@ -407,13 +397,12 @@
   summary small { float: right; line-height: 25px; }
   details p { color: var(--ink-secondary); margin-top: 5px; }
   details p small { display: inline; }
-  details + p { margin-top: 10px; }
   @container (min-width: 735px) {
-    .columns { grid-template-columns: 1.12fr 1fr; }
-    .trial { border-top: 0; border-left: 1px solid var(--hairline-subtle); }
+    .columns { grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.2fr); gap: 24px; }
+    .trial { padding-left: 24px; border-top: 0; border-left: 1px solid var(--hairline-subtle); }
   }
   @container (max-width: 360px) {
     .probability, .row { flex-wrap: wrap; }
-    .choice { flex-wrap: wrap; }
+    .companion { grid-template-columns: 1fr; gap: 4px; }
   }
 </style>
