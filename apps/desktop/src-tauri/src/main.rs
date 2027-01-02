@@ -48,12 +48,33 @@ fn get_reference_catalog() -> ReferenceCatalog {
 }
 
 #[tauri::command]
+fn default_projects_dir(app: tauri::AppHandle) -> Result<String, Diagnostic> {
+    let base = app
+        .path()
+        .document_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| {
+            Diagnostic::error(DiagnosticCode::StorageIoError).with_param("detail", e.to_string())
+        })?;
+    Ok(base.join("Telysta").to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 fn create_project(
     state: tauri::State<'_, AppState>,
     path: String,
     name: String,
     default_lang: String,
 ) -> Result<ProjectSnapshot, Diagnostic> {
+    let p = std::path::Path::new(&path);
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| {
+                Diagnostic::error(DiagnosticCode::StorageIoError)
+                    .with_param("detail", e.to_string())
+            })?;
+        }
+    }
     lock_session(&state)?.create_project(path, name, default_lang)
 }
 
@@ -544,6 +565,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             engine_info,
             get_reference_catalog,
+            default_projects_dir,
             create_project,
             seed_apa_demo,
             seed_long_reach_demo,

@@ -745,9 +745,20 @@ export async function pickOpenProjectPath(title: string): Promise<string | null>
   return typeof chosen === 'string' ? chosen : null;
 }
 
+export async function pickProjectsDirectory(title: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const chosen = await open({
+    title,
+    directory: true,
+    multiple: false,
+  });
+  return typeof chosen === 'string' ? chosen : null;
+}
+
 export const ipc = {
   engineInfo: () => invoke<EngineInfo>('engine_info'),
   getReferenceCatalog: () => invoke<ReferenceCatalog>('get_reference_catalog'),
+  defaultProjectsDir: () => invoke<string>('default_projects_dir'),
   createProject: (path: string, name: string, defaultLang: string) =>
     invoke<ProjectSnapshot>('create_project', { path, name, defaultLang }),
   seedApaDemo: (uiLocale: UiLocale) => invoke<ProjectSnapshot>('seed_apa_demo', { uiLocale }),
