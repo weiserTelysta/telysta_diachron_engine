@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createImeGuard } from '../lib/ime';
   import { tick, untrack } from 'svelte';
   import PhonologyPresetPicker from '../components/PhonologyPresetPicker.svelte';
   import Button from '../components/Button.svelte';
@@ -406,10 +407,27 @@
     Object.entries(phonologyDraft.orthMap).sort((a, b) => a[0].localeCompare(b[0])),
   );
 
+  const orthIme = createImeGuard();
+  const grapheme = $derived(orthGrapheme.trim().toLowerCase());
+  const orthTarget = $derived(orthPhoneme.trim());
+  const orthIssue = $derived(
+    /\s/u.test(grapheme) || /\s/u.test(orthTarget)
+      ? locale === 'zh-CN' ? '每条映射限一个连续拼写和一个音段。' : 'Use one spelling and one segment without spaces.'
+      : orthTarget && !draftActiveSymbols.includes(orthTarget)
+        ? locale === 'zh-CN' ? '请先把目标音段加入音库。' : 'Add the target segment to the inventory first.'
+        : '',
+  );
+
+  function handleOrthKey(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || orthIme.shouldIgnoreEnter(event)) return;
+    event.preventDefault();
+    addOrthMapping();
+  }
+
   function addOrthMapping() {
-    const g = orthGrapheme.trim();
-    const p = orthPhoneme.trim();
-    if (!g || !p) return;
+    const g = grapheme;
+    const p = orthTarget;
+    if (!g || !p || orthIssue || orthIme.isComposing()) return;
     phonologyDraft.orthMap = { ...phonologyDraft.orthMap, [g]: p };
     orthGrapheme = '';
     orthPhoneme = '';
@@ -484,14 +502,13 @@
     } else {
       phonologyDraft.consonants = toggleItem(phonologyDraft.consonants, entry.symbol);
     }
-    if (
-      entry.defaultSpelling &&
-      !phonologyDraft.orthMap[entry.symbol]
-    ) {
-      phonologyDraft.orthMap = {
-        ...phonologyDraft.orthMap,
-        [entry.symbol]: entry.defaultSpelling,
-      };
+    // A catalog suggestion must never replace an author's spelling or reverse its direction.
+    const inventory = isVowel ? phonologyDraft.vowels : phonologyDraft.consonants;
+    const key = entry.defaultSpelling.trim().toLowerCase();
+    if (inventory.includes(entry.symbol) && key && !/\s/u.test(key) &&
+        !Object.hasOwn(phonologyDraft.orthMap, key) &&
+        !Object.values(phonologyDraft.orthMap).includes(entry.symbol)) {
+      phonologyDraft.orthMap = { ...phonologyDraft.orthMap, [key]: entry.symbol };
     }
     phonologyValidationError = null;
   }
@@ -848,26 +865,22 @@
             </div>
           </div>
 
-          <div class="field-block">
-            <div class="orth-head">
-              <span class="block-label">
-                {locale === 'zh-CN'
-                  ? `正字法拼写映射 ${orthEntries.length}`
-                  : `Orthography ${orthEntries.length}`}
-              </span>
-              <div class="orth-presets">
-                <button type="button" class="mini-link" onclick={() => applyQuickRomanization('classical')}>
-                  {locale === 'zh-CN' ? '拉丁式' : 'Latinate'}
+          <details class="orth-editor">
+            <summary class="orth-toggle">
+              {locale === 'zh-CN' ? '正字法映射' : 'Orthography'} · {orthEntries.length}
+            </summary>
+            <div class="orth-presets">
+              <button type="button" class="mini-link" onclick={() => applyQuickRomanization('classical')}>
+                {locale === 'zh-CN' ? '拉丁式' : 'Latinate'}
+              </button>
+              <button type="button" class="mini-link" onclick={() => applyQuickRomanization('elvish')}>
+                {locale === 'zh-CN' ? '精灵式' : 'Elvish'}
+              </button>
+              {#if orthEntries.length > 0}
+                <button type="button" class="mini-link" onclick={() => applyQuickRomanization('direct')}>
+                  {locale === 'zh-CN' ? '清空' : 'Clear'}
                 </button>
-                <button type="button" class="mini-link" onclick={() => applyQuickRomanization('elvish')}>
-                  {locale === 'zh-CN' ? '精灵式' : 'Elvish'}
-                </button>
-                {#if orthEntries.length > 0}
-                  <button type="button" class="mini-link" onclick={() => applyQuickRomanization('direct')}>
-                    {locale === 'zh-CN' ? '清空' : 'Clear'}
-                  </button>
-                {/if}
-              </div>
+              {/if}
             </div>
             {#if orthEntries.length > 0}
               <div class="chip-wrap">
@@ -890,7 +903,9 @@
                 aria-label={locale === 'zh-CN' ? '拼写字母' : 'Grapheme'}
                 placeholder={locale === 'zh-CN' ? '拼写 (如 c / th / ae)' : 'Spelling (c, th, ae)'}
                 bind:value={orthGrapheme}
-                onkeydown={(e) => e.key === 'Enter' && addOrthMapping()}
+                oncompositionstart={orthIme.onCompositionStart}
+                oncompositionend={orthIme.onCompositionEnd}
+                onkeydown={handleOrthKey}
               />
               <span class="orth-arrow" aria-hidden="true">→</span>
               <input
@@ -899,18 +914,25 @@
                 aria-label={locale === 'zh-CN' ? '对应 IPA 音段' : 'Target IPA'}
                 placeholder={locale === 'zh-CN' ? 'IPA (如 k / θ / ɛː)' : 'IPA (k, θ, ɛː)'}
                 bind:value={orthPhoneme}
-                onkeydown={(e) => e.key === 'Enter' && addOrthMapping()}
+                oncompositionstart={orthIme.onCompositionStart}
+                oncompositionend={orthIme.onCompositionEnd}
+                onkeydown={handleOrthKey}
               />
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={!orthGrapheme.trim() || !orthPhoneme.trim()}
+                disabled={!grapheme || !orthTarget || Boolean(orthIssue)}
                 onclick={addOrthMapping}
               >
-                {locale === 'zh-CN' ? '+ 映射' : '+ Map'}
+                {Object.hasOwn(phonologyDraft.orthMap, grapheme)
+                  ? locale === 'zh-CN' ? '替换映射' : 'Replace mapping'
+                  : locale === 'zh-CN' ? '+ 映射' : '+ Map'}
               </Button>
             </div>
-          </div>
+            {#if orthIssue}
+              <span class="recipe-advice" role="status">{orthIssue}</span>
+            {/if}
+          </details>
 
           <div class="two-col-controls">
             <TextInput
@@ -1888,12 +1910,13 @@
     align-items: end;
   }
 
-  .orth-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+  .orth-toggle {
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--ink-secondary);
   }
+
+  .orth-editor > :not(summary) { margin-top: 8px; }
 
   .orth-presets {
     display: inline-flex;

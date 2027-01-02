@@ -8,6 +8,7 @@ import {
   isCandidateBatchStale,
   isPhonologyDraftDirty,
   reconcileExternalPhonology,
+  renderSpellingFromSegments,
 } from './forgeHelpers';
 import type { PhonologyProfile, ScratchpadPreviewReport } from './ipc';
 
@@ -93,4 +94,9 @@ describe('3BR13 · U06 phonology draft isolation & batch provenance, U11 scratch
       }),
     ).toEqual({ spelling: 'Cha Mora', ipa: 't͡ʃ a' });
   });
+});
+
+it('chooses aliases by Rust BTreeMap order regardless of insertion or numeric keys', () => {
+  const map = { k: 'k', c: 'k', '2': 't', '10': 't', '𐀀': 's', 'Ａ': 's' };
+  expect(renderSpellingFromSegments(['k', 't', 's'], map)).toBe('c10Ａ');
 });

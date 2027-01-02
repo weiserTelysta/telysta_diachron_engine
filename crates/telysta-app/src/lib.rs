@@ -2075,6 +2075,35 @@ mod tests {
     }
 
     #[test]
+    fn preset_segments_round_trip_but_digraphs_can_merge_across_boundaries() {
+        let presets = reference_catalog().style_presets;
+        assert_eq!(presets.len(), 5);
+        for preset in presets {
+            let profile = PhonologyProfile {
+                consonants: preset.consonants,
+                vowels: preset.vowels,
+                orthography_map: preset.orthography_map,
+                ..PhonologyProfile::default()
+            };
+            for segment in profile.consonants.iter().chain(&profile.vowels) {
+                let input = std::slice::from_ref(segment);
+                let spelling = profile.render_spelling_from_ipa(input);
+                assert_eq!(
+                    profile.guess_ipa_from_spelling(&spelling),
+                    input,
+                    "{}: {spelling}",
+                    preset.id
+                );
+            }
+            if preset.id == "elvish_flowing" {
+                let spelling = profile.render_spelling_from_ipa(&["t".into(), "h".into()]);
+                assert_eq!(spelling, "th");
+                assert_eq!(profile.guess_ipa_from_spelling(&spelling), ["θ"]);
+            }
+        }
+    }
+
+    #[test]
     fn seed_long_reach_demo_creates_valid_essemu_corpus_and_refuses_overwrite() {
         let dir =
             std::env::temp_dir().join(format!("telysta_long_reach_demo_{}", ProjectId::generate()));
@@ -2091,6 +2120,24 @@ mod tests {
             .any(|o| o.surface == "vela" && o.sense_id.is_some()));
         assert!(snap.phonology.orthography_map.contains_key("ae"));
         assert!(snap.phonology.orthography_map.contains_key("ll"));
+        for (spelling, expected, rendered) in [
+            ("Kaelis", "k ɛː l i s", "caelys"),
+            ("Deanhallia", "d e a n h a ʎ i a", "deanhallya"),
+        ] {
+            let lex = snap
+                .lexemes
+                .iter()
+                .find(|l| l.citation_spelling == spelling)
+                .unwrap();
+            let guessed = snap.phonology.guess_ipa_from_spelling(spelling);
+            assert_eq!(lex.underlying_ipa.as_deref(), Some(expected));
+            assert_eq!(guessed.join(" "), expected);
+            assert_eq!(snap.phonology.render_spelling_from_ipa(&guessed), rendered);
+            assert_eq!(snap.phonology.guess_ipa_from_spelling(rendered), guessed);
+        }
+        for p in snap.phonology.orthography_map.values() {
+            assert!(snap.phonology.consonants.contains(p) || snap.phonology.vowels.contains(p));
+        }
         assert_eq!(snap.stage_rules.len(), 1);
         assert_eq!(snap.stage_rules[0].rule_source, "p,t,k -> b,d,g / V _ V");
         assert_eq!(

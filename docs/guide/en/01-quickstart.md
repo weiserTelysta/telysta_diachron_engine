@@ -28,6 +28,8 @@ Select **Texts** in the left studio sidebar (Camellia III.10 warm porcelain work
 
 ## 3. Forge, Lexicon & Evolve: Roots, Scratchpad, Session Drafts & the `Apa` Rule
 
+Expand **Orthography** to edit spellings. New keys use lowercase and target one inventory segment. The IPA chart fills missing spellings. Quick presets replace the draft map. Rendering suggests a spelling and can lose contrasts. In the Elvish preset, /t h/ and /θ/ can both yield th. Keep authored IPA and proper names.
+
 If a root adoption receipt is missing, check the receipt or use **Retry Same Request**. Retrying sends the original request even after paging.
 
 Choose a fixed syllable count or range in **Forge**. Open **Phonotactics & weights** for the sample recipe. On narrow screens use **Edit phonology**. Lexicon search shows matches and total entries. Clear an empty search or retry a failed query. Evolve places changed words first. Filtering and paging affect only the view.

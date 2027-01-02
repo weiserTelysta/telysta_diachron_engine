@@ -326,6 +326,19 @@ export function isCandidateBatchStale(
   return null;
 }
 
+// Compare Unicode scalar values as Rust BTreeMap<String, _> does, independent of UI locale.
+function precedes(left: string, right: string): boolean {
+  let offset = 0;
+  for (const ch of left) {
+    const a = ch.codePointAt(0)!;
+    const b = right.codePointAt(offset);
+    if (b === undefined) return false;
+    if (a !== b) return a < b;
+    offset += ch.length;
+  }
+  return offset < right.length;
+}
+
 /** Render a default orthography spelling from IPA segments using the project's orthographyMap. */
 export function renderSpellingFromSegments(
   segments: string[],
@@ -333,10 +346,9 @@ export function renderSpellingFromSegments(
 ): string {
   const reverse = new Map<string, string>();
   for (const [grapheme, phoneme] of Object.entries(orthographyMap)) {
-    const p = phoneme.trim();
-    const g = grapheme.trim();
-    if (p && g && !reverse.has(p)) {
-      reverse.set(p, g);
+    const previous = reverse.get(phoneme);
+    if (previous === undefined || precedes(grapheme, previous)) {
+      reverse.set(phoneme, grapheme);
     }
   }
   return segments.map((s) => reverse.get(s) ?? s).join('');
