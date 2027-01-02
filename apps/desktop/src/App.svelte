@@ -1088,7 +1088,7 @@
       try {
         busy = true;
         notice = null;
-        const snap = await ipc.seedApaDemo(locale);
+        const snap = await ipc.seedLongReachDemo(locale);
         await applySnapshot(snap);
         if (snap.occurrences[0]) {
           selectOccurrence(snap.occurrences[0]);

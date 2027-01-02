@@ -25,6 +25,7 @@ use telysta_core::morphology::{
 use telysta_core::phonology::{
     generate_roots_checked, search_lexemes, validate_root_generation_request, LexiconSearchMode,
     PhonologyProfile, RootGenerationReport, RootGenerationRequest, RootGenerationStatus,
+    SegmentationMode,
 };
 use telysta_core::sound_change::apply_diachronic_chain;
 use telysta_data::{CoreConcept, IpaReferenceEntry, PhonologyStylePreset};
@@ -457,6 +458,469 @@ impl AppSession {
             ],
         })?;
         store.save_draft("rule_draft", "p -> b / V _ V")?;
+
+        self.activate_store(store)
+    }
+
+    /// Create a fresh `.telysta` project pre-seeded with the *Long-Reach Chronicles* (《龙冠枯荣》
+    /// Essemu Common Tongue) bilingual showcase: canonical cities (`Antheris`, `Lythara`,
+    /// `Svelarnth`, `Deanhallia`, `Kaelis`, `Valmira`, `Serindor`, `Morisa`, `Peretir`),
+    /// Imperial Latinate phonology, Formal A intervocalic stop voicing (`p,t,k -> b,d,g / V _ V`),
+    /// single-segment editable draft (`s -> z / V _ V`) for immediate visual + companion trial
+    /// readiness and dual attribution, conservative spelling Canon, and travelogue prose.
+    pub fn seed_long_reach_demo(
+        &mut self,
+        path: impl AsRef<Path>,
+        ui_locale: &str,
+    ) -> Result<ProjectSnapshot, Diagnostic> {
+        self.close_project()?;
+        let path_ref = path.as_ref();
+
+        let is_en = ui_locale.starts_with("en");
+        let default_lang = if is_en { "en" } else { "zh-CN" };
+        let project_name = if is_en {
+            "Long-Reach Chronicles · Essemu Common"
+        } else {
+            "长域纪年 · 埃瑟穆通用语"
+        };
+
+        let mut store = ProjectStore::create(path_ref, project_name, default_lang)?;
+        let rev0 = store.current_revision()?;
+
+        let mut orthography_map = BTreeMap::new();
+        orthography_map.insert("th".into(), "θ".into());
+        orthography_map.insert("y".into(), "i".into());
+
+        let phonology = PhonologyProfile {
+            consonants: [
+                "p", "t", "k", "b", "d", "g", "f", "v", "s", "z", "θ", "l", "r", "m", "n", "h",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
+            vowels: ["a", "e", "i", "o", "u"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            syllable_templates: ["CV", "CVC", "V", "VC", "CCV"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            forbidden_sequences: vec!["pp".into(), "tt".into(), "kk".into()],
+            forbid_identical_adjacent: true,
+            orthography_map,
+            segmentation_mode: SegmentationMode::GreedyLongestFirst,
+            word_shape_v2: None,
+        };
+
+        let doc_id = DocumentId::generate();
+        let blk_north = BlockId::generate();
+        let blk_river = BlockId::generate();
+        let blk_plateau = BlockId::generate();
+        let blk_gaz = BlockId::generate();
+
+        let mut doc_titles = BTreeMap::new();
+        doc_titles.insert("zh-CN".into(), "双海纪行 · 埃瑟穆诸城".into());
+        doc_titles.insert("en".into(), "Chronicle of Two Seas · Essemu Cities".into());
+
+        let text_north = if is_en {
+            "Following the Morisa highway northward across a high pata of the Peretir spurs, the iron-oath fortress of Antheris rises above its hematite terraces."
+        } else {
+            "沿着 Morisa 大道北行，翻越 Peretir 余脉的 pata 栈道，铁誓城 Antheris 巍然立于赤铁矿台地之上。"
+        };
+        let text_river = if is_en {
+            "Southward in the wooded marshes, Lythara weaves covered timber arcades along every canal; beyond the northwestern mountains, caravans (vasa) still call the windward port Svelarnth by its older northern name."
+        } else {
+            "南下花林泽，林歌城 Lythara 的遮雨长廊沿河网蜿蜒；而在西北群山背侧，往来 vasa 商队仍沿用旧日港名唤作盈风城 Svelarnth。"
+        };
+        let text_plateau = if is_en {
+            "Wrapped in a travel kapa beside a saka milestone, the scholar looks from Serindor toward the obsidian spires of Kaelis, recording how forms shift across the vela."
+        } else {
+            "旅人披着 kapa 驻足于官道 saka 界碑前，遥望圣廷 Serindor 与龙脊高原上的黑廷 Kaelis，记下诸城名号在 vela 经纬间的流转。"
+        };
+        let text_gaz = if is_en {
+            "Antheris — Northern March capital (Iron-Oath Citadel; treaty spelling fixed on imperial maps)"
+        } else {
+            "Antheris — 北边境督辖地首府（铁誓城 · 诸邦条约与官图保守拼写已定）"
+        };
+
+        let mut mutations: Vec<Mutation> = vec![
+            Mutation::UpsertPhonology(phonology),
+            Mutation::UpsertDocument(Document {
+                id: doc_id.clone(),
+                titles: doc_titles,
+                default_lang: default_lang.into(),
+            }),
+            Mutation::UpsertBlock(DocumentBlock {
+                id: blk_north.clone(),
+                document_id: doc_id.clone(),
+                position: 0,
+                kind: BlockKind::Paragraph,
+                raw_text: text_north.into(),
+                lang_tag: default_lang.into(),
+            }),
+            Mutation::UpsertBlock(DocumentBlock {
+                id: blk_river.clone(),
+                document_id: doc_id.clone(),
+                position: 1,
+                kind: BlockKind::Paragraph,
+                raw_text: text_river.into(),
+                lang_tag: default_lang.into(),
+            }),
+            Mutation::UpsertBlock(DocumentBlock {
+                id: blk_plateau.clone(),
+                document_id: doc_id.clone(),
+                position: 2,
+                kind: BlockKind::Paragraph,
+                raw_text: text_plateau.into(),
+                lang_tag: default_lang.into(),
+            }),
+            Mutation::UpsertBlock(DocumentBlock {
+                id: blk_gaz.clone(),
+                document_id: doc_id,
+                position: 3,
+                kind: BlockKind::GazetteerRow,
+                raw_text: text_gaz.into(),
+                lang_tag: default_lang.into(),
+            }),
+        ];
+
+        // Helper to push a Place referent cleanly
+        let mut make_place = |zh: &str, en: &str| -> ReferentId {
+            let id = ReferentId::generate();
+            let mut labels = BTreeMap::new();
+            labels.insert("zh-CN".into(), zh.into());
+            labels.insert("en".into(), en.into());
+            mutations.push(Mutation::UpsertReferent(Referent {
+                id: id.clone(),
+                kind: ReferentKind::Place,
+                labels,
+                private_note: None,
+            }));
+            id
+        };
+
+        let ref_antheris = make_place("铁誓城·安瑟瑞斯", "Antheris (Iron-Oath Citadel)");
+        let ref_lythara = make_place("林歌城·莉瑟莱", "Lythara (Forest-Song City)");
+        let ref_svelarnth = make_place("盈风城·斯维兰", "Svelarnth (Windward Port)");
+        let ref_morisa = make_place("茉瑞莎大道", "Morisa Imperial Highway");
+        let ref_peretir = make_place("佩雷蒂尔山脉", "Peretir Mountain Range");
+
+        // Helper to push a single-sense lexeme cleanly
+        let mut add_lex = |spelling: &str,
+                           ipa: &str,
+                           pos: &str,
+                           zh: &str,
+                           en: &str,
+                           register: Option<&str>,
+                           note: Option<&str>|
+         -> LexemeId {
+            let id = LexemeId::generate();
+            let mut glosses = BTreeMap::new();
+            glosses.insert("zh-CN".into(), zh.into());
+            glosses.insert("en".into(), en.into());
+            mutations.push(Mutation::UpsertLexeme(Lexeme {
+                id: id.clone(),
+                citation_spelling: spelling.into(),
+                underlying_ipa: Some(ipa.into()),
+                pos: Some(pos.into()),
+                retired: false,
+                private_note: None,
+            }));
+            mutations.push(Mutation::UpsertSense(Sense {
+                id: SenseId::generate(),
+                lexeme_id: id.clone(),
+                glosses,
+                register: register.map(str::to_string),
+                semantic_note: note.map(str::to_string),
+                retired: false,
+            }));
+            id
+        };
+
+        let lex_antheris = add_lex(
+            "Antheris",
+            "a n θ e r i s",
+            "proper_noun",
+            "铁誓城·安瑟瑞斯",
+            "Antheris, Iron-Oath Citadel",
+            Some("formal"),
+            Some("北边境赤铁矿要塞，条约与地图保留保守拼写 ⟨Antheris⟩ / Northern hematite citadel with fixed treaty spelling"),
+        );
+        let lex_lythara = add_lex(
+            "Lythara",
+            "l i θ a r a",
+            "proper_noun",
+            "林歌城·莉瑟莱",
+            "Lythara, Forest-Song City",
+            Some("literary"),
+            Some("花林泽水城，保守历史拼写以 ⟨y⟩ 记 /i/ / Canal city; conservative orthography writes ⟨y⟩ for /i/"),
+        );
+        let lex_svelarnth = add_lex(
+            "Svelarnth",
+            "s v e l a r n θ",
+            "proper_noun",
+            "盈风城·斯维兰",
+            "Svelarnth, Windward Port",
+            Some("loan"),
+            Some("洛兰西北商港，帝政末期并入，保留外源三辅音尾 -rnθ（超出基础 CV/CVC/CCV 模板） / Late northern port loan retaining -rnθ coda"),
+        );
+        let _lex_deanhallia = add_lex(
+            "Deanhallia",
+            "d e a n h a l i a",
+            "proper_noun",
+            "登霍尔·德安霍拉",
+            "Deanhallia, Sun-River Delta Port",
+            Some("formal"),
+            None,
+        );
+        let _lex_kaelis = add_lex(
+            "Kaelis",
+            "k a e l i s",
+            "proper_noun",
+            "黑廷·卡埃利斯",
+            "Kaelis, Obsidian Plateau Capital",
+            Some("formal"),
+            Some("菲洛林龙脊高原黑曜石之城 / Obsidian capital on the Dragonspine plateau"),
+        );
+        let _lex_valmira = add_lex(
+            "Valmira",
+            "v a l m i r a",
+            "proper_noun",
+            "凯旋城·瓦尔米拉",
+            "Valmira, Ginovar Pass Fortress",
+            Some("formal"),
+            None,
+        );
+        let _lex_serindor = add_lex(
+            "Serindor",
+            "s e r i n d o r",
+            "proper_noun",
+            "圣廷·瑟琳铎",
+            "Serindor, Heart of Spebia",
+            Some("formal"),
+            Some("斯佩比亚大公领地政治中心与茉瑞莎路网中枢 / Political heart of Spebia and hub of the Morisa road network"),
+        );
+        let lex_morisa = add_lex(
+            "Morisa",
+            "m o r i s a",
+            "proper_noun",
+            "茉瑞莎大道",
+            "Morisa Imperial Road",
+            Some("formal"),
+            Some("贯穿埃瑟穆诸领地的军商路网；元音间擦音浊化可演变为 /moriza/（受前接 /r/ 制约不急于 R 化） / Imperial road network; voices smoothly to /moriza/ without r-dissimilation conflict"),
+        );
+        let lex_peretir = add_lex(
+            "Peretir",
+            "p e r e t i r",
+            "proper_noun",
+            "佩雷蒂尔山脉",
+            "Peretir Snow-Peak Range",
+            Some("formal"),
+            Some("阻隔东西的雪峰山脉；经元音间浊化自然演变为 /peredir/，呼应古今双译「佩雷蒂尔 / 佩雷迪尔」 / Snow-peak barrier; voices naturally to /peredir/"),
+        );
+        let lex_pata = add_lex(
+            "pata",
+            "p a t a",
+            "noun",
+            "山隘栈道；渡口",
+            "mountain pass, causeway",
+            Some("common"),
+            Some("古旅人常用词，元音间 t 浊化得 /pada/ / Old traveler root voicing to /pada/"),
+        );
+        let _lex_kapa = add_lex(
+            "kapa",
+            "k a p a",
+            "noun",
+            "旅人斗篷；行囊",
+            "traveler's cloak, mantle",
+            Some("common"),
+            None,
+        );
+        let _lex_saka = add_lex(
+            "saka",
+            "s a k a",
+            "noun",
+            "官道驿站；界碑",
+            "waystation, milestone",
+            Some("common"),
+            None,
+        );
+        let lex_vasa = add_lex(
+            "vasa",
+            "v a s a",
+            "noun",
+            "商队；长途行旅",
+            "caravan, overland voyage",
+            Some("common"),
+            Some("无前接 /r/，既可经元音间浊化得 /vaza/，也可验证元音间 R 化得 /vara/ / Clean test root for intervocalic s-voicing or rhotacism"),
+        );
+
+        // Multi-sense word `vela` (loom weft vs. sail)
+        let lex_vela = LexemeId::generate();
+        let mut gloss_vela_loom = BTreeMap::new();
+        gloss_vela_loom.insert("zh-CN".into(), "织域经纬；显相之网".into());
+        gloss_vela_loom.insert("en".into(), "warp and weft of the Loom".into());
+        let mut gloss_vela_sail = BTreeMap::new();
+        gloss_vela_sail.insert("zh-CN".into(), "海船航帆".into());
+        gloss_vela_sail.insert("en".into(), "ship sail, canvas".into());
+        mutations.push(Mutation::UpsertLexeme(Lexeme {
+            id: lex_vela.clone(),
+            citation_spelling: "vela".into(),
+            underlying_ipa: Some("v e l a".into()),
+            pos: Some("noun".into()),
+            retired: false,
+            private_note: None,
+        }));
+        mutations.push(Mutation::UpsertSense(Sense {
+            id: SenseId::generate(),
+            lexeme_id: lex_vela.clone(),
+            glosses: gloss_vela_loom,
+            register: Some("archaic".into()),
+            semantic_note: Some(
+                "源自古灵学者对织域秩序的隐喻 / Metaphor from ancient scholars of the Loom".into(),
+            ),
+            retired: false,
+        }));
+        mutations.push(Mutation::UpsertSense(Sense {
+            id: SenseId::generate(),
+            lexeme_id: lex_vela,
+            glosses: gloss_vela_sail,
+            register: Some("common".into()),
+            semantic_note: Some("双海商船引申义 / Maritime extension across the Two Seas".into()),
+            retired: false,
+        }));
+
+        // Inline occurrences in the 3 travelogue paragraphs + gazetteer
+        let mut bind_occ = |block_id: &BlockId,
+                            text: &str,
+                            surface: &str,
+                            lex_id: Option<LexemeId>,
+                            ref_id: Option<ReferentId>|
+         -> OccurrenceId {
+            let occ_id = OccurrenceId::generate();
+            let (s, e) = find_char_span(text, surface, 0);
+            mutations.push(Mutation::UpsertOccurrence(Occurrence {
+                id: occ_id.clone(),
+                block_id: block_id.clone(),
+                surface: surface.into(),
+                char_start: s,
+                char_end: e,
+                spelling_confirmed: true,
+                lexeme_id: lex_id,
+                sense_id: None,
+                referent_id: ref_id,
+                needs_review: false,
+            }));
+            occ_id
+        };
+
+        let _occ_morisa = bind_occ(
+            &blk_north,
+            text_north,
+            "Morisa",
+            Some(lex_morisa),
+            Some(ref_morisa),
+        );
+        let occ_peretir = bind_occ(
+            &blk_north,
+            text_north,
+            "Peretir",
+            Some(lex_peretir),
+            Some(ref_peretir),
+        );
+        let _occ_pata = bind_occ(&blk_north, text_north, "pata", Some(lex_pata), None);
+        let occ_antheris = bind_occ(
+            &blk_north,
+            text_north,
+            "Antheris",
+            Some(lex_antheris.clone()),
+            Some(ref_antheris.clone()),
+        );
+        let _occ_lythara = bind_occ(
+            &blk_river,
+            text_river,
+            "Lythara",
+            Some(lex_lythara),
+            Some(ref_lythara),
+        );
+        let _occ_vasa = bind_occ(&blk_river, text_river, "vasa", Some(lex_vasa), None);
+        let _occ_svelarnth = bind_occ(
+            &blk_river,
+            text_river,
+            "Svelarnth",
+            Some(lex_svelarnth),
+            Some(ref_svelarnth),
+        );
+        let _occ_antheris_gaz = bind_occ(
+            &blk_gaz,
+            text_gaz,
+            "Antheris",
+            Some(lex_antheris),
+            Some(ref_antheris),
+        );
+
+        // Formal A: Natural-class intervocalic stop voicing (`Peretir -> /peredir/`, `pata -> /pada/`)
+        mutations.push(Mutation::UpsertStageRule(PersistedRuleConfig {
+            id: RuleId::new("rul_primary").unwrap(),
+            label: if is_en {
+                "Intervocalic stop voicing (series)".into()
+            } else {
+                "元音间清塞音浊化（系列）".into()
+            },
+            rule_source: "p,t,k -> b,d,g / V _ V".into(),
+            vowels: vec!["a".into(), "e".into(), "i".into(), "o".into(), "u".into()],
+            active: true,
+        }));
+
+        // Conservative spelling Canon on `Antheris` + Watched Passages
+        mutations.push(Mutation::UpsertCanonRule(PersistedCanonRule {
+            id: ConstraintId::generate(),
+            occurrence_id: occ_antheris.clone(),
+            attribute: FormAttribute::Spelling,
+            expected_text: "Antheris".into(),
+        }));
+        mutations.push(Mutation::UpsertWatchedPassage(WatchedPassage {
+            id: WatchId::generate(),
+            occurrence_id: occ_peretir,
+            label: if is_en {
+                "Peretir Range pronunciation".into()
+            } else {
+                "佩雷蒂尔山脉读音".into()
+            },
+            watch_spelling: false,
+            watch_pronunciation: true,
+            watch_referent: false,
+            baseline_spelling: "Peretir".into(),
+            baseline_pronunciation: Some("p e r e d i r".into()),
+            baseline_referent_id: None,
+        }));
+        mutations.push(Mutation::UpsertWatchedPassage(WatchedPassage {
+            id: WatchId::generate(),
+            occurrence_id: occ_antheris,
+            label: if is_en {
+                "Citadel ⟨Antheris⟩ spelling".into()
+            } else {
+                "铁誓城 ⟨Antheris⟩ 拼写".into()
+            },
+            watch_spelling: true,
+            watch_pronunciation: false,
+            watch_referent: false,
+            baseline_spelling: "Antheris".into(),
+            baseline_pronunciation: None,
+            baseline_referent_id: None,
+        }));
+
+        store.commit_operation(CommitRequest {
+            operation_id: OperationId::generate(),
+            expected_revision: rev0,
+            summary: "seed Long-Reach Chronicles (Essemu Common) demo".into(),
+            mutations,
+        })?;
+        // Single-segment initial draft (`s -> z / V _ V`) keeps visual editor & companion trials
+        // immediately unlocked while showcasing BOTH direct rule hits (`Morisa`, `vasa`) and
+        // replaced-rule diffs (`Peretir`, `pata`, `kapa`, `saka`) on first open!
+        store.save_draft("rule_draft", "s -> z / V _ V")?;
 
         self.activate_store(store)
     }
@@ -1554,6 +2018,72 @@ mod tests {
         assert_eq!(session.snapshot().unwrap().lexemes.len(), 0);
 
         session.close_project().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn seed_long_reach_demo_creates_valid_essemu_corpus_and_refuses_overwrite() {
+        let dir =
+            std::env::temp_dir().join(format!("telysta_long_reach_demo_{}", ProjectId::generate()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("long_reach.telysta");
+        let mut session = AppSession::default();
+        let snap = session.seed_long_reach_demo(&path, "zh-CN").unwrap();
+        assert_eq!(snap.lexemes.len(), 14);
+        assert_eq!(snap.blocks.len(), 4);
+        assert_eq!(snap.stage_rules.len(), 1);
+        assert_eq!(snap.stage_rules[0].rule_source, "p,t,k -> b,d,g / V _ V");
+        assert_eq!(
+            snap.drafts
+                .iter()
+                .find(|d| d.key == "rule_draft")
+                .map(|d| d.content.as_str()),
+            Some("s -> z / V _ V")
+        );
+
+        // Evaluate initial draft (`s -> z / V _ V`) against Formal A (`p,t,k -> b,d,g / V _ V`):
+        // - `Peretir` is `/peredir/` in A and `/peretir/` in B (replaced-rule diff, not direct hit)
+        // - `Morisa` is `/morisa/` in A and `/moriza/` in B (direct rule hit!)
+        let evo = session
+            .evaluate_project_evolution(Some(&CandidateRuleOverride {
+                rule_source: "s -> z / V _ V".into(),
+                vowels: vec!["a".into(), "e".into(), "i".into(), "o".into(), "u".into()],
+                paused: false,
+            }))
+            .unwrap();
+        assert!(!evo.is_apa_demo);
+        let peretir = evo
+            .rows
+            .iter()
+            .find(|r| r.citation_spelling == "Peretir")
+            .unwrap();
+        assert_eq!(
+            peretir.formal_a_segments.as_deref(),
+            Some(&["p", "e", "r", "e", "d", "i", "r"].map(str::to_string)[..])
+        );
+        assert_eq!(
+            peretir.candidate_b_segments.as_deref(),
+            Some(&["p", "e", "r", "e", "t", "i", "r"].map(str::to_string)[..])
+        );
+        assert!(peretir.differs_a_vs_b);
+        assert!(peretir.changed_indices_b.is_empty());
+
+        let morisa = evo
+            .rows
+            .iter()
+            .find(|r| r.citation_spelling == "Morisa")
+            .unwrap();
+        assert_eq!(
+            morisa.candidate_b_segments.as_deref(),
+            Some(&["m", "o", "r", "i", "z", "a"].map(str::to_string)[..])
+        );
+        assert!(morisa.differs_a_vs_b);
+        assert!(!morisa.changed_indices_b.is_empty());
+
+        // Refuses to overwrite existing file
+        session.close_project().unwrap();
+        let err = session.seed_long_reach_demo(&path, "zh-CN").unwrap_err();
+        assert_eq!(err.code, DiagnosticCode::InvalidInput);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -751,6 +751,8 @@ export const ipc = {
   createProject: (path: string, name: string, defaultLang: string) =>
     invoke<ProjectSnapshot>('create_project', { path, name, defaultLang }),
   seedApaDemo: (uiLocale: UiLocale) => invoke<ProjectSnapshot>('seed_apa_demo', { uiLocale }),
+  seedLongReachDemo: (uiLocale: UiLocale) =>
+    invoke<ProjectSnapshot>('seed_long_reach_demo', { uiLocale }),
   openProject: (path: string) => invoke<ProjectSnapshot>('open_project', { path }),
   getSnapshot: () => invoke<ProjectSnapshot>('get_snapshot'),
   saveDraft: (

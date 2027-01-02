@@ -68,6 +68,18 @@ fn seed_apa_demo(
 }
 
 #[tauri::command]
+fn seed_long_reach_demo(
+    state: tauri::State<'_, AppState>,
+    ui_locale: String,
+) -> Result<ProjectSnapshot, Diagnostic> {
+    let demo_path = std::env::temp_dir().join(format!(
+        "telysta_long_reach_{}.telysta",
+        ProjectId::generate()
+    ));
+    lock_session(&state)?.seed_long_reach_demo(demo_path, &ui_locale)
+}
+
+#[tauri::command]
 fn open_project(
     state: tauri::State<'_, AppState>,
     path: String,
@@ -534,6 +546,7 @@ fn main() {
             get_reference_catalog,
             create_project,
             seed_apa_demo,
+            seed_long_reach_demo,
             open_project,
             get_snapshot,
             save_draft,

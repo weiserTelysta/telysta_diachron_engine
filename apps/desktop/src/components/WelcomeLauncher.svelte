@@ -30,7 +30,7 @@
   let showManual = $state(false);
 
   const effectiveName = $derived(
-    projectName.trim() || (locale === 'zh-CN' ? '阿帕编年' : 'Apa Chronicle'),
+    projectName.trim() || (locale === 'zh-CN' ? '长域纪年' : 'Long-Reach Chronicle'),
   );
 </script>
 

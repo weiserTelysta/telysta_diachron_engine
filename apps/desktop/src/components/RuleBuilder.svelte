@@ -51,8 +51,7 @@
     type VisualRuleConfig,
   } from '../lib/ruleBuilder';
 
-  type EvolutionStep = 'configure' | 'results' | 'review';
-  type ConfigureTool = 'conditions' | 'trial' | 'text';
+  type PanelTab = 'config' | 'review';
 
   interface Props {
     locale: UiLocale;
@@ -123,12 +122,29 @@
 
   const copy = $derived(t(locale));
 
-  // Non-blocking 3-step process state (`UX04`)
-  let activeStep = $state<EvolutionStep>(
-    untrack(() => (adoptedRefreshLockRev ? 'review' : 'configure')),
-  );
-  let configTool = $state<ConfigureTool>('conditions');
+  // Figma / Linear workbench state: full-height main diff table + fixed-width collapsible right panel
+  let panelTab = $state<PanelTab>(untrack(() => (adoptedRefreshLockRev ? 'review' : 'config')));
+  let panelOpenWide = $state(true);
+  let narrowDrawerOpen = $state(false);
+  let isCompactCanvas = $state(false);
+  let showTrial = $state(false);
+  let showRawDsl = $state(false);
   let showIpaDrawer = $state(false);
+
+  $effect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    // Dock side-by-side at >= 1180px window (~960px+ canvas); use clean overlay drawer on narrower windows
+    const mq = window.matchMedia('(max-width: 1179px)');
+    const sync = () => {
+      isCompactCanvas = mq.matches;
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  });
+
+  const panelVisible = $derived(isCompactCanvas ? narrowDrawerOpen : panelOpenWide);
+  const showingTrial = $derived(showTrial && !adoptedRefreshLockRev);
 
   // Visual state synchronized losslessly from session-lived `ruleDsl` + `ruleVowels` (`3B02`).
   let config = $state<VisualRuleConfig>({
@@ -197,10 +213,6 @@
   let extraPronCanon = $state(false);
   let showApaTutorial = $state(false);
 
-  const showingTrial = $derived(
-    activeStep === 'configure' && configTool === 'trial' && !adoptedRefreshLockRev,
-  );
-
   let projectReport = $state<ProjectEvolutionReport | null>(null);
   let evalLoading = $state(false);
   let apaReport = $state<ApaSandboxReport | null>(null);
@@ -219,10 +231,12 @@
     }
   });
 
-  // If adopt refresh lock appears, ensure user sees Step 3 immediately
   $effect(() => {
     if (adoptedRefreshLockRev) {
-      activeStep = 'review';
+      panelTab = 'review';
+      showTrial = false;
+      if (isCompactCanvas) narrowDrawerOpen = true;
+      else panelOpenWide = true;
     }
   });
 
@@ -304,7 +318,7 @@
   const candidateDiverged = $derived(Boolean(tempCandidate && !candidateAligned));
   const plainRuleSummary = $derived(
     matchedNaturalClass
-      ? `${locale === 'zh-CN' ? matchedNaturalClass.nameZh : matchedNaturalClass.nameEn} (${matchedNaturalClass.example})`
+      ? `${locale === 'zh-CN' ? matchedNaturalClass.nameZh : matchedNaturalClass.nameEn}`
       : describeRulePlain(locale, ruleDsl, ruleVowels, rulePaused),
   );
   const adoptCheck = $derived(
@@ -319,6 +333,9 @@
     }),
   );
   const canAdoptReviewedCandidate = $derived(adoptCheck.allowed);
+  const trialBlocked = $derived(
+    visualModeLocked || visualFieldErrors.length > 0 || rulePaused || config.action === 'insert',
+  );
 
   const actionOptions = $derived([
     { value: 'replace', label: copy.actions.replace },
@@ -376,7 +393,6 @@
       vowels: nextVowels,
     };
     emitDraft(buildDslFromVisual(config), nextVowels, rulePaused);
-    if (configTool === 'text') configTool = 'conditions';
   }
 
   function setAction(next: string) {
@@ -459,9 +475,20 @@
     }
   }
 
-  function stageAndOpenReview() {
+  function togglePanel() {
+    if (isCompactCanvas) narrowDrawerOpen = !narrowDrawerOpen;
+    else panelOpenWide = !panelOpenWide;
+  }
+
+  function openPanelTo(tab: PanelTab) {
+    panelTab = tab;
+    if (isCompactCanvas) narrowDrawerOpen = true;
+    else panelOpenWide = true;
+  }
+
+  function stageAndReview() {
     onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused);
-    activeStep = 'review';
+    openPanelTo('review');
   }
 
   function formatIpa(segments: string[]): string {
@@ -560,466 +587,72 @@
   });
 </script>
 
-<div class="rules-page">
-  <header class="page-header">
-    <h1 class="serif-title">{copy.navRules}</h1>
-    <nav class="process-stepper" aria-label={copy.navRules}>
-      <button
-        type="button"
-        class={['step-tab', activeStep === 'configure' && 'active']}
-        aria-current={activeStep === 'configure' ? 'step' : undefined}
-        onclick={() => (activeStep = 'configure')}
-      >
-        <span class="step-num">1</span>
-        <span>{locale === 'zh-CN' ? '选定与配置' : 'Configure Rule'}</span>
-        {#if effectiveRuleError}
-          <span class="step-dot danger" aria-label={copy.candidateBlockedError}></span>
-        {/if}
-      </button>
-      <span class="step-arrow" aria-hidden="true">→</span>
-      <button
-        type="button"
-        class={['step-tab', activeStep === 'results' && 'active']}
-        aria-current={activeStep === 'results' ? 'step' : undefined}
-        onclick={() => (activeStep = 'results')}
-      >
-        <span class="step-num">2</span>
-        <span>{locale === 'zh-CN' ? '词库演化对照' : 'Compare Lexicon'}</span>
-        {#if projectReport && !effectiveRuleError && !evalLoading}
-          <span class="step-count">{projectReport.changedAVsB}</span>
-        {/if}
-      </button>
-      <span class="step-arrow" aria-hidden="true">→</span>
-      <button
-        type="button"
-        class={['step-tab', activeStep === 'review' && 'active']}
-        aria-current={activeStep === 'review' ? 'step' : undefined}
-        onclick={() => (activeStep = 'review')}
-      >
-        <span class="step-num">3</span>
-        <span>{locale === 'zh-CN' ? '核对与采纳' : 'Review & Adopt'}</span>
-        {#if candidateDiverged || (projectReport?.canonDeviationCount ?? 0) > 0}
-          <span class="step-dot warn"></span>
-        {:else if tempCandidate}
-          <span class="step-dot ok"></span>
-        {/if}
-      </button>
-    </nav>
-  </header>
-
-  {#if activeStep === 'configure'}
-    <section class="step-shell configure-step">
-      <div class="rule-toolbar">
-        <div class="rule-picker-wrap">
-          <span class="toolbar-label">{copy.presetsLabel}</span>
-          <RulePicker
-            {locale}
-            selectedId={selectedRule}
-            disabled={false}
-            onpick={(choice) => {
-              if (choice.preset) {
-                applyPreset(choice.preset);
-              } else {
-                const nextVowels = choice.usesVowelClass
-                  ? preferredProjectVowels(ruleVowels)
-                  : ruleVowels;
-                emitDraft(choice.rule, nextVowels, rulePaused);
-                if (choice.tier === 'natural_class') {
-                  configTool = 'conditions';
-                }
-              }
-            }}
+<div class="evolve-workbench">
+  <!-- Full-Height Main Pane: Lexicon Comparison Table (or Full-Width Probability Trial) -->
+  <div class="evolve-main">
+    <header class="evolve-header">
+      <div class="header-left">
+        <h1 class="serif-title">{copy.navRules}</h1>
+        <span class="active-rule-pill" title={ruleDsl}>
+          <span class="pill-name">{plainRuleSummary}</span>
+          <code class="pill-dsl">{ruleDsl}</code>
+        </span>
+        {#if evalLoading}
+          <StatusBadge tone="compare" label={copy.candidateComputing} />
+        {:else if effectiveRuleError}
+          <StatusBadge tone="danger" label={copy.candidateBlockedError} />
+        {:else if projectReport}
+          <StatusBadge
+            tone={projectReport.changedAVsB > 0 ? 'compare' : 'muted'}
+            label={interpolate(copy.projectChanged, { n: projectReport.changedAVsB })}
           />
-        </div>
-
-        <div class="dsl-actions">
-          <label class="pause-toggle-row">
-            <input
-              type="checkbox"
-              checked={rulePaused}
-              onchange={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)}
-            />
-            {copy.sandboxTempBToggle}
-          </label>
-          {#if draftStatus.state === 'error'}
-            <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
-              {copy.autosaveRetryBtn}
-            </Button>
-          {/if}
-          {#if hasRecoverableDraft}
-            <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
-              {copy.candidateRecoverDraftBtn}
-            </Button>
-          {/if}
-          <span
-            class={[
-              'autosave-hint',
-              draftStatus.state === 'error' && 'autosave-error',
-              draftStatus.state === 'saving' && 'autosave-saving',
-            ]}
-          >
-            {#if draftStatus.state === 'saving'}
-              {copy.autosaveSaving}
-            {:else if draftStatus.state === 'dirty'}
-              {copy.autosaveDirty}
-            {:else if draftStatus.state === 'error'}
-              {copy.autosaveError}
-            {:else}
-              {copy.autosaveIdle}
-            {/if}
-          </span>
-          <Button variant="ghost" size="sm" onclick={onSaveDraftNow}>
-            {copy.wizardSaveDraftBtn}
-          </Button>
-        </div>
+        {/if}
       </div>
 
-      <div class="tool-strip">
-        <div class="editor-tools" role="tablist" aria-label={copy.presetsLabel}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={configTool === 'conditions'}
-            onclick={() => (configTool = 'conditions')}
-          >
-            {copy.refinePreset}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={configTool === 'trial'}
-            disabled={Boolean(adoptedRefreshLockRev)}
-            onclick={() => (configTool = 'trial')}
+      <div class="header-actions">
+        {#if showingTrial}
+          <Button variant="tinted" size="sm" onclick={() => (showTrial = false)}>
+            ← {copy.returnToProject}
+          </Button>
+        {:else}
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={trialBlocked || Boolean(adoptedRefreshLockRev)}
+            title={trialBlocked
+              ? locale === 'zh-CN'
+                ? '概率试演暂仅支持非插入的单音/连续音段规则'
+                : 'Companion trials currently require a non-insertion, non-parallel rule'
+              : copy.probabilityOptions}
+            onclick={() => (showTrial = true)}
           >
             {copy.probabilityOptions}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={configTool === 'text'}
-            onclick={() => (configTool = 'text')}
-          >
-            {copy.wizardAdvancedToggle}
-          </button>
-        </div>
-      </div>
-
-      <div class="step-scroll-body">
-        {#if configTool === 'conditions'}
-          {#if visualModeLocked}
-            <div class="natural-class-card">
-              <div class="nc-head">
-                <div>
-                  <h2 class="nc-title">
-                    {matchedNaturalClass
-                      ? locale === 'zh-CN'
-                        ? matchedNaturalClass.nameZh
-                        : matchedNaturalClass.nameEn
-                      : locale === 'zh-CN'
-                        ? '自然类 / 平行系列规则'
-                        : 'Natural-class / Parallel series rule'}
-                  </h2>
-                  <code class="nc-dsl ipa-text">{ruleDsl}</code>
-                </div>
-                <Button variant="secondary" size="sm" onclick={() => (configTool = 'text')}>
-                  {locale === 'zh-CN' ? '编辑规则文本' : 'Edit DSL text'}
-                </Button>
-              </div>
-              {#if matchedNaturalClass}
-                <p class="nc-note">
-                  {locale === 'zh-CN' ? matchedNaturalClass.noteZh : matchedNaturalClass.noteEn}
-                </p>
-              {:else if matchedLiterature}
-                <p class="nc-note">
-                  {locale === 'zh-CN'
-                    ? `${matchedLiterature.source} · ${matchedLiterature.noteZh}`
-                    : `${matchedLiterature.source} · ${matchedLiterature.noteEn}`}
-                </p>
-              {:else}
-                <p class="nc-note">{copy.draftAdvancedOnlyNote}</p>
-              {/if}
-
-              <div class="step-block">
-                <div class="step-label">
-                  {locale === 'zh-CN'
-                    ? '元音类 V 成员（自动包含当前项目元音库）'
-                    : 'Vowel class V members (synced with project inventory)'}
-                </div>
-                <div class="vowel-chips">
-                  {#each projectVowelChoices as v}
-                    <ChipToggle
-                      label={v}
-                      ipa
-                      checked={ruleVowels.includes(v)}
-                      onclick={() => toggleVowel(v)}
-                    />
-                  {/each}
-                </div>
-              </div>
-            </div>
-          {:else}
-            {#if matchedLiterature}
-              <div class="lit-info-banner">
-                <span>
-                  {locale === 'zh-CN'
-                    ? `文献案例（${matchedLiterature.source}）：${matchedLiterature.noteZh}`
-                    : `Literature case (${matchedLiterature.source}): ${matchedLiterature.noteEn}`}
-                </span>
-                <Button variant="tinted" size="sm" onclick={() => (configTool = 'trial')}>
-                  {locale === 'zh-CN' ? '打开概率与伴随试演' : 'Open companion trial'}
-                </Button>
-              </div>
-            {/if}
-
-            <div class="conditions-grid">
-              <div class="cond-col">
-                <div class="step-block">
-                  <div class="step-label">{copy.wizardStepAction}</div>
-                  <SegmentedControl
-                    options={actionOptions}
-                    value={config.action}
-                    ariaLabel={copy.wizardStepAction}
-                    onchange={setAction}
-                  />
-                </div>
-
-                <div class="step-block">
-                  <div class="step-label">{copy.wizardStepEnv}</div>
-                  <div class="env-grid">
-                    <div class="env-col">
-                      <span class="mini-label">{copy.wizardLeftEnv}</span>
-                      <div class="env-select-row">
-                        <select
-                          class="select-control"
-                          value={config.leftKind}
-                          onchange={(e) => {
-                            activePresetId = null;
-                            config.leftKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
-                            syncDslFromControls();
-                          }}
-                        >
-                          {#each leftContextOptions as opt}
-                            <option value={opt.value}>{opt.label}</option>
-                          {/each}
-                        </select>
-                        {#if config.leftKind === 'literal'}
-                          <input
-                            type="text"
-                            class="literal-input ipa-text"
-                            bind:value={config.leftLiteral}
-                            placeholder={copy.wizardLiteralPlaceholder}
-                            oninput={() => {
-                              activePresetId = null;
-                              syncDslFromControls();
-                            }}
-                          />
-                        {/if}
-                      </div>
-                    </div>
-
-                    <div class="env-slot" aria-hidden="true">_</div>
-
-                    <div class="env-col">
-                      <span class="mini-label">{copy.wizardRightEnv}</span>
-                      <div class="env-select-row">
-                        <select
-                          class="select-control"
-                          value={config.rightKind}
-                          onchange={(e) => {
-                            activePresetId = null;
-                            config.rightKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
-                            syncDslFromControls();
-                          }}
-                        >
-                          {#each rightContextOptions as opt}
-                            <option value={opt.value}>{opt.label}</option>
-                          {/each}
-                        </select>
-                        {#if config.rightKind === 'literal'}
-                          <input
-                            type="text"
-                            class="literal-input ipa-text"
-                            bind:value={config.rightLiteral}
-                            placeholder={copy.wizardLiteralPlaceholder}
-                            oninput={() => {
-                              activePresetId = null;
-                              syncDslFromControls();
-                            }}
-                          />
-                        {/if}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="cond-col">
-                <div class="step-block">
-                  <div class="step-label-row">
-                    <span class="step-label">{copy.wizardStepSegments}</span>
-                    {#if ipaCatalog.length > 0 && projectPhonology}
-                      <button
-                        type="button"
-                        class="inline-picker-toggle"
-                        onclick={() => (showIpaDrawer = !showIpaDrawer)}
-                      >
-                        {showIpaDrawer
-                          ? locale === 'zh-CN'
-                            ? '收起完整 IPA 盘'
-                            : 'Hide full IPA picker'
-                          : locale === 'zh-CN'
-                            ? '展开完整 IPA 盘'
-                            : 'Full IPA picker'}
-                      </button>
-                    {/if}
-                  </div>
-                  <div class="seg-inputs">
-                    {#if config.action !== 'insert'}
-                      <div class="seg-field">
-                        <TextInput
-                          id="rule-target"
-                          label={copy.wizardTargetLabel}
-                          bind:value={config.target}
-                          ipa
-                          onfocus={(e) => trackFieldSelection('target', e)}
-                          onselect={(e) => trackFieldSelection('target', e)}
-                          onkeyup={(e) => trackFieldSelection('target', e)}
-                          onclick={(e) => trackFieldSelection('target', e)}
-                          oncompositionstart={imeGuard.onCompositionStart}
-                          oncompositionend={imeGuard.onCompositionEnd}
-                          oninput={() => {
-                            activePresetId = null;
-                            syncDslFromControls();
-                          }}
-                        />
-                      </div>
-                    {/if}
-                    <div class="arrow-glyph" aria-hidden="true">→</div>
-                    {#if config.action !== 'delete'}
-                      <div class="seg-field">
-                        <TextInput
-                          id="rule-result"
-                          label={copy.wizardResultLabel}
-                          bind:value={config.replacement}
-                          ipa
-                          onfocus={(e) => trackFieldSelection('replacement', e)}
-                          onselect={(e) => trackFieldSelection('replacement', e)}
-                          onkeyup={(e) => trackFieldSelection('replacement', e)}
-                          onclick={(e) => trackFieldSelection('replacement', e)}
-                          oncompositionstart={imeGuard.onCompositionStart}
-                          oncompositionend={imeGuard.onCompositionEnd}
-                          oninput={() => {
-                            activePresetId = null;
-                            syncDslFromControls();
-                          }}
-                        />
-                      </div>
-                    {:else}
-                      <div class="zero-pill ipa-text">∅ (0)</div>
-                    {/if}
-                  </div>
-
-                  <div class="ipa-palette" aria-label="IPA segment picker">
-                    {#each projectSegmentChips as seg}
-                      <button
-                        type="button"
-                        class="ipa-chip ipa-text"
-                        onclick={() => insertSegmentChip(seg)}
-                      >
-                        {seg}
-                      </button>
-                    {/each}
-                  </div>
-                </div>
-
-                <div class="step-block">
-                  <div class="step-label">
-                    {locale === 'zh-CN'
-                      ? '元音类 V 成员（含项目音系）'
-                      : 'Vowel class V members (project synced)'}
-                  </div>
-                  <div class="vowel-chips">
-                    {#each projectVowelChoices as v}
-                      <ChipToggle
-                        label={v}
-                        ipa
-                        checked={ruleVowels.includes(v)}
-                        onclick={() => toggleVowel(v)}
-                      />
-                    {/each}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {#if showIpaDrawer && ipaCatalog.length > 0 && projectPhonology}
-              <IpaReferencePicker
-                {locale}
-                catalog={ipaCatalog}
-                phonology={projectPhonology}
-                onInsert={insertSegmentChip}
-              />
-            {/if}
+          </Button>
+          {#if projectReport?.isApaDemo}
+            <Button variant="ghost" size="sm" onclick={() => (showApaTutorial = !showApaTutorial)}>
+              {showApaTutorial ? copy.evoApaTutorialHide : copy.evoApaTutorialToggle}
+            </Button>
           {/if}
-        {:else if configTool === 'text'}
-          <div class="advanced-box">
-            <TextInput
-              id="raw-dsl-input"
-              label={copy.wizardRawDslLabel}
-              bind:value={rawDslInput}
-              mono
-              oninput={() => emitDraft(rawDslInput, ruleVowels, rulePaused)}
-            />
-            <div class="step-block">
-              <div class="step-label">
-                {locale === 'zh-CN' ? '元音类 V 成员' : 'Vowel class V members'}
-              </div>
-              <div class="vowel-chips">
-                {#each projectVowelChoices as v}
-                  <ChipToggle
-                    label={v}
-                    ipa
-                    checked={ruleVowels.includes(v)}
-                    onclick={() => toggleVowel(v)}
-                  />
-                {/each}
-              </div>
-            </div>
-            {#if visualModeLocked}
-              <div class="advanced-actions">
-                {#if !pendingSwitchToVisual}
-                  <Button variant="tinted" size="sm" onclick={() => (pendingSwitchToVisual = true)}>
-                    {copy.wizardSwitchToSimpleBtn}
-                  </Button>
-                {:else}
-                  <div class="switch-confirm-box" role="alert">
-                    <div class="switch-confirm-title">{copy.wizardSwitchConfirmTitle}</div>
-                    <div class="switch-confirm-diff">
-                      <span>{copy.wizardSwitchConfirmFrom}: <code>{ruleDsl}</code></span>
-                      <span>{copy.wizardSwitchConfirmTo}: <code>{buildDslFromVisual(config)}</code></span>
-                    </div>
-                    <div class="switch-confirm-btns">
-                      <Button variant="ghost" size="sm" onclick={() => (pendingSwitchToVisual = false)}>
-                        {copy.wizardSwitchConfirmCancel}
-                      </Button>
-                      <Button variant="danger" size="sm" onclick={() => syncDslFromControls(true)}>
-                        {copy.wizardSwitchConfirmApply}
-                      </Button>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-            {:else}
-              <div class="advanced-actions">
-                <Button variant="tinted" size="sm" onclick={() => syncDslFromControls()}>
-                  {copy.wizardApplyVisualBtn}
-                </Button>
-              </div>
-            {/if}
-          </div>
+          <Button
+            variant={panelVisible ? 'secondary' : 'tinted'}
+            size="sm"
+            onclick={togglePanel}
+          >
+            {panelVisible
+              ? locale === 'zh-CN'
+                ? '收起规则栏'
+                : 'Hide inspector'
+              : locale === 'zh-CN'
+                ? '调整规则'
+                : 'Edit rule'}
+          </Button>
         {/if}
+      </div>
+    </header>
 
-        {#if showingTrial && effectiveRuleError}
+    {#if showingTrial}
+      <div class="trial-full-body">
+        {#if effectiveRuleError}
           <div class="error-strip" role="alert">
             <StatusBadge tone="danger" label={`${copy.projectResults} · ${effectiveRuleError}`} />
           </div>
@@ -1027,82 +660,22 @@
         {#key JSON.stringify([projectId, ruleDsl, ruleVowels, rulePaused])}
           <RuleProbability
             {locale}
-            expanded={showingTrial}
+            expanded={true}
             currentRule={ruleDsl}
             vowels={ruleVowels}
-            blocked={visualModeLocked || visualFieldErrors.length > 0 || rulePaused || config.action === 'insert'}
+            blocked={trialBlocked}
           />
         {/key}
-
-        {#if effectiveRuleError && !showingTrial}
-          <div class="error-strip" role="alert">
-            <StatusBadge tone="danger" label={effectiveRuleError} />
-          </div>
-        {/if}
       </div>
-
-      <footer class="step-footer-bar">
-        <div class="footer-summary">
-          <span class="plain-summary-txt">{plainRuleSummary}</span>
-          {#if evalLoading}
-            <StatusBadge tone="compare" label={copy.candidateComputing} />
-          {:else if effectiveRuleError}
-            <StatusBadge tone="danger" label={copy.candidateBlockedError} />
-          {:else if projectReport}
-            <StatusBadge
-              tone={projectReport.changedAVsB > 0 ? 'compare' : 'muted'}
-              label={
-                attributionSummary.replacedRuleDiff > 0
-                  ? locale === 'zh-CN'
-                    ? `预计变化 ${projectReport.changedAVsB} 词（直接命中 ${attributionSummary.directHitDiff} · 替换旧规则 ${attributionSummary.replacedRuleDiff}）`
-                    : `${projectReport.changedAVsB} changed (${attributionSummary.directHitDiff} direct · ${attributionSummary.replacedRuleDiff} replaced)`
-                  : interpolate(copy.projectChanged, { n: projectReport.changedAVsB })
-              }
-            />
-          {/if}
-        </div>
-        <Button variant="primary" size="md" onclick={() => (activeStep = 'results')}>
-          {locale === 'zh-CN' ? '下一步：查看词库演化 →' : 'Next: Compare Lexicon →'}
-        </Button>
-      </footer>
-    </section>
-  {:else if activeStep === 'results'}
-    <section class="step-shell results-step">
-      <div class="results-top-strip">
-        <div class="results-strip-left">
-          <button type="button" class="inline-back-link" onclick={() => (activeStep = 'configure')}>
-            ← {locale === 'zh-CN' ? '调整规则' : 'Edit rule'}
-          </button>
-          <span class="strip-divider">·</span>
-          <span class="strip-rule-plain">{plainRuleSummary}</span>
-          <code class="strip-dsl">{ruleDsl}</code>
-        </div>
-        <div class="results-strip-right">
-          {#if projectReport?.isApaDemo}
-            <Button variant="ghost" size="sm" onclick={() => (showApaTutorial = !showApaTutorial)}>
-              {showApaTutorial ? copy.evoApaTutorialHide : copy.evoApaTutorialToggle}
-            </Button>
-          {/if}
-          {#if evalLoading}
-            <StatusBadge tone="compare" label={copy.candidateComputing} />
-          {:else if candidateDiverged}
-            <StatusBadge tone="warn" label={copy.candidateStale} />
-          {:else if tempCandidate}
-            <StatusBadge tone="ok" label={copy.candidateReviewTitle} />
-          {/if}
-        </div>
-      </div>
-
+    {:else}
       {#if projectReport?.isApaDemo && showApaTutorial && apaReport}
         <section class="sandbox-card">
           <div class="card-header">
-            <div class="sandbox-toggles">
-              <ChipToggle
-                label={copy.sandboxExtraPronToggle}
-                checked={extraPronCanon}
-                onclick={() => (extraPronCanon = !extraPronCanon)}
-              />
-            </div>
+            <ChipToggle
+              label={copy.sandboxExtraPronToggle}
+              checked={extraPronCanon}
+              onclick={() => (extraPronCanon = !extraPronCanon)}
+            />
           </div>
           <div class="table-wrap">
             <table class="studio-table">
@@ -1128,12 +701,10 @@
                     </td>
                     <td class="ipa-text muted-ipa">{formatIpa(entry.underlyingIpa)}</td>
                     <td class="ipa-text">
-                      <span class="seg-stream">
-                        /{#each entry.formalAIpa as seg, idx}<span
-                            class={['seg-unit', entry.changedIndicesA.includes(idx) && 'seg-changed']}
-                            >{seg}</span
-                          >{/each}/
-                      </span>
+                      /{#each entry.formalAIpa as seg, idx}<span
+                          class={['seg-unit', entry.changedIndicesA.includes(idx) && 'seg-changed']}
+                          >{seg}</span
+                        >{/each}/
                     </td>
                     <td class="ipa-text">
                       <span class={['variant-b-pill', entry.differsBetweenAAndB && 'differs']}>
@@ -1149,43 +720,6 @@
                 {/each}
               </tbody>
             </table>
-          </div>
-          <div class="sub-panel">
-            <h3 class="sub-heading">{copy.sandboxCanonTitle}</h3>
-            <div class="canon-grid">
-              {#each apaReport.cityCanonChecks as chk}
-                <div class="canon-row">
-                  <div class="canon-meta">
-                    <span class="canon-attr">
-                      {chk.attribute === 'spelling'
-                        ? copy.sandboxCanonSpelling
-                        : copy.sandboxCanonPron}
-                    </span>
-                    <span class="ipa-text canon-val">
-                      {chk.expected.kind === 'spelling'
-                        ? `⟨${chk.expected.value}⟩`
-                        : formatIpa(chk.expected.value)}
-                    </span>
-                    {#if chk.actual}
-                      <span class="canon-arrow">vs</span>
-                      <span class="ipa-text">
-                        {chk.actual.kind === 'spelling'
-                          ? `⟨${chk.actual.value}⟩`
-                          : formatIpa(chk.actual.value)}
-                      </span>
-                    {/if}
-                  </div>
-                  <StatusBadge
-                    tone={chk.status === 'pass'
-                      ? 'ok'
-                      : chk.status === 'deviation'
-                        ? 'warn'
-                        : 'compare'}
-                    label={copy.canonStatus[chk.status]}
-                  />
-                </div>
-              {/each}
-            </div>
           </div>
         </section>
       {/if}
@@ -1203,45 +737,432 @@
         {onGoToForge}
         {onGoToLexicon}
       />
+    {/if}
+  </div>
 
-      <footer class="step-footer-bar">
-        <Button variant="ghost" size="md" onclick={() => (activeStep = 'configure')}>
-          ← {locale === 'zh-CN' ? '返回调整规则' : 'Back to rule'}
-        </Button>
-        <div class="footer-right-actions">
+  <!-- Fixed-Width Collapsible Right Rule & Review Inspector (Overlay Drawer on < 1180px) -->
+  {#if panelVisible && !showingTrial}
+    {#if isCompactCanvas}
+      <div
+        class="panel-backdrop"
+        role="presentation"
+        onclick={() => (narrowDrawerOpen = false)}
+      ></div>
+    {/if}
+
+    <aside
+      class={['rule-panel', isCompactCanvas && 'drawer-mode']}
+      aria-label={copy.presetsLabel}
+    >
+      <div class="panel-top">
+        <div class="panel-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            class={['panel-tab', panelTab === 'config' && 'active']}
+            aria-selected={panelTab === 'config'}
+            onclick={() => (panelTab = 'config')}
+          >
+            {locale === 'zh-CN' ? '规则配置' : 'Rule'}
+            {#if effectiveRuleError}
+              <span class="tab-dot danger"></span>
+            {/if}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class={['panel-tab', panelTab === 'review' && 'active']}
+            aria-selected={panelTab === 'review'}
+            onclick={() => (panelTab = 'review')}
+          >
+            {locale === 'zh-CN' ? '核对采纳' : 'Review'}
+            {#if candidateDiverged || (projectReport?.canonDeviationCount ?? 0) > 0}
+              <span class="tab-dot warn"></span>
+            {:else if tempCandidate}
+              <span class="tab-dot ok"></span>
+            {/if}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="panel-close"
+          aria-label={copy.narrowHideRuleBtn}
+          onclick={togglePanel}
+        >
+          ×
+        </button>
+      </div>
+
+      {#if panelTab === 'config'}
+        <div class="panel-picker-head">
+          <span class="field-heading">{copy.presetsLabel}</span>
+          <RulePicker
+            {locale}
+            selectedId={selectedRule}
+            disabled={false}
+            onpick={(choice) => {
+              if (choice.preset) {
+                applyPreset(choice.preset);
+              } else {
+                const nextVowels = choice.usesVowelClass
+                  ? preferredProjectVowels(ruleVowels)
+                  : ruleVowels;
+                emitDraft(choice.rule, nextVowels, rulePaused);
+              }
+            }}
+          />
+          <div class="draft-meta-row">
+            <label class="pause-check">
+              <input
+                type="checkbox"
+                checked={rulePaused}
+                onchange={() => emitDraft(ruleDsl, ruleVowels, !rulePaused)}
+              />
+              <span>{copy.sandboxTempBToggle}</span>
+            </label>
+            <div class="draft-meta-right">
+              {#if draftStatus.state === 'error'}
+                <Button variant="danger" size="sm" onclick={onRetryDraftSave}>
+                  {copy.autosaveRetryBtn}
+                </Button>
+              {:else}
+                <span class={['autosave-hint', draftStatus.state === 'saving' && 'saving']}>
+                  {draftStatus.state === 'saving'
+                    ? copy.autosaveSaving
+                    : draftStatus.state === 'dirty'
+                      ? copy.autosaveDirty
+                      : copy.autosaveIdle}
+                </span>
+              {/if}
+              <button type="button" class="text-link-btn" onclick={onSaveDraftNow}>
+                {copy.wizardSaveDraftBtn}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-scroll">
+          {#if hasRecoverableDraft}
+            <div class="inline-notice">
+              <Button variant="ghost" size="sm" onclick={onRecoverPreRevertDraft}>
+                {copy.candidateRecoverDraftBtn}
+              </Button>
+            </div>
+          {/if}
+
+          {#if visualModeLocked}
+            <div class="nc-card">
+              <div class="nc-card-title">
+                {matchedNaturalClass
+                  ? locale === 'zh-CN'
+                    ? matchedNaturalClass.nameZh
+                    : matchedNaturalClass.nameEn
+                  : locale === 'zh-CN'
+                    ? '自然类 / 平行系列规则'
+                    : 'Natural-class / Parallel rule'}
+              </div>
+              <code class="nc-code ipa-text">{ruleDsl}</code>
+              <p class="nc-desc">
+                {#if matchedNaturalClass}
+                  {locale === 'zh-CN' ? matchedNaturalClass.noteZh : matchedNaturalClass.noteEn}
+                {:else if matchedLiterature}
+                  {locale === 'zh-CN'
+                    ? `${matchedLiterature.source} · ${matchedLiterature.noteZh}`
+                    : `${matchedLiterature.source} · ${matchedLiterature.noteEn}`}
+                {:else}
+                  {copy.draftAdvancedOnlyNote}
+                {/if}
+              </p>
+            </div>
+          {:else}
+            {#if matchedLiterature}
+              <div class="lit-card">
+                <p class="nc-desc">
+                  {locale === 'zh-CN'
+                    ? `${matchedLiterature.source} · ${matchedLiterature.noteZh}`
+                    : `${matchedLiterature.source} · ${matchedLiterature.noteEn}`}
+                </p>
+                <Button variant="tinted" size="sm" onclick={() => (showTrial = true)}>
+                  {locale === 'zh-CN' ? '进入概率与伴随试演' : 'Open companion trial'}
+                </Button>
+              </div>
+            {/if}
+
+            <div class="prop-group">
+              <div class="field-heading">{copy.wizardStepAction}</div>
+              <SegmentedControl
+                options={actionOptions}
+                value={config.action}
+                ariaLabel={copy.wizardStepAction}
+                onchange={setAction}
+              />
+            </div>
+
+            <div class="prop-group">
+              <div class="field-heading-row">
+                <span class="field-heading">
+                  {locale === 'zh-CN' ? '2. 目标与变化结果' : '2. Target & output'}
+                </span>
+                {#if ipaCatalog.length > 0 && projectPhonology}
+                  <button
+                    type="button"
+                    class="text-link-btn"
+                    onclick={() => (showIpaDrawer = !showIpaDrawer)}
+                  >
+                    {showIpaDrawer
+                      ? locale === 'zh-CN'
+                        ? '收起 IPA 盘'
+                        : 'Hide IPA'
+                      : locale === 'zh-CN'
+                        ? 'IPA 音标盘'
+                        : 'IPA picker'}
+                  </button>
+                {/if}
+              </div>
+
+              <div class="seg-inputs">
+                {#if config.action !== 'insert'}
+                  <div class="seg-field">
+                    <TextInput
+                      id="rule-target"
+                      label={copy.wizardTargetLabel}
+                      bind:value={config.target}
+                      ipa
+                      onfocus={(e) => trackFieldSelection('target', e)}
+                      onselect={(e) => trackFieldSelection('target', e)}
+                      onkeyup={(e) => trackFieldSelection('target', e)}
+                      onclick={(e) => trackFieldSelection('target', e)}
+                      oncompositionstart={imeGuard.onCompositionStart}
+                      oncompositionend={imeGuard.onCompositionEnd}
+                      oninput={() => {
+                        activePresetId = null;
+                        syncDslFromControls();
+                      }}
+                    />
+                  </div>
+                {/if}
+                <div class="arrow-glyph" aria-hidden="true">→</div>
+                {#if config.action !== 'delete'}
+                  <div class="seg-field">
+                    <TextInput
+                      id="rule-result"
+                      label={copy.wizardResultLabel}
+                      bind:value={config.replacement}
+                      ipa
+                      onfocus={(e) => trackFieldSelection('replacement', e)}
+                      onselect={(e) => trackFieldSelection('replacement', e)}
+                      onkeyup={(e) => trackFieldSelection('replacement', e)}
+                      onclick={(e) => trackFieldSelection('replacement', e)}
+                      oncompositionstart={imeGuard.onCompositionStart}
+                      oncompositionend={imeGuard.onCompositionEnd}
+                      oninput={() => {
+                        activePresetId = null;
+                        syncDslFromControls();
+                      }}
+                    />
+                  </div>
+                {:else}
+                  <div class="zero-pill ipa-text">∅ (0)</div>
+                {/if}
+              </div>
+
+              <div class="ipa-palette" aria-label="IPA segment picker">
+                {#each projectSegmentChips as seg}
+                  <button
+                    type="button"
+                    class="ipa-chip ipa-text"
+                    onclick={() => insertSegmentChip(seg)}
+                  >
+                    {seg}
+                  </button>
+                {/each}
+              </div>
+
+              {#if showIpaDrawer && ipaCatalog.length > 0 && projectPhonology}
+                <IpaReferencePicker
+                  {locale}
+                  catalog={ipaCatalog}
+                  phonology={projectPhonology}
+                  onInsert={insertSegmentChip}
+                />
+              {/if}
+            </div>
+
+            <!-- Strictly top-aligned environment grid: opening literal input NEVER shifts the opposite side! -->
+            <div class="prop-group">
+              <div class="field-heading">{copy.wizardStepEnv}</div>
+              <div class="env-grid">
+                <div class="env-col">
+                  <span class="mini-label">{copy.wizardLeftEnv}</span>
+                  <select
+                    class="select-control"
+                    aria-label={copy.wizardLeftEnv}
+                    value={config.leftKind}
+                    onchange={(e) => {
+                      activePresetId = null;
+                      config.leftKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
+                      syncDslFromControls();
+                    }}
+                  >
+                    {#each leftContextOptions as opt}
+                      <option value={opt.value}>{opt.label}</option>
+                    {/each}
+                  </select>
+                  {#if config.leftKind === 'literal'}
+                    <input
+                      type="text"
+                      class="literal-input ipa-text"
+                      aria-label={`${copy.wizardLeftEnv} IPA`}
+                      bind:value={config.leftLiteral}
+                      placeholder={copy.wizardLiteralPlaceholder}
+                      oninput={() => {
+                        activePresetId = null;
+                        syncDslFromControls();
+                      }}
+                    />
+                  {/if}
+                </div>
+
+                <div class="env-mid" aria-hidden="true">
+                  <span class="mini-label">&nbsp;</span>
+                  <span class="env-slot-badge">_</span>
+                </div>
+
+                <div class="env-col">
+                  <span class="mini-label">{copy.wizardRightEnv}</span>
+                  <select
+                    class="select-control"
+                    aria-label={copy.wizardRightEnv}
+                    value={config.rightKind}
+                    onchange={(e) => {
+                      activePresetId = null;
+                      config.rightKind = (e.currentTarget as HTMLSelectElement).value as ContextKind;
+                      syncDslFromControls();
+                    }}
+                  >
+                    {#each rightContextOptions as opt}
+                      <option value={opt.value}>{opt.label}</option>
+                    {/each}
+                  </select>
+                  {#if config.rightKind === 'literal'}
+                    <input
+                      type="text"
+                      class="literal-input ipa-text"
+                      aria-label={`${copy.wizardRightEnv} IPA`}
+                      bind:value={config.rightLiteral}
+                      placeholder={copy.wizardLiteralPlaceholder}
+                      oninput={() => {
+                        activePresetId = null;
+                        syncDslFromControls();
+                      }}
+                    />
+                  {/if}
+                </div>
+              </div>
+            </div>
+          {/if}
+
+          <div class="prop-group">
+            <div class="field-heading">
+              {locale === 'zh-CN' ? '元音类 V 成员（含项目音系）' : 'Vowel class V (project synced)'}
+            </div>
+            <div class="vowel-chips">
+              {#each projectVowelChoices as v}
+                <ChipToggle
+                  label={v}
+                  ipa
+                  checked={ruleVowels.includes(v)}
+                  onclick={() => toggleVowel(v)}
+                />
+              {/each}
+            </div>
+          </div>
+
+          <!-- Collapsible Raw DSL Text Editor -->
+          <div class="prop-group dsl-disclosure">
+            <button
+              type="button"
+              class="disclosure-toggle"
+              aria-expanded={showRawDsl}
+              onclick={() => (showRawDsl = !showRawDsl)}
+            >
+              <span>{showRawDsl ? '▾' : '▸'} {copy.wizardAdvancedToggle}</span>
+            </button>
+            {#if showRawDsl}
+              <div class="advanced-box">
+                <TextInput
+                  id="raw-dsl-input"
+                  label={copy.wizardRawDslLabel}
+                  bind:value={rawDslInput}
+                  mono
+                  oninput={() => emitDraft(rawDslInput, ruleVowels, rulePaused)}
+                />
+                {#if visualModeLocked}
+                  {#if !pendingSwitchToVisual}
+                    <Button variant="tinted" size="sm" onclick={() => (pendingSwitchToVisual = true)}>
+                      {copy.wizardSwitchToSimpleBtn}
+                    </Button>
+                  {:else}
+                    <div class="switch-confirm-box" role="alert">
+                      <div class="switch-confirm-title">{copy.wizardSwitchConfirmTitle}</div>
+                      <div class="switch-confirm-diff">
+                        <span>{copy.wizardSwitchConfirmFrom}: <code>{ruleDsl}</code></span>
+                        <span>{copy.wizardSwitchConfirmTo}: <code>{buildDslFromVisual(config)}</code></span>
+                      </div>
+                      <div class="switch-confirm-btns">
+                        <Button variant="ghost" size="sm" onclick={() => (pendingSwitchToVisual = false)}>
+                          {copy.wizardSwitchConfirmCancel}
+                        </Button>
+                        <Button variant="danger" size="sm" onclick={() => syncDslFromControls(true)}>
+                          {copy.wizardSwitchConfirmApply}
+                        </Button>
+                      </div>
+                    </div>
+                  {/if}
+                {/if}
+              </div>
+            {/if}
+          </div>
+
+          {#if effectiveRuleError}
+            <div class="error-strip" role="alert">
+              <StatusBadge tone="danger" label={effectiveRuleError} />
+            </div>
+          {/if}
+        </div>
+
+        <footer class="panel-footer">
           {#if !tempCandidate}
             <Button
               variant="primary"
               size="md"
+              fullWidth
               disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
-              onclick={stageAndOpenReview}
+              onclick={stageAndReview}
             >
-              {locale === 'zh-CN' ? '暂存为临时候选 B 并核对 →' : 'Stage as Candidate B & Review →'}
+              {copy.candidateStartBtn}
             </Button>
           {:else if candidateDiverged}
             <Button
               variant="primary"
               size="md"
+              fullWidth
               disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
-              onclick={stageAndOpenReview}
+              onclick={stageAndReview}
             >
-              {copy.candidateUpdateAndReviewBtn} →
+              {copy.candidateUpdateAndReviewBtn}
             </Button>
           {:else}
-            <Button variant="primary" size="md" onclick={() => (activeStep = 'review')}>
-              {locale === 'zh-CN' ? '下一步：核对与正式采纳 →' : 'Next: Review & Adopt →'}
+            <Button variant="primary" size="md" fullWidth onclick={() => (panelTab = 'review')}>
+              {locale === 'zh-CN' ? '前往核对与正式采纳 →' : 'Go to Review & Adopt →'}
             </Button>
           {/if}
-        </div>
-      </footer>
-    </section>
-  {:else}
-    <!-- Step 3: Dedicated Review & Formal Adoption (`3BR01`, `3BR02`, `3BR07`) -->
-    <section class="step-shell review-step">
-      <div class="step-scroll-body">
-        <section class={['review-card', candidateDiverged && 'review-diverged']} aria-label={copy.candidateReviewTitle}>
+        </footer>
+      {:else}
+        <!-- Right Panel Tab 2: Candidate Review & Formal Adoption (`3BR01`, `3BR02`, `3BR07`) -->
+        <div class="panel-scroll">
           {#if adoptedRefreshLockRev}
-            <div class="candidate-bar">
+            <div class="review-box warn">
               <StatusBadge
                 tone="warn"
                 label={interpolate(copy.adoptRefreshFailedBanner, {
@@ -1253,201 +1174,148 @@
               </Button>
             </div>
           {:else}
-            <div class="review-head">
-              <div class="review-title-block">
-                <div class="result-heading" aria-live="polite">
-                  <h2>{copy.candidateReviewTitle}</h2>
-                  {#if projectReport && !effectiveRuleError && !evalLoading}
-                    <strong>{interpolate(copy.projectChanged, { n: projectReport.changedAVsB })}</strong>
-                  {/if}
-                </div>
-                <div class="review-title-row">
-                  <span>
-                    {tempCandidate
-                      ? candidateDiverged
-                        ? copy.candidateStale
-                        : copy.candidateReviewTitle
-                      : copy.candidateDraftOnlyTitle}
+            <div class={['review-box', candidateDiverged && 'warn']}>
+              <div class="review-status-row">
+                <strong>
+                  {tempCandidate
+                    ? candidateDiverged
+                      ? copy.candidateStale
+                      : copy.candidateReviewTitle
+                    : copy.candidateDraftOnlyTitle}
+                </strong>
+                {#if evalLoading}
+                  <StatusBadge tone="compare" label={copy.candidateComputing} />
+                {:else if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
+                  <StatusBadge tone="warn" label={copy.candidateV3TrialOnlyBadge} />
+                {:else if ruleError || projectReport?.homophonyBaselineIncomplete}
+                  <StatusBadge tone="danger" label={copy.candidateBlockedError} />
+                {:else if candidateDiverged}
+                  <StatusBadge tone="warn" label={copy.candidateStale} />
+                {:else if tempCandidate}
+                  <StatusBadge tone="ok" label={copy.autosaveIdle} />
+                {/if}
+              </div>
+
+              <p class="review-plain">{plainRuleSummary}</p>
+
+              {#if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
+                <p class="review-alert-text" role="status">{copy.candidateV3TrialOnlyNotice}</p>
+              {/if}
+
+              {#if candidateDiverged && tempCandidate}
+                <p class="review-alert-text">
+                  {interpolate(copy.candidateDivergedBanner, {
+                    rule: ruleDsl,
+                    staged: tempCandidate.ruleSource,
+                  })}
+                </p>
+              {/if}
+
+              {#if projectReport && projectReport.activeTotal > 0}
+                <div class="impact-chips">
+                  <span class="impact-pill">
+                    {interpolate(copy.evoImpactCheckedSummary, {
+                      checked:
+                        projectReport.homophonyEvaluatedCount ??
+                        projectReport.changedAVsB + projectReport.unchangedAVsB,
+                      total: projectReport.activeTotal,
+                    })}
                   </span>
-                  {#if evalLoading}
-                    <StatusBadge tone="compare" label={copy.candidateComputing} />
-                  {:else if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
-                    <StatusBadge tone="warn" label={copy.candidateV3TrialOnlyBadge} />
-                  {:else if ruleError || projectReport?.homophonyBaselineIncomplete}
-                    <StatusBadge tone="danger" label={copy.candidateBlockedError} />
-                  {:else if candidateDiverged}
-                    <StatusBadge tone="warn" label={copy.candidateStale} />
-                  {:else if tempCandidate}
-                    <StatusBadge tone="ok" label={copy.autosaveIdle} />
-                  {/if}
-                </div>
-                <p class="review-plain-line">{plainRuleSummary}</p>
-                {#if projectReport?.v3AdoptionPlan?.kind === 'single_step_trial_only'}
-                  <p class="review-diverge-note" role="status">{copy.candidateV3TrialOnlyNotice}</p>
-                {/if}
-                {#if candidateDiverged && tempCandidate}
-                  <p
-                    class="review-diverge-note"
-                    title={interpolate(copy.candidateDivergedBanner, {
-                      rule: ruleDsl,
-                      staged: tempCandidate.ruleSource,
-                    })}
-                  >
-                    {interpolate(copy.candidateDivergedBanner, {
-                      rule: ruleDsl,
-                      staged: tempCandidate.ruleSource,
-                    })}
-                  </p>
-                {/if}
-                {#if projectReport && projectReport.activeTotal > 0}
-                  <div class="impact-metrics-row">
+                  {#if attributionSummary.totalDiff > 0}
                     <span class="impact-pill">
-                      {interpolate(copy.evoImpactCheckedSummary, {
-                        checked:
-                          projectReport.homophonyEvaluatedCount ??
-                          projectReport.changedAVsB + projectReport.unchangedAVsB,
-                        total: projectReport.activeTotal,
+                      {locale === 'zh-CN'
+                        ? `直接命中 ${attributionSummary.directHitDiff} · 替换旧规则 ${attributionSummary.replacedRuleDiff}`
+                        : `Direct ${attributionSummary.directHitDiff} · Replaced ${attributionSummary.replacedRuleDiff}`}
+                    </span>
+                  {/if}
+                  {#if (projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount) > 0}
+                    <span class="impact-pill muted">
+                      {interpolate(copy.evoImpactMissingIpaNote, {
+                        n: projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount,
                       })}
                     </span>
-                    {#if attributionSummary.totalDiff > 0}
-                      <span class="impact-pill">
-                        {locale === 'zh-CN'
-                          ? `直接命中 ${attributionSummary.directHitDiff} · 替换旧规则 ${attributionSummary.replacedRuleDiff}`
-                          : `Direct hits ${attributionSummary.directHitDiff} · Replaced rule ${attributionSummary.replacedRuleDiff}`}
-                      </span>
-                    {/if}
-                    {#if (projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount) > 0}
-                      <span class="impact-pill muted">
-                        {interpolate(copy.evoImpactMissingIpaNote, {
-                          n: projectReport.missingIpaAnyCount ?? projectReport.missingIpaCount,
-                        })}
-                      </span>
-                    {/if}
-                    {#if (projectReport.canonDeviationCount ?? 0) > 0}
-                      <StatusBadge
-                        tone="danger"
-                        label={interpolate(copy.evoImpactCanonDeviations, {
-                          n: projectReport.canonDeviationCount ?? 0,
-                        })}
-                      />
-                    {/if}
-                    {#if (projectReport.canonUnknownCount ?? 0) > 0}
-                      <StatusBadge
-                        tone="warn"
-                        label={interpolate(copy.evoImpactCanonUnknown, {
-                          n: projectReport.canonUnknownCount ?? 0,
-                        })}
-                      />
-                    {/if}
-                    {#if (projectReport.watchedAlertCount ?? 0) > 0}
-                      <StatusBadge
-                        tone="compare"
-                        label={interpolate(copy.evoImpactWatchedAlerts, {
-                          n: projectReport.watchedAlertCount ?? 0,
-                        })}
-                      />
-                    {/if}
-                    {#if (projectReport.newHomophonyPairCount ?? 0) > 0}
-                      <StatusBadge
-                        tone="compare"
-                        label={interpolate(copy.evoImpactNewHomophony, {
-                          n: projectReport.newHomophonyPairCount ?? 0,
-                        })}
-                      />
-                    {/if}
-                    {#if (projectReport.needsAnchorReviewCount ?? 0) > 0}
-                      <StatusBadge
-                        tone="danger"
-                        label={interpolate(copy.evoImpactAnchorAlerts, {
-                          n: projectReport.needsAnchorReviewCount ?? 0,
-                        })}
-                      />
-                    {/if}
-                  </div>
-                {/if}
-                <div class="review-tech-row">
-                  <button
-                    type="button"
-                    class="tech-toggle-btn"
-                    onclick={() => (showTechDetails = !showTechDetails)}
-                  >
-                    {showTechDetails ? copy.candidateTechDetailsHide : copy.candidateTechDetailsToggle}
-                  </button>
-                  {#if showTechDetails}
-                    <div class="tech-meta">
-                      <code>DSL: {ruleDsl}</code>
-                      <code>V: {ruleVowels.join(', ')}</code>
-                      {#if tempCandidate}
-                        <code>B: {tempCandidate.id.slice(0, 12)} · {tempCandidate.digest.slice(0, 10)}</code>
-                        <code>Base: {tempCandidate.baseRevision.slice(0, 12)}</code>
-                      {/if}
-                    </div>
+                  {/if}
+                  {#if (projectReport.canonDeviationCount ?? 0) > 0}
+                    <StatusBadge
+                      tone="danger"
+                      label={interpolate(copy.evoImpactCanonDeviations, {
+                        n: projectReport.canonDeviationCount ?? 0,
+                      })}
+                    />
+                  {/if}
+                  {#if (projectReport.canonUnknownCount ?? 0) > 0}
+                    <StatusBadge
+                      tone="warn"
+                      label={interpolate(copy.evoImpactCanonUnknown, {
+                        n: projectReport.canonUnknownCount ?? 0,
+                      })}
+                    />
+                  {/if}
+                  {#if (projectReport.watchedAlertCount ?? 0) > 0}
+                    <StatusBadge
+                      tone="compare"
+                      label={interpolate(copy.evoImpactWatchedAlerts, {
+                        n: projectReport.watchedAlertCount ?? 0,
+                      })}
+                    />
+                  {/if}
+                  {#if (projectReport.newHomophonyPairCount ?? 0) > 0}
+                    <StatusBadge
+                      tone="compare"
+                      label={interpolate(copy.evoImpactNewHomophony, {
+                        n: projectReport.newHomophonyPairCount ?? 0,
+                      })}
+                    />
+                  {/if}
+                  {#if (projectReport.needsAnchorReviewCount ?? 0) > 0}
+                    <StatusBadge
+                      tone="danger"
+                      label={interpolate(copy.evoImpactAnchorAlerts, {
+                        n: projectReport.needsAnchorReviewCount ?? 0,
+                      })}
+                    />
                   {/if}
                 </div>
-              </div>
+              {/if}
 
-              <div class="candidate-actions">
-                {#if !tempCandidate}
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
-                    onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
-                  >
-                    {copy.candidateStartBtn}
-                  </Button>
-                {:else if candidateDiverged}
-                  <Button variant="ghost" size="md" onclick={onRevertToStagedB}>
-                    {copy.candidateRevertToStagedBtn}
-                  </Button>
-                  <Button variant="ghost" size="md" onclick={onDiscardTempB}>
-                    {copy.candidateDiscardBtn}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
-                    onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
-                  >
-                    {copy.candidateUpdateAndReviewBtn}
-                  </Button>
-                {:else}
-                  <Button variant="ghost" size="md" onclick={onDiscardTempB}>
-                    {copy.candidateDiscardBtn}
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="md"
-                    disabled={!canAdoptReviewedCandidate}
-                    onclick={() =>
-                      tempCandidate &&
-                      onAdoptTempB(
-                        tempCandidate.id,
-                        tempCandidate.digest,
-                        projectReport?.reportId ?? null,
-                        canonAckBinding?.reportId === projectReport?.reportId
-                          ? canonAckBinding?.acknowledgedIds ?? []
-                          : [],
-                      )}
-                  >
-                    {copy.candidateAdoptBtn}
-                  </Button>
-                {/if}
-              </div>
-            </div>
-
-            {#if requiredCanonAckIds.length > 0 && projectReport}
-              <div class="canon-review-strip" role="region" aria-label={copy.evoImpactCanonDeviations}>
-                <div class="canon-strip-top">
+              {#if requiredCanonAckIds.length > 0 && projectReport}
+                <div class="canon-review-strip" role="region" aria-label={copy.evoImpactCanonDeviations}>
                   <button
                     type="button"
-                    class="tech-toggle-btn canon-toggle-btn"
+                    class="text-link-btn"
                     onclick={() => (showCanonDetails = !showCanonDetails)}
                   >
                     {showCanonDetails
                       ? copy.canonDetailsHide
                       : interpolate(copy.canonDetailsToggle, { n: requiredCanonAckIds.length })}
                   </button>
+                  {#if showCanonDetails && flaggedCanonDetails.length > 0}
+                    <ul class="canon-detail-list">
+                      {#each flaggedCanonDetails as d (d.constraintId)}
+                        <li>
+                          <strong>{d.surface || d.occurrenceId}</strong>
+                          <span class="canon-meta">
+                            {d.attribute === 'spelling'
+                              ? copy.canonAttrSpelling
+                              : copy.canonAttrPronunciation}
+                          </span>
+                          <span class="ipa-text">
+                            {interpolate(copy.canonExpectedActual, {
+                              expected:
+                                d.attribute === 'pronunciation'
+                                  ? `/${d.expected}/`
+                                  : `⟨${d.expected}⟩`,
+                              actual: d.actual
+                                ? d.attribute === 'pronunciation'
+                                  ? `/${d.actual}/`
+                                  : `⟨${d.actual}⟩`
+                                : copy.canonActualMissing,
+                            })}
+                          </span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
                   {#if tempCandidate && !candidateDiverged && projectReport.reportId}
                     <label class="canon-ack-check">
                       <input
@@ -1462,429 +1330,432 @@
                     </label>
                   {/if}
                 </div>
-                {#if showCanonDetails && flaggedCanonDetails.length > 0}
-                  <ul class="canon-detail-list">
-                    {#each flaggedCanonDetails as d (d.constraintId)}
-                      <li class="canon-detail-item">
-                        <strong>{d.surface || d.occurrenceId}</strong>
-                        <span class="canon-meta-tag">
-                          {d.attribute === 'spelling'
-                            ? copy.canonAttrSpelling
-                            : copy.canonAttrPronunciation}
-                        </span>
-                        {#if d.blockPosition !== null}
-                          <span class="canon-meta-tag">
-                            {interpolate(copy.canonBlockLoc, { n: d.blockPosition + 1 })}
-                          </span>
-                        {/if}
-                        <span class="canon-expected-actual ipa-text">
-                          {interpolate(copy.canonExpectedActual, {
-                            expected: d.attribute === 'pronunciation' ? `/${d.expected}/` : `⟨${d.expected}⟩`,
-                            actual: d.actual
-                              ? d.attribute === 'pronunciation'
-                                ? `/${d.actual}/`
-                                : `⟨${d.actual}⟩`
-                              : copy.canonActualMissing,
-                          })}
-                        </span>
-                      </li>
-                    {/each}
-                  </ul>
+              {/if}
+
+              <div class="tech-section">
+                <button
+                  type="button"
+                  class="text-link-btn"
+                  onclick={() => (showTechDetails = !showTechDetails)}
+                >
+                  {showTechDetails ? copy.candidateTechDetailsHide : copy.candidateTechDetailsToggle}
+                </button>
+                {#if showTechDetails}
+                  <div class="tech-meta">
+                    <code>DSL: {ruleDsl}</code>
+                    <code>V: {ruleVowels.join(', ')}</code>
+                    {#if tempCandidate}
+                      <code>B: {tempCandidate.id.slice(0, 12)} · {tempCandidate.digest.slice(0, 10)}</code>
+                      <code>Base: {tempCandidate.baseRevision.slice(0, 12)}</code>
+                    {/if}
+                  </div>
                 {/if}
               </div>
-            {/if}
+            </div>
           {/if}
-        </section>
-      </div>
-
-      <footer class="step-footer-bar">
-        <div class="footer-right-actions">
-          <Button variant="ghost" size="md" onclick={() => (activeStep = 'results')}>
-            ← {locale === 'zh-CN' ? '返回词库对照' : 'Back to comparison'}
-          </Button>
-          <Button variant="ghost" size="md" onclick={() => (activeStep = 'configure')}>
-            {locale === 'zh-CN' ? '返回调整规则' : 'Edit rule'}
-          </Button>
         </div>
-      </footer>
-    </section>
+
+        {#if !adoptedRefreshLockRev}
+          <footer class="panel-footer review-footer">
+            {#if !tempCandidate}
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
+                onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
+              >
+                {copy.candidateStartBtn}
+              </Button>
+            {:else if candidateDiverged}
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={evalLoading || !projectReport || Boolean(effectiveRuleError)}
+                onclick={() => onStartTempB(ruleDsl, ruleDsl, [...ruleVowels], rulePaused)}
+              >
+                {copy.candidateUpdateAndReviewBtn}
+              </Button>
+              <div class="footer-sub-row">
+                <Button variant="ghost" size="sm" onclick={onRevertToStagedB}>
+                  {copy.candidateRevertToStagedBtn}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
+                  {copy.candidateDiscardBtn}
+                </Button>
+              </div>
+            {:else}
+              <Button
+                variant="primary"
+                size="md"
+                fullWidth
+                disabled={!canAdoptReviewedCandidate}
+                onclick={() =>
+                  tempCandidate &&
+                  onAdoptTempB(
+                    tempCandidate.id,
+                    tempCandidate.digest,
+                    projectReport?.reportId ?? null,
+                    canonAckBinding?.reportId === projectReport?.reportId
+                      ? canonAckBinding?.acknowledgedIds ?? []
+                      : [],
+                  )}
+              >
+                {copy.candidateAdoptBtn}
+              </Button>
+              <div class="footer-sub-row">
+                <Button variant="ghost" size="sm" onclick={() => (panelTab = 'config')}>
+                  ← {locale === 'zh-CN' ? '调整规则' : 'Edit rule'}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={onDiscardTempB}>
+                  {copy.candidateDiscardBtn}
+                </Button>
+              </div>
+            {/if}
+          </footer>
+        {/if}
+      {/if}
+    </aside>
   {/if}
 </div>
 
 <style>
-  .rules-page {
+  .evolve-workbench {
     flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    gap: 18px;
+    position: relative;
+  }
+
+  .evolve-main {
+    flex: 1;
+    min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    width: 100%;
+    gap: 10px;
   }
 
-  .page-header {
+  .evolve-header {
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
     padding-bottom: 10px;
     border-bottom: 1px solid var(--hairline-subtle);
   }
 
-  .page-header h1 {
+  .header-left,
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .evolve-header h1 {
     margin: 0;
     font-size: 20px;
     font-weight: 600;
     color: var(--ink-primary);
   }
 
-  .process-stepper {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .step-tab {
+  .active-rule-pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
-    padding: 0 12px;
+    max-width: min(440px, 100%);
+    padding: 3px 9px;
     border-radius: var(--radius-pill);
-    border: 1px solid var(--hairline-strong);
-    background: var(--surface-elevated);
-    color: var(--ink-secondary);
-    font-family: var(--font-ui);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease, color var(--dur-micro) ease;
-  }
-
-  .step-tab:hover {
-    border-color: var(--brand-border);
-    color: var(--brand-ink);
-  }
-
-  .step-tab.active {
-    background: var(--brand-wash);
-    border-color: var(--brand-ink);
-    color: var(--brand-ink);
-    font-weight: 600;
-  }
-
-  .step-num {
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    display: inline-grid;
-    place-items: center;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--surface-mat);
+    background: var(--surface-canvas);
+    border: 1px solid var(--hairline-subtle);
+    font-size: 12.5px;
     color: var(--ink-secondary);
   }
 
-  .step-tab.active .step-num {
-    background: var(--brand-fill);
-    color: var(--brand-fill-ink);
+  .pill-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .step-count {
+  .pill-dsl {
     font-family: var(--font-mono);
-    font-size: 11px;
-    padding: 0 6px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-mat);
-    color: var(--ink-primary);
+    font-size: 11.5px;
+    color: var(--brand-ink);
+    white-space: nowrap;
   }
 
-  .step-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-  }
-
-  .step-dot.warn {
-    background: var(--status-warn);
-  }
-
-  .step-dot.danger {
-    background: var(--status-danger);
-  }
-
-  .step-dot.ok {
-    background: var(--status-ok);
-  }
-
-  .step-arrow {
-    color: var(--ink-muted);
-    font-size: 12px;
-    user-select: none;
-  }
-
-  .step-shell {
+  .trial-full-body {
     flex: 1;
     min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  .step-scroll-body {
+  /* Fixed-width Right Inspector (360px docked, clean overlay drawer on narrow windows) */
+  .rule-panel {
+    width: 360px;
+    flex-shrink: 0;
+    min-height: 0;
+    border-left: 1px solid var(--hairline-subtle);
+    padding-left: 16px;
+    background: var(--surface-elevated);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .panel-backdrop {
+    position: fixed;
+    inset: var(--topbar-height) 0 0 0;
+    z-index: 44;
+    background: var(--surface-backdrop);
+  }
+
+  .rule-panel.drawer-mode {
+    position: fixed;
+    top: var(--topbar-height);
+    right: 0;
+    bottom: 0;
+    width: min(368px, 92vw);
+    z-index: 46;
+    padding: 14px 16px;
+    border-left: 1px solid var(--hairline-strong);
+    box-shadow: var(--shadow-md);
+  }
+
+  .panel-top {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .panel-tabs {
+    display: flex;
+    gap: 14px;
+  }
+
+  .panel-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 2px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--ink-secondary);
+    font: 500 13px var(--font-ui);
+    cursor: pointer;
+  }
+
+  .panel-tab:hover {
+    color: var(--ink-primary);
+  }
+
+  .panel-tab.active {
+    color: var(--brand-ink);
+    border-bottom-color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+
+  .tab-dot.warn {
+    background: var(--status-warn);
+  }
+
+  .tab-dot.danger {
+    background: var(--status-danger);
+  }
+
+  .tab-dot.ok {
+    background: var(--status-ok);
+  }
+
+  .panel-close {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+
+  .panel-close:hover {
+    background: var(--surface-subtle);
+    color: var(--ink-primary);
+  }
+
+  .panel-picker-head {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--hairline-subtle);
+  }
+
+  .draft-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--ink-secondary);
+    margin-top: 2px;
+  }
+
+  .pause-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+
+  .pause-check input {
+    accent-color: var(--brand-fill);
+    margin: 0;
+  }
+
+  .draft-meta-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .autosave-hint {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+
+  .autosave-hint.saving {
+    color: var(--track-compare);
+  }
+
+  .panel-scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     padding-right: 4px;
     display: flex;
     flex-direction: column;
     gap: 14px;
   }
 
-  .step-footer-bar {
+  .panel-footer {
     flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
     padding-top: 10px;
     border-top: 1px solid var(--hairline-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     background: var(--surface-elevated);
   }
 
-  .footer-summary {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .plain-summary-txt {
-    font-size: 13px;
-    color: var(--ink-secondary);
-  }
-
-  .footer-right-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .rule-toolbar {
-    flex-shrink: 0;
+  .footer-sub-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 16px;
-    flex-wrap: wrap;
-  }
-
-  .rule-picker-wrap {
-    flex: 1;
-    min-width: 280px;
-    max-width: 560px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .toolbar-label {
-    flex-shrink: 0;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-secondary);
-  }
-
-  .dsl-actions {
-    display: flex;
-    align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
   }
 
-  .pause-toggle-row {
-    display: inline-flex;
+  .prop-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .field-heading-row {
+    display: flex;
     align-items: center;
-    gap: 5px;
-    font-size: 12.5px;
-    color: var(--ink-secondary);
-    cursor: pointer;
+    justify-content: space-between;
+    gap: 8px;
   }
 
-  .pause-toggle-row input {
-    accent-color: var(--brand-fill);
-    margin: 0;
-  }
-
-  .autosave-hint {
+  .field-heading {
     font-size: 12px;
-    color: var(--ink-muted);
-  }
-
-  .autosave-saving {
-    color: var(--track-compare);
-  }
-
-  .autosave-error {
-    color: var(--status-danger);
-    font-weight: 600;
-  }
-
-  .tool-strip {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    border-bottom: 1px solid var(--hairline-subtle);
-  }
-
-  .editor-tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 18px;
-    align-items: center;
-  }
-
-  .editor-tools button {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: none;
-    font: 500 13px var(--font-ui);
-    color: var(--ink-secondary);
-    min-height: 34px;
-    cursor: pointer;
-    padding: 4px 0;
-  }
-
-  .editor-tools button:disabled {
-    cursor: not-allowed;
-    color: var(--ink-muted);
-  }
-
-  .editor-tools button:hover:not(:disabled),
-  .editor-tools button[aria-selected='true'] {
-    color: var(--brand-ink);
-    border-bottom-color: var(--brand-ink);
-    font-weight: 600;
-  }
-
-  .natural-class-card {
-    padding: 14px 16px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--brand-border);
-    background: var(--surface-canvas);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .nc-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .nc-title {
-    margin: 0 0 4px;
-    font-family: var(--font-serif);
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .nc-dsl {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    color: var(--brand-ink);
-    font-size: 14px;
-  }
-
-  .nc-note {
-    margin: 0;
-    font-size: 13px;
-    color: var(--ink-secondary);
-    line-height: 1.55;
-  }
-
-  .lit-info-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    background: var(--surface-canvas);
-    border: 1px solid var(--hairline-strong);
-    font-size: 12.5px;
-    color: var(--ink-secondary);
-  }
-
-  .conditions-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px 28px;
-    align-items: start;
-  }
-
-  @container canvas (max-width: 820px) {
-    .conditions-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  .cond-col {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    min-width: 0;
-  }
-
-  .step-block {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .step-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-
-  .step-label {
-    font-size: 12.5px;
     font-weight: 600;
     color: var(--ink-secondary);
   }
 
-  .inline-picker-toggle {
+  .text-link-btn {
     border: 0;
     background: transparent;
     padding: 0;
     color: var(--brand-ink);
     font: 500 12px var(--font-ui);
     cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
-  .inline-picker-toggle:hover {
+  .text-link-btn:hover {
     text-decoration: underline;
+  }
+
+  .nc-card,
+  .lit-card {
+    padding: 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--brand-border);
+    background: var(--surface-canvas);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .nc-card-title {
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--ink-primary);
+  }
+
+  .nc-code {
+    align-self: flex-start;
+    padding: 2px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+    color: var(--brand-ink);
+    font-size: 13.5px;
+  }
+
+  .nc-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ink-secondary);
   }
 
   .seg-inputs {
     display: flex;
     align-items: flex-end;
-    gap: 10px;
+    gap: 8px;
   }
 
   .seg-field {
@@ -1896,7 +1767,7 @@
     height: var(--h-control-md);
     display: grid;
     place-items: center;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--brand-ink);
   }
@@ -1904,32 +1775,32 @@
   .zero-pill {
     flex: 1;
     height: var(--h-control-md);
-    padding: 0 14px;
+    padding: 0 10px;
     border-radius: var(--radius-sm);
     border: 1px dashed var(--hairline-strong);
     background: var(--surface-subtle);
     color: var(--ink-muted);
     display: grid;
     place-items: center;
+    font-size: 13px;
   }
 
   .ipa-palette {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px;
+    gap: 4px;
   }
 
   .ipa-chip {
-    min-width: 30px;
-    height: 28px;
-    padding: 0 8px;
+    min-width: 28px;
+    height: 26px;
+    padding: 0 6px;
     border-radius: 5px;
     border: 1px solid var(--hairline-subtle);
     background: var(--surface-canvas);
     color: var(--ink-primary);
-    font-size: 13.5px;
+    font-size: 13px;
     cursor: pointer;
-    transition: var(--control-transition);
   }
 
   .ipa-chip:hover {
@@ -1938,14 +1809,16 @@
     color: var(--brand-ink);
   }
 
+  /* Strictly top-aligned environment grid — zero crooked shift when literal input opens! */
   .env-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: 10px;
-    align-items: end;
+    grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
   }
 
-  .env-col {
+  .env-col,
+  .env-mid {
     display: flex;
     flex-direction: column;
     gap: 5px;
@@ -1954,38 +1827,34 @@
 
   .mini-label {
     font-size: 11.5px;
+    line-height: 16px;
     color: var(--ink-muted);
-  }
-
-  .env-select-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
   }
 
   .select-control,
   .literal-input {
     width: 100%;
     height: var(--h-control-md);
-    padding: 0 10px;
+    min-width: 0;
+    padding: 0 8px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--hairline-strong);
     background: var(--surface-elevated);
     color: var(--ink-primary);
     font-family: var(--font-ui);
-    font-size: 13px;
-    box-shadow: var(--shadow-xs);
+    font-size: 12.5px;
   }
 
-  .env-slot {
+  .env-slot-badge {
     height: var(--h-control-md);
-    min-width: 24px;
     display: flex;
     align-items: center;
     justify-content: center;
     font-family: var(--font-mono);
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 700;
+    line-height: 1;
+    padding-bottom: 4px;
     color: var(--brand-accent);
     background: var(--brand-wash);
     border-radius: var(--radius-sm);
@@ -1994,28 +1863,38 @@
   .vowel-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 6px;
+  }
+
+  .dsl-disclosure {
+    padding-top: 6px;
+    border-top: 1px solid var(--hairline-subtle);
+  }
+
+  .disclosure-toggle {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    text-align: left;
+    font: 500 12.5px var(--font-ui);
+    color: var(--ink-secondary);
+    cursor: pointer;
+  }
+
+  .disclosure-toggle:hover {
+    color: var(--brand-ink);
   }
 
   .advanced-box {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    max-width: 680px;
-  }
-
-  .advanced-actions {
-    display: flex;
-    align-items: center;
     gap: 8px;
-    flex-wrap: wrap;
   }
 
   .switch-confirm-box {
-    width: 100%;
-    padding: 10px 12px;
+    padding: 10px;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--warn-border, var(--brand-border));
+    border: 1px solid var(--brand-border);
     background: var(--surface-subtle);
     display: flex;
     flex-direction: column;
@@ -2025,7 +1904,6 @@
 
   .switch-confirm-title {
     font-weight: 600;
-    color: var(--ink-primary);
   }
 
   .switch-confirm-diff {
@@ -2043,151 +1921,58 @@
   .switch-confirm-btns {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    margin-top: 2px;
+    gap: 6px;
   }
 
-  .error-strip {
-    display: flex;
-    align-items: center;
-  }
-
-  .results-top-strip {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-canvas);
-    border: 1px solid var(--hairline-subtle);
-    font-size: 12.5px;
-  }
-
-  .results-strip-left,
-  .results-strip-right {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .inline-back-link {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: var(--brand-ink);
-    font: 500 12.5px var(--font-ui);
-    cursor: pointer;
-  }
-
-  .inline-back-link:hover {
-    text-decoration: underline;
-  }
-
-  .strip-divider {
-    color: var(--ink-muted);
-  }
-
-  .strip-rule-plain {
-    color: var(--ink-primary);
-    font-weight: 500;
-  }
-
-  .strip-dsl {
-    font-family: var(--font-mono);
-    font-size: 12px;
-    padding: 1px 6px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
-    color: var(--brand-ink);
-  }
-
-  .review-card {
-    padding: 16px 18px;
+  .review-box {
+    padding: 12px;
     border-radius: var(--radius-md);
     border: 1px solid var(--hairline-strong);
     background: var(--surface-canvas);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
 
-  .review-card.review-diverged {
+  .review-box.warn {
     border-color: var(--status-warn);
     background: var(--status-warn-bg);
   }
 
-  .review-head {
+  .review-status-row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-
-  .review-title-block {
-    flex: 1;
-    min-width: 260px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .result-heading {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .result-heading h2 {
-    margin: 0;
-    font: 600 18px/1.3 var(--font-serif);
-    color: var(--ink-primary);
-  }
-
-  .result-heading strong {
-    font-size: 14px;
-    color: var(--brand-ink);
-  }
-
-  .review-title-row {
-    display: flex;
-    align-items: center;
     gap: 8px;
     flex-wrap: wrap;
     font-size: 13px;
-    color: var(--ink-secondary);
   }
 
-  .review-plain-line {
+  .review-plain {
     margin: 0;
-    font-size: 13.5px;
+    font-size: 13px;
     color: var(--ink-primary);
   }
 
-  .review-diverge-note {
+  .review-alert-text {
     margin: 0;
-    font-size: 12.5px;
-    color: var(--ink-primary);
-    padding: 7px 10px;
+    font-size: 12px;
+    line-height: 1.45;
+    padding: 7px 9px;
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--status-warn) 12%, transparent);
+    color: var(--ink-primary);
   }
 
-  .impact-metrics-row {
+  .impact-chips {
     display: flex;
-    align-items: center;
-    gap: 7px;
     flex-wrap: wrap;
+    gap: 6px;
   }
 
   .impact-pill {
-    font-size: 12px;
-    padding: 2px 9px;
+    font-size: 11.5px;
+    padding: 2px 8px;
     border-radius: var(--radius-pill);
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-subtle);
@@ -2198,32 +1983,63 @@
     color: var(--ink-muted);
   }
 
-  .review-tech-row {
+  .canon-review-strip {
+    padding-top: 8px;
+    border-top: 1px solid var(--hairline-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .canon-detail-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .canon-detail-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
+  }
+
+  .canon-meta {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline-subtle);
+  }
+
+  .canon-ack-check {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--ink-primary);
+    cursor: pointer;
+  }
+
+  .canon-ack-check input {
+    accent-color: var(--brand-fill);
+    margin-top: 2px;
+  }
+
+  .tech-section {
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
 
-  .tech-toggle-btn {
-    align-self: flex-start;
-    border: 0;
-    background: transparent;
-    padding: 0;
-    font: 500 12px var(--font-ui);
-    color: var(--ink-secondary);
-    cursor: pointer;
-  }
-
-  .tech-toggle-btn:hover {
-    color: var(--brand-ink);
-    text-decoration: underline;
-  }
-
   .tech-meta {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    font-size: 11.5px;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
     color: var(--ink-secondary);
   }
 
@@ -2232,90 +2048,35 @@
     border-radius: var(--radius-sm);
     background: var(--surface-elevated);
     border: 1px solid var(--hairline-subtle);
+    overflow-wrap: anywhere;
   }
 
-  .candidate-actions,
-  .candidate-bar {
+  .error-strip,
+  .inline-notice {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .canon-review-strip {
-    padding-top: 10px;
-    border-top: 1px solid var(--hairline-subtle);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .canon-strip-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .canon-ack-check {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12.5px;
-    color: var(--ink-primary);
-    cursor: pointer;
-  }
-
-  .canon-ack-check input {
-    accent-color: var(--brand-fill);
-    margin: 0;
-  }
-
-  .canon-detail-list {
-    margin: 0;
-    padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 12.5px;
-  }
-
-  .canon-detail-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-
-  .canon-meta-tag {
-    font-size: 11.5px;
-    padding: 1px 6px;
-    border-radius: var(--radius-pill);
-    background: var(--surface-elevated);
-    border: 1px solid var(--hairline-subtle);
-    color: var(--ink-secondary);
   }
 
   .sandbox-card {
-    padding: 12px 14px;
+    flex-shrink: 0;
+    padding: 10px 12px;
     border-radius: var(--radius-md);
     border: 1px solid var(--hairline-subtle);
     background: var(--surface-canvas);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .studio-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .studio-table th,
   .studio-table td {
-    padding: 6px 10px;
+    padding: 5px 8px;
     border-bottom: 1px solid var(--hairline-subtle);
     text-align: left;
   }
@@ -2323,7 +2084,7 @@
   .sub-tag,
   .muted-ipa,
   .explain-cell {
-    font-size: 12px;
+    font-size: 11.5px;
     color: var(--ink-muted);
   }
 
@@ -2338,33 +2099,7 @@
     font-weight: 600;
   }
 
-  .sub-heading {
-    margin: 0 0 6px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .canon-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .canon-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12.5px;
-  }
-
-  .canon-meta {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .configure-step :global(.segmented) {
+  .rule-panel :global(.segmented) {
     flex-wrap: wrap;
     height: auto;
   }
