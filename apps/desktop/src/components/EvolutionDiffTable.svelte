@@ -1,11 +1,22 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import Button from './Button.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import { alignFormalAVsCandidateB } from '../lib/diffAlignment';
+  import {
+    classifyEvolutionRow,
+    summarizeAttribution,
+  } from '../lib/evolutionAttribution';
   import { interpolate, t, type UiLocale } from '../lib/i18n';
   import type { ProjectEvolutionReport, ProjectEvolutionRow } from '../lib/ipc';
   import { reviewOrder } from '../lib/evolutionOrder';
   import { paginateItems } from '../lib/lexiconQuery';
+  import {
+    attachPageKeyNav,
+    computePageCapacity,
+    createViewportCapacityObserver,
+    resolvePageAfterResize,
+  } from '../lib/viewportPagination';
 
   export type DiffFilter = 'all' | 'changed' | 'missing_ipa' | 'needs_anchor_review';
 
@@ -38,6 +49,11 @@
   }: Props = $props();
 
   const copy = $derived(t(locale));
+  let diffWrapEl = $state<HTMLDivElement | null>(null);
+  let autoFitPageSize = $state(true);
+  let autoMeasuredRows = $state(12);
+
+  const attributionSummary = $derived(summarizeAttribution(report?.rows ?? []));
 
   const filteredRows = $derived.by(() => {
     const rows = report?.rows ?? [];
@@ -53,7 +69,55 @@
     return reviewOrder(rows);
   });
 
-  const pageSlice = $derived(paginateItems(filteredRows, page, pageSize));
+  const effectivePageSize = $derived(autoFitPageSize ? autoMeasuredRows : pageSize);
+  const pageSlice = $derived(paginateItems(filteredRows, page, effectivePageSize));
+
+  $effect(() => {
+    const el = diffWrapEl;
+    if (!el || !autoFitPageSize) return;
+    const handle = createViewportCapacityObserver(
+      el,
+      ({ height }) =>
+        computePageCapacity({
+          availableHeight: height,
+          reservedHeight: 38,
+          rowHeight: 42,
+          minRows: 3,
+        }),
+      (nextSize) => {
+        const currentItems = untrack(() => filteredRows);
+        const currentPage = untrack(() => page);
+        const curSlice = paginateItems(currentItems, currentPage, untrack(() => autoMeasuredRows));
+        const fallbackId = curSlice.items[0]?.lexemeId ?? null;
+        autoMeasuredRows = nextSize;
+        page = resolvePageAfterResize({
+          items: currentItems,
+          getId: (row) => row.lexemeId,
+          anchorId: untrack(() => expandedLexemeId),
+          fallbackId,
+          currentPage,
+          newPageSize: nextSize,
+        });
+      },
+    );
+    return () => handle.disconnect();
+  });
+
+  $effect(() => {
+    const el = diffWrapEl;
+    if (!el) return;
+    return attachPageKeyNav(el, handleDiffTableKeydown);
+  });
+
+  function handleDiffTableKeydown(event: KeyboardEvent) {
+    if (event.key === 'PageDown' && pageSlice.page < pageSlice.totalPages) {
+      event.preventDefault();
+      page += 1;
+    } else if (event.key === 'PageUp' && pageSlice.page > 1) {
+      event.preventDefault();
+      page -= 1;
+    }
+  }
   const alignmentsByLexeme = $derived.by(() => {
     const map = new Map<string, ReturnType<typeof alignFormalAVsCandidateB>>();
     for (const row of pageSlice.items) {
@@ -91,14 +155,30 @@
   }
 
   function rowReason(row: ProjectEvolutionRow): string {
-    if (row.status === 'needs_anchor_review') {
+    const kind = classifyEvolutionRow(row);
+    if (kind === 'needs_anchor_review') {
       return row.anchorResolution
         ? copy.anchorNotes[row.anchorResolution]
         : copy.evoNeedsAnchorReview;
     }
-    if (row.status === 'missing_ipa') return copy.evoMissingIpa;
-    if (row.status === 'eval_error') return copy.evoEvalError;
-    if (row.differsAVsB) return copy.evoDiffChanged;
+    if (kind === 'missing_ipa') return copy.evoMissingIpa;
+    if (kind === 'eval_error') return copy.evoEvalError;
+    if (kind === 'direct_hit_diff') {
+      return locale === 'zh-CN'
+        ? '当前规则直接命中此词，导致候选 B 与正式版 A 读音不同'
+        : 'Directly matched by the current rule, differing from Formal A';
+    }
+    if (kind === 'replaced_rule_diff') {
+      const missDetail = row.nonMatchReasonB ? `（${copy.nonMatch[row.nonMatchReasonB]}）` : '';
+      return locale === 'zh-CN'
+        ? `未命中当前规则${missDetail}；差异来自候选方案替换了正式版 A 原先应用的规则`
+        : `Not matched by this rule; differs from Formal A because the candidate replaces an earlier formal rule`;
+    }
+    if (kind === 'direct_hit_same') {
+      return locale === 'zh-CN'
+        ? '当前规则命中此词，但终态读音与正式版 A 相同'
+        : 'Matched by this rule, with the same final pronunciation as Formal A';
+    }
     if (row.nonMatchReasonB) return copy.nonMatch[row.nonMatchReasonB];
     return copy.sandboxUnchanged;
   }
@@ -146,11 +226,18 @@
           <button
             type="button"
             aria-pressed={activeFilter === 'needs_anchor_review'}
-          class={['filter-pill', activeFilter === 'needs_anchor_review' && 'active']}
+            class={['filter-pill', activeFilter === 'needs_anchor_review' && 'active']}
             onclick={() => setFilter('needs_anchor_review')}
           >
             {copy.evoFilterNeedsAnchor} ({report.needsAnchorReviewCount ?? 0})
           </button>
+        {/if}
+        {#if attributionSummary.totalDiff > 0}
+          <span class="attr-breakdown" aria-live="polite">
+            {locale === 'zh-CN'
+              ? `直接命中 ${attributionSummary.directHitDiff} · 替换旧规则差异 ${attributionSummary.replacedRuleDiff}`
+              : `Direct hits ${attributionSummary.directHitDiff} · Replaced-rule diff ${attributionSummary.replacedRuleDiff}`}
+          </span>
         {/if}
       </div>
     {/if}
@@ -187,7 +274,12 @@
   {:else if pageSlice.items.length === 0}
     <div class="diff-empty">{copy.evoEmptyFilter}</div>
   {:else}
-    <div class="diff-table-wrap">
+    <div
+      class="diff-table-wrap"
+      role="region"
+      aria-label={copy.evoTableAria}
+      bind:this={diffWrapEl}
+    >
       <table class="diff-table">
         <thead>
           <tr>
@@ -255,13 +347,26 @@
                 {/if}
               </td>
               <td class="status-cell">
-                {#if row.status === 'needs_anchor_review'}
+                {#if classifyEvolutionRow(row) === 'needs_anchor_review'}
                   <StatusBadge tone="danger" label={copy.evoNeedsAnchorReview} />
-                {:else if row.differsAVsB}
-                  <StatusBadge tone="compare" label={copy.evoDiffChanged} />
-                {:else if row.status === 'missing_ipa'}
+                {:else if classifyEvolutionRow(row) === 'direct_hit_diff'}
+                  <StatusBadge
+                    tone="compare"
+                    label={locale === 'zh-CN' ? '命中当前规则' : 'Direct rule hit'}
+                  />
+                {:else if classifyEvolutionRow(row) === 'replaced_rule_diff'}
+                  <StatusBadge
+                    tone="warn"
+                    label={locale === 'zh-CN' ? '替换旧规则差异' : 'Replaced-rule diff'}
+                  />
+                {:else if classifyEvolutionRow(row) === 'direct_hit_same'}
+                  <StatusBadge
+                    tone="muted"
+                    label={locale === 'zh-CN' ? '命中 · 终态同 A' : 'Hit · same as A'}
+                  />
+                {:else if classifyEvolutionRow(row) === 'missing_ipa'}
                   <StatusBadge tone="muted" label={copy.evoMissingIpa} />
-                {:else if row.status === 'eval_error'}
+                {:else if classifyEvolutionRow(row) === 'eval_error'}
                   <StatusBadge tone="danger" label={copy.evoEvalError} />
                 {:else}
                   <span class="reason-muted">{copy.sandboxUnchanged}</span>
@@ -338,31 +443,45 @@
 
     <div class="pagination-bar">
       <span class="page-summary">
-        {pageSlice.startIndex + 1}–{pageSlice.endIndex} / {pageSlice.totalItems}
+        {locale === 'zh-CN'
+          ? `第 ${pageSlice.startIndex + 1}–${pageSlice.endIndex} 项，共 ${pageSlice.totalItems} 项`
+          : `${pageSlice.startIndex + 1}–${pageSlice.endIndex} of ${pageSlice.totalItems}`}
       </span>
       <div class="page-controls">
         <select
           class="page-size-select"
           aria-label={copy.pageSizeLabel}
-          bind:value={pageSize}
-          onchange={() => (page = 1)}
+          value={autoFitPageSize ? 'auto' : String(pageSize)}
+          onchange={(e) => {
+            const v = (e.currentTarget as HTMLSelectElement).value;
+            if (v === 'auto') {
+              autoFitPageSize = true;
+            } else {
+              autoFitPageSize = false;
+              pageSize = Number(v);
+            }
+            page = 1;
+          }}
         >
-          <option value={25}>25 / {copy.pageUnit}</option>
-          <option value={50}>50 / {copy.pageUnit}</option>
-          <option value={100}>100 / {copy.pageUnit}</option>
+          <option value="auto">{locale === 'zh-CN' ? `适应窗口（${autoMeasuredRows} / ${copy.pageUnit}）` : `Fit window (${autoMeasuredRows})`}</option>
+          <option value="25">25 / {copy.pageUnit}</option>
+          <option value="50">50 / {copy.pageUnit}</option>
+          <option value="100">100 / {copy.pageUnit}</option>
         </select>
-        <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
-          {copy.pagePrev}
-        </Button>
-        <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={pageSlice.page >= pageSlice.totalPages}
-          onclick={() => (page += 1)}
-        >
-          {copy.pageNext}
-        </Button>
+        {#if pageSlice.totalPages > 1}
+          <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
+            ‹ {copy.pagePrev}
+          </Button>
+          <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pageSlice.page >= pageSlice.totalPages}
+            onclick={() => (page += 1)}
+          >
+            {copy.pageNext} ›
+          </Button>
+        {/if}
       </div>
     </div>
   {/if}
@@ -370,21 +489,26 @@
 
 <style>
   .diff-shell {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  @container canvas (min-width: 735px) {
-    .diff-shell { flex: 1; min-height: 190px; }
-    .diff-shell .diff-table-wrap { max-height: none; min-height: 100px; }
-    .diff-top, .pagination-bar { flex: none; }
-  }
-
-  .diff-top {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .diff-top {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .attr-breakdown {
+    margin-left: auto;
+    align-self: center;
+    font-size: 12px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
   }
 
   .retired-note {
@@ -442,8 +566,9 @@
   }
 
   .diff-table-wrap {
+    flex: 1;
+    min-height: 100px;
     border-top: 1px solid var(--hairline-subtle);
-    max-height: max(250px, calc(100dvh - 346px));
     overflow: auto;
   }
 
@@ -601,14 +726,19 @@
   }
 
   .pagination-bar {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline-subtle);
+    min-height: 40px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding-top: 2px;
     font-size: 12.5px;
     color: var(--ink-muted);
+    background: var(--surface-elevated);
   }
 
   .page-controls {

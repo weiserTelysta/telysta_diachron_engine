@@ -2536,7 +2536,7 @@
     />
   {:else}
     <!-- Full-Width Adaptive 3-Pane Camellia Studio (Overlay Drawer on <= 960px, `3B11`) -->
-    <div class={['studio-grid', selectedLexeme && lexInspectorTab === 'morphology' && activeSection === 'lexicon' && 'morphology-open', (!inspectorVisible || isNarrowViewport) && 'no-inspector']}>
+    <div class={['studio-grid', (!inspectorVisible || isNarrowViewport) && 'no-inspector']}>
       <!-- Pane 1: Left Navigation & Live Entity Outline -->
       <aside class="sidebar" inert={inspectorIsOverlayDrawer}>
         <div class="nav-group">
@@ -2719,6 +2719,8 @@
             {locale}
             projectId={snapshot.projectId}
             currentRevision={snapshot.currentRevision}
+            projectPhonology={snapshot.phonology}
+            ipaCatalog={catalog.ipaCatalog}
             ruleDsl={ruleDraftDsl}
             ruleVowels={ruleDraftVowels}
             rulePaused={ruleDraftPaused}
@@ -3317,6 +3319,7 @@
 
   .studio-grid {
     --sidebar-width: 192px;
+    --inspector-width: 360px;
     --surface-mat: var(--surface-panel);
     --radius-sm: 4px;
     --radius-md: 5px;
@@ -3914,12 +3917,6 @@
     overflow-wrap: anywhere;
   }
 
-  @media (min-width: 1280px) {
-    .studio-grid.morphology-open:not(.no-inspector) {
-      grid-template-columns: var(--sidebar-width) minmax(0, 1fr) clamp(364px, 29vw, 460px);
-    }
-  }
-
   .inspector.drawer-mode {
     position: fixed;
     top: var(--topbar-height);
@@ -3947,7 +3944,8 @@
 
   @media (min-width: 1680px) {
     .studio-grid {
-      grid-template-columns: 244px minmax(0, 1fr) 344px;
+      --inspector-width: 380px;
+      grid-template-columns: 244px minmax(0, 1fr) var(--inspector-width);
     }
 
     .studio-grid.no-inspector {

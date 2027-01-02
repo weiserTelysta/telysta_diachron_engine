@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { untrack } from 'svelte';
   import PhonologyPresetPicker from '../components/PhonologyPresetPicker.svelte';
   import Button from '../components/Button.svelte';
   import ChipToggle from '../components/ChipToggle.svelte';
   import Icons from '../components/Icons.svelte';
+  import IpaReferencePicker from '../components/IpaReferencePicker.svelte';
   import SegmentedControl from '../components/SegmentedControl.svelte';
   import StatusBadge from '../components/StatusBadge.svelte';
   import TextInput from '../components/TextInput.svelte';
@@ -36,6 +37,7 @@
   import {
     ipc,
     type CoreConcept,
+    type IpaReferenceEntry,
     type PhonologyProfile,
     type PhonologyStylePreset,
     type ProjectSnapshot,
@@ -43,6 +45,15 @@
     type ScratchpadInputMode,
     type ScratchpadPreviewReport,
   } from '../lib/ipc';
+  import { paginateItems } from '../lib/lexiconQuery';
+  import {
+    attachPageKeyNav,
+    computePageCapacity,
+    createViewportCapacityObserver,
+    resolvePageAfterResize,
+  } from '../lib/viewportPagination';
+
+  type ForgeStep = 'phonology' | 'roots' | 'scratchpad';
 
   interface Props {
     locale: UiLocale;
@@ -112,12 +123,21 @@
 
   const copy = $derived(t(locale));
 
+  // Non-blocking 3-step workflow (`UX02`): open on Roots if candidates are already present, otherwise Phonology.
+  let activeStep = $state<ForgeStep>(untrack(() => (forgeCandidates.length > 0 ? 'roots' : 'phonology')));
   let customSymbol = $state('');
+  let showIpaPicker = $state(false);
   let phonologyValidationError = $state<string | null>(null);
   let presetDraftNotice = $state(false);
   let scratchSpellingOverride = $state('');
   let showV2Recipe = $state(false);
   let forgeRangeError = $state<string | null>(null);
+
+  // Viewport-height pagination for candidate grid (`UX01` + `UX02`)
+  let candViewportEl = $state<HTMLDivElement | null>(null);
+  let candPage = $state(1);
+  let candPageSize = $state(12);
+  let candCols = $state(2);
 
   const savedPhonologyDigest = $derived(computePhonologyDigest(snapshot.phonology));
   const draftPhonologyDigest = $derived(computeDraftPhonologyDigest(phonologyDraft));
@@ -132,14 +152,15 @@
   );
   let filling = $state(false);
   let generating = $state(false);
-  let resultsHeading = $state<HTMLHeadingElement>();
   let generationSeq = 0;
-  $effect(() => () => { generationSeq += 1; });
+  $effect(() => () => {
+    generationSeq += 1;
+  });
 
-  // Six fixed lengths and every legal interval. The draft retains its own
-  // bounds while a fixed template temporarily controls generation.
   const lengths = [1, 2, 3, 4, 5, 6];
-  const intervals = lengths.flatMap(min => lengths.filter(max => max > min).map(max => ({ min, max })));
+  const intervals = lengths.flatMap((min) =>
+    lengths.filter((max) => max > min).map((max) => ({ min, max })),
+  );
 
   function chooseRange(value: string) {
     const [min, max] = value.split('-').map(Number);
@@ -169,11 +190,68 @@
     maxSyl = 2;
   }
 
-  // Root Forge selection derived from session-lifted candidate list (`3BR05`)
   let localBatchSeq = 0;
   const selectedCandidateItem = $derived(
     forgeCandidates.find((item) => item.id === selectedCandidateId) ?? null,
   );
+  const candPageSlice = $derived(paginateItems(forgeCandidates, candPage, candPageSize));
+
+  // Observe candidate viewport container to compute exact non-scrolling page capacity (`UX01`)
+  $effect(() => {
+    const el = candViewportEl;
+    if (!el || activeStep !== 'roots') return;
+    const handle = createViewportCapacityObserver(
+      el,
+      ({ width, height }) => {
+        const cols = width >= 780 ? 3 : width >= 460 ? 2 : 1;
+        candCols = cols;
+        return computePageCapacity({
+          availableHeight: height,
+          reservedHeight: 4,
+          rowHeight: 45,
+          columns: cols,
+          minRows: 2,
+        });
+      },
+      (nextSize) => {
+        const currentItems = untrack(() => forgeCandidates);
+        const currentPage = untrack(() => candPage);
+        const curSlice = paginateItems(currentItems, currentPage, untrack(() => candPageSize));
+        const fallbackId = curSlice.items[0]?.id ?? null;
+        candPageSize = nextSize;
+        candPage = resolvePageAfterResize({
+          items: currentItems,
+          getId: (item) => item.id,
+          anchorId: untrack(() => selectedCandidateId),
+          fallbackId,
+          currentPage,
+          newPageSize: nextSize,
+        });
+      },
+    );
+    const detachKeys = attachPageKeyNav(el, handleCandidateGridKeydown);
+    return () => {
+      detachKeys();
+      handle.disconnect();
+    };
+  });
+
+  // Clamp candidate page when items are adopted/removed
+  $effect(() => {
+    if (candPage > candPageSlice.totalPages) {
+      candPage = candPageSlice.totalPages;
+    }
+  });
+
+  function handleCandidateGridKeydown(event: KeyboardEvent) {
+    if (event.key === 'PageDown' && candPage < candPageSlice.totalPages) {
+      event.preventDefault();
+      candPage += 1;
+    } else if (event.key === 'PageUp' && candPage > 1) {
+      event.preventDefault();
+      candPage -= 1;
+    }
+  }
 
   // Selected style preset in compact dropdown (applied explicitly on click)
   let selectedPresetId = $state<string>('');
@@ -196,7 +274,6 @@
       ? scratchReport
       : null,
   );
-  // Keep default derived orthography synced when IPA scratchpad report arrives
   $effect(() => {
     if (scratchMode === 'ipa' && scratchCurrentReport?.inputSegments.length) {
       scratchSpellingOverride = renderSpellingFromSegments(
@@ -253,13 +330,22 @@
   );
 
   $effect(() => {
-    if (!forgeRootOutcomeUncertain && !forgeRootSubmitting && uncoveredConcepts.length > 0 && !uncoveredConcepts.some((c) => c.id === selectedConceptId)) {
+    if (
+      !forgeRootOutcomeUncertain &&
+      !forgeRootSubmitting &&
+      uncoveredConcepts.length > 0 &&
+      !uncoveredConcepts.some((c) => c.id === selectedConceptId)
+    ) {
       selectedConceptId = uncoveredConcepts[0].id;
     }
   });
 
+  const draftActiveSymbols = $derived([
+    ...phonologyDraft.consonants,
+    ...phonologyDraft.vowels,
+  ]);
+
   function applyStylePreset(preset: PhonologyStylePreset) {
-    // U06: Preset ONLY populates the editable draft — author explicitly saves to commit a formal revision!
     phonologyDraft.consonants = [...preset.consonants];
     phonologyDraft.vowels = [...preset.vowels];
     phonologyDraft.templates = [...preset.syllableTemplates];
@@ -271,6 +357,25 @@
 
   function toggleItem(list: string[], sym: string): string[] {
     return list.includes(sym) ? list.filter((x) => x !== sym) : [...list, sym];
+  }
+
+  function toggleCatalogPhoneme(entry: IpaReferenceEntry) {
+    const isVowel = entry.category.toLowerCase() === 'vowel';
+    if (isVowel) {
+      phonologyDraft.vowels = toggleItem(phonologyDraft.vowels, entry.symbol);
+    } else {
+      phonologyDraft.consonants = toggleItem(phonologyDraft.consonants, entry.symbol);
+    }
+    if (
+      entry.defaultSpelling &&
+      !phonologyDraft.orthMap[entry.symbol]
+    ) {
+      phonologyDraft.orthMap = {
+        ...phonologyDraft.orthMap,
+        [entry.symbol]: entry.defaultSpelling,
+      };
+    }
+    phonologyValidationError = null;
   }
 
   function addCustom(target: 'c' | 'v') {
@@ -287,7 +392,8 @@
   async function saveCurrentPhonology(): Promise<boolean> {
     const built = buildProfileFromDraft(phonologyDraft);
     if (!built) {
-      phonologyValidationError = formatRuleDetail(locale, recipeIssue(draftRecipe)) ?? copy.phonEmptyTemplatesError;
+      phonologyValidationError =
+        formatRuleDetail(locale, recipeIssue(draftRecipe)) ?? copy.phonEmptyTemplatesError;
       return false;
     }
     phonologyValidationError = null;
@@ -296,6 +402,14 @@
       presetDraftNotice = false;
     }
     return ok;
+  }
+
+  async function proceedToRootsStep() {
+    if (phonologyDirty) {
+      const ok = await saveCurrentPhonology();
+      if (!ok) return;
+    }
+    activeStep = 'roots';
   }
 
   function generationInputs(useDraft: boolean, bulk: boolean) {
@@ -315,7 +429,8 @@
   }
 
   async function runGenerateRoots(saveFirst = false) {
-    if (generating || filling || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+    if (generating || filling || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain)
+      return;
     const input = generationInputs(saveFirst, false);
     if (!input) return;
     const seq = ++generationSeq;
@@ -343,13 +458,7 @@
         },
         tagged,
       );
-      await tick();
-      if (seq === generationSeq && resultsHeading) {
-        const top = resultsHeading.getBoundingClientRect().top;
-        if (top < 48 || top > window.innerHeight - 140) {
-          resultsHeading.scrollIntoView({ block: 'center' });
-        }
-      }
+      candPage = 1;
     } catch {
       if (seq === generationSeq) forgeRangeError = copy.forgeGenerateFailed;
     } finally {
@@ -358,7 +467,15 @@
   }
 
   async function runAutoSeed() {
-    if (generating || filling || phonologyDirty || forgeRootLockedRev || forgeRootSubmitting || forgeRootOutcomeUncertain) return;
+    if (
+      generating ||
+      filling ||
+      phonologyDirty ||
+      forgeRootLockedRev ||
+      forgeRootSubmitting ||
+      forgeRootOutcomeUncertain
+    )
+      return;
     const input = generationInputs(false, true);
     if (!input) return;
     generationSeq += 1;
@@ -371,7 +488,8 @@
   }
 
   async function adoptSelectedRoot() {
-    if (generating || filling || !selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev) return;
+    if (generating || filling || !selectedCandidateItem || forgeRootSubmitting || forgeRootLockedRev)
+      return;
     const concept = catalog.swadesh100.find((c) => c.id === selectedConceptId) ?? null;
     await onAdoptForgeRoot(selectedCandidateItem, concept);
   }
@@ -383,8 +501,7 @@
     await onAdoptScratchpad(payload);
   }
 
-  // Live Scratchpad preview via unified backend `preview_scratchpad_word` (`3B05` / `B03B`):
-  // immediately clears previous report on ANY input, mode, or revision change so stale IPA can never be adopted.
+  // Live Scratchpad preview via unified backend `preview_scratchpad_word` (`3B05` / `B03B`)
   let scratchSeq = 0;
   $effect(() => {
     const raw = scratchInput.trim();
@@ -418,241 +535,387 @@
   });
 </script>
 
-<header class="page-header compact-header">
-  <h1 class="serif-title">{copy.navPhonology}</h1>
-  <button class="jump-to-phonology" type="button" onclick={() => {
-    document.getElementById('phonology-settings')?.focus();
-  }}>{locale === 'zh-CN' ? '调整音系' : 'Edit phonology'} ↓</button>
-</header>
+<div class="forge-page">
+  <header class="page-header compact-header">
+    <h1 class="serif-title">{copy.navPhonology}</h1>
+    <nav class="process-stepper" aria-label={copy.navPhonology}>
+      <button
+        type="button"
+        class={['step-tab', activeStep === 'phonology' && 'active']}
+        aria-current={activeStep === 'phonology' ? 'step' : undefined}
+        onclick={() => (activeStep = 'phonology')}
+      >
+        <span class="step-num">1</span>
+        <span>{locale === 'zh-CN' ? '音系与模板' : 'Phonology & Templates'}</span>
+        {#if phonologyDirty}
+          <span class="step-dot warn" aria-label={copy.phonUnsavedBadge}></span>
+        {/if}
+      </button>
+      <span class="step-arrow" aria-hidden="true">→</span>
+      <button
+        type="button"
+        class={['step-tab', activeStep === 'roots' && 'active']}
+        aria-current={activeStep === 'roots' ? 'step' : undefined}
+        onclick={() => (activeStep = 'roots')}
+      >
+        <span class="step-num">2</span>
+        <span>{locale === 'zh-CN' ? '词根生成与挑词' : 'Root Forge'}</span>
+        {#if forgeCandidates.length > 0}
+          <span class="step-count">{forgeCandidates.length}</span>
+        {/if}
+      </button>
+      <span class="step-sep" aria-hidden="true">·</span>
+      <button
+        type="button"
+        class={['step-tab', 'secondary-tab', activeStep === 'scratchpad' && 'active']}
+        aria-current={activeStep === 'scratchpad' ? 'step' : undefined}
+        onclick={() => (activeStep = 'scratchpad')}
+      >
+        <span>{locale === 'zh-CN' ? '试词草稿本' : 'Scratchpad'}</span>
+      </button>
+    </nav>
+  </header>
 
-<div class="forge-layout">
-  <!-- Left Column: Open Phonology Studio (B01) -->
-  <section id="phonology-settings" tabindex="-1" class="studio-card">
-    <div class="preset-dropdown-row">
-      <div class="block-label">{copy.phonPresetSelectLabel}</div>
-      <div class="preset-controls">
-        <PhonologyPresetPicker
-          presets={catalog.stylePresets}
-          label={copy.phonPresetSelectLabel}
-          {locale}
-          bind:value={selectedPresetId}
-        />
-        <Button
-          variant="tinted"
-          size="md"
-          disabled={!selectedPreset}
-          onclick={() => selectedPreset && applyStylePreset(selectedPreset)}
-        >
-          {copy.phonPresetApplyBtn}
-        </Button>
+  {#if activeStep === 'phonology'}
+    <section id="phonology-settings" class="step-shell phonology-step">
+      <div class="step-scroll-body">
+        <div class="preset-dropdown-row">
+          <div class="block-label">{copy.phonPresetSelectLabel}</div>
+          <div class="preset-controls">
+            <PhonologyPresetPicker
+              presets={catalog.stylePresets}
+              label={copy.phonPresetSelectLabel}
+              {locale}
+              bind:value={selectedPresetId}
+            />
+            <Button
+              variant="tinted"
+              size="md"
+              disabled={!selectedPreset}
+              onclick={() => selectedPreset && applyStylePreset(selectedPreset)}
+            >
+              {copy.phonPresetApplyBtn}
+            </Button>
+          </div>
+          {#if selectedPreset}
+            <p class="preset-brief">
+              {locale === 'zh-CN' ? selectedPreset.descZh : selectedPreset.descEn}
+            </p>
+          {/if}
+        </div>
+
+        {#if phonologyDraft.externalConflict}
+          <div class="forge-lock-banner" role="alert">
+            <span>{copy.phonExternalConflictBanner}</span>
+            <div class="lock-banner-actions">
+              <Button
+                variant="ghost"
+                size="sm"
+                onclick={() => (phonologyDraft.externalConflict = false)}
+              >
+                {copy.phonKeepDraftBtn}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onclick={() => {
+                  phonologyDraft = createPhonologyDraft(snapshot.phonology);
+                  phonologyValidationError = null;
+                }}
+              >
+                {copy.phonReloadSavedBtn}
+              </Button>
+            </div>
+          </div>
+        {/if}
+
+        {#if presetDraftNotice && phonologyDirty}
+          <p class="preset-brief">{copy.phonPresetDraftHint}</p>
+        {/if}
+
+        <div class="inventory-section">
+          <div class="field-block">
+            <div class="block-label-row">
+              <span class="block-label">
+                {locale === 'zh-CN'
+                  ? `辅语音库（${phonologyDraft.consonants.length}，点 × 移除）`
+                  : `Consonants (${phonologyDraft.consonants.length}, click × to remove)`}
+              </span>
+            </div>
+            <div class="chip-wrap">
+              {#each phonologyDraft.consonants as c (c)}
+                <ChipToggle
+                  label={c}
+                  ipa
+                  checked={true}
+                  removable={true}
+                  removeLabel={locale === 'zh-CN' ? `移除辅音 /${c}/` : `Remove consonant /${c}/`}
+                  onclick={() => (phonologyDraft.consonants = toggleItem(phonologyDraft.consonants, c))}
+                />
+              {/each}
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="block-label-row">
+              <span class="block-label">
+                {locale === 'zh-CN'
+                  ? `元语音库（${phonologyDraft.vowels.length}，点 × 移除）`
+                  : `Vowels (${phonologyDraft.vowels.length}, click × to remove)`}
+              </span>
+            </div>
+            <div class="chip-wrap">
+              {#each phonologyDraft.vowels as v (v)}
+                <ChipToggle
+                  label={v}
+                  ipa
+                  checked={true}
+                  removable={true}
+                  removeLabel={locale === 'zh-CN' ? `移除元音 /${v}/` : `Remove vowel /${v}/`}
+                  onclick={() => (phonologyDraft.vowels = toggleItem(phonologyDraft.vowels, v))}
+                />
+              {/each}
+            </div>
+          </div>
+
+          <div class="custom-add-row">
+            <div class="custom-input">
+              <TextInput
+                id="custom-phoneme"
+                label={copy.phonAddCustomPlaceholder}
+                bind:value={customSymbol}
+                placeholder="kʰ / ʃ / t͡ʃ / ƛ"
+                ipa
+              />
+            </div>
+            <Button variant="secondary" size="md" onclick={() => addCustom('c')}>
+              {copy.phonAddCBtn}
+            </Button>
+            <Button variant="secondary" size="md" onclick={() => addCustom('v')}>
+              {copy.phonAddVBtn}
+            </Button>
+            <Button
+              variant={showIpaPicker ? 'tinted' : 'secondary'}
+              size="md"
+              onclick={() => (showIpaPicker = !showIpaPicker)}
+            >
+              <Icons name="sliders" size={14} />
+              <span>{showIpaPicker ? (locale === 'zh-CN' ? '收起 IPA 点选盘' : 'Hide IPA picker') : copy.ipaPickerToggle}</span>
+            </Button>
+          </div>
+
+          {#if showIpaPicker}
+            <div class="forge-ipa-picker">
+              <IpaReferencePicker
+                {locale}
+                catalog={catalog.ipaCatalog}
+                phonology={snapshot.phonology}
+                activeSymbols={draftActiveSymbols}
+                mode="inventory"
+                onInsert={(sym) => (customSymbol = sym)}
+                onToggleEntry={toggleCatalogPhoneme}
+              />
+            </div>
+          {/if}
+
+          <div class="field-block">
+            <div class="block-label">{copy.phonTemplatesLabel}</div>
+            <div class="chip-wrap">
+              {#each ALL_TEMPLATE_CHOICES as tmpl}
+                <ChipToggle
+                  label={tmpl}
+                  checked={phonologyDraft.templates.includes(tmpl)}
+                  onclick={() => {
+                    phonologyDraft.templates = toggleItem(phonologyDraft.templates, tmpl);
+                    if (phonologyDraft.templates.length > 0) phonologyValidationError = null;
+                  }}
+                />
+              {/each}
+            </div>
+          </div>
+
+          <div class="two-col-controls">
+            <TextInput
+              id="forbidden-seq"
+              label={copy.phonForbiddenLabel}
+              bind:value={phonologyDraft.forbiddenRaw}
+              placeholder="pp, tt, kk"
+              mono
+            />
+            <label class="field-block">
+              <span class="block-label">{copy.phonSegModeLabel}</span>
+              <select class="assign-select" bind:value={phonologyDraft.segMode}>
+                {#each segOptions as opt}
+                  <option value={opt.value}>{opt.label}</option>
+                {/each}
+              </select>
+            </label>
+          </div>
+
+          <div class="v2-recipe-box">
+            <button
+              type="button"
+              class="recipe-toggle"
+              aria-expanded={showV2Recipe}
+              onclick={() => (showV2Recipe = !showV2Recipe)}
+            >
+              {showV2Recipe ? '▾' : '▸'} {copy.forgeV2Toggle}
+              {#if phonologyDraft.v2Enabled} · {locale === 'zh-CN' ? '已启用' : 'Enabled'}{/if}
+            </button>
+            {#if showV2Recipe}
+              <div class="lock-banner-actions">
+                <label class="forge-check">
+                  <input type="checkbox" bind:checked={phonologyDraft.v2Enabled} />
+                  {copy.forgeV2EnableLabel}
+                </label>
+                <Button size="sm" onclick={loadAstraRecipeIntoDraft}>{copy.forgeV2LoadAstraBtn}</Button>
+              </div>
+            {/if}
+            {#if phonologyDraft.v2Enabled || phonologyDraft.v2Saved}
+              <div class="recipe-advice">{copy.forgeOldWriter}</div>
+            {/if}
+            {#if showV2Recipe}
+              <div class="v2-recipe-grid">
+                <TextInput id="v2-onsets" label={copy.forgeV2OnsetsLabel} bind:value={phonologyDraft.v2OnsetsRaw} mono />
+                <TextInput id="v2-nuclei" label={copy.forgeV2NucleiLabel} bind:value={phonologyDraft.v2NucleiRaw} mono />
+                <TextInput id="v2-codas" label={copy.forgeV2CodasLabel} bind:value={phonologyDraft.v2CodasRaw} mono />
+                <TextInput id="v2-fixed" label={copy.forgeV2FixedSeqLabel} bind:value={phonologyDraft.v2FixedSeqRaw} mono placeholder="VC.CCV" />
+                <TextInput id="v2-tmpls" label={copy.forgeV2TemplatesLabel} bind:value={phonologyDraft.v2TemplatesRaw} mono />
+                <TextInput id="v2-ban-seg" label={copy.forgeV2ForbiddenSegsLabel} bind:value={phonologyDraft.v2ForbiddenSegsRaw} mono />
+                <TextInput id="v2-ban-sp" label={copy.forgeV2ForbiddenSpellLabel} bind:value={phonologyDraft.v2ForbiddenSpellRaw} mono />
+              </div>
+            {/if}
+          </div>
+        </div>
+
+        {#if phonologyValidationError}
+          <div class="forge-lock-banner" role="alert">
+            <span>{phonologyValidationError}</span>
+          </div>
+        {/if}
       </div>
-      {#if selectedPreset}
-        <p class="preset-brief">
-          {locale === 'zh-CN' ? selectedPreset.descZh : selectedPreset.descEn}
-        </p>
-      {/if}
-    </div>
 
-    {#if phonologyDraft.externalConflict}
-      <div class="forge-lock-banner" role="alert">
-        <span>{copy.phonExternalConflictBanner}</span>
+      <footer class="step-footer-bar">
+        <label class="forge-check">
+          <input type="checkbox" bind:checked={phonologyDraft.forbidIdentical} />
+          {copy.phonForbidDoubles}
+        </label>
         <div class="lock-banner-actions">
+          {#if phonologyDirty}
+            <StatusBadge tone="warn" label={copy.phonUnsavedBadge} />
+          {/if}
           <Button
-            variant="ghost"
-            size="sm"
-            onclick={() => (phonologyDraft.externalConflict = false)}
+            variant="secondary"
+            size="md"
+            disabled={generating || filling}
+            onclick={() => void saveCurrentPhonology()}
           >
-            {copy.phonKeepDraftBtn}
+            {copy.phonSaveBtn}
           </Button>
           <Button
             variant="primary"
-            size="sm"
-            onclick={() => {
-              phonologyDraft = createPhonologyDraft(snapshot.phonology);
-              phonologyValidationError = null;
-            }}
+            size="md"
+            disabled={generating || filling}
+            onclick={() => void proceedToRootsStep()}
           >
-            {copy.phonReloadSavedBtn}
+            {phonologyDirty
+              ? locale === 'zh-CN'
+                ? '保存并进入词根生成 →'
+                : 'Save & Generate Roots →'
+              : locale === 'zh-CN'
+                ? '下一步：词根生成 →'
+                : 'Next: Root Forge →'}
+          </Button>
+        </div>
+      </footer>
+    </section>
+  {:else if activeStep === 'roots'}
+    <section class="step-shell roots-step">
+      <div class="roots-top-bar">
+        <div class="roots-params">
+          <div class="param-sm">
+            <TextInput id="forge-seed" label={copy.forgeSeedLabel} bind:value={seedStr} mono />
+          </div>
+          <div class="param-sm">
+            <TextInput id="forge-count" label={copy.forgeCountLabel} bind:value={genCountStr} mono />
+          </div>
+          <div class="param-md">
+            <label class="block-label" for="syllable-range">{copy.forgeSylLabel}</label>
+            <select
+              id="syllable-range"
+              class="assign-select"
+              disabled={fixedLength > 0}
+              value={fixedLength > 6 ? '' : `${fixedLength || minSyl}-${fixedLength || maxSyl}`}
+              onchange={(event) => chooseRange(event.currentTarget.value)}
+            >
+              {#if sylRangeValidationKey}<option value="">—</option>{/if}
+              <optgroup label={locale === 'zh-CN' ? '固定音节数' : 'Fixed length'}>
+                {#each lengths as n}<option value={`${n}-${n}`}>{n}</option>{/each}
+              </optgroup>
+              <optgroup label={locale === 'zh-CN' ? '音节数范围' : 'Length range'}>
+                {#each intervals as range}
+                  <option value={`${range.min}-${range.max}`}>{range.min}–{range.max}</option>
+                {/each}
+              </optgroup>
+            </select>
+          </div>
+        </div>
+
+        <div class="roots-actions">
+          {#if phonologyDirty}
+            <Button
+              variant="primary"
+              size="md"
+              disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain}
+              onclick={() => void runGenerateRoots(true)}
+            >
+              <Icons name="sliders" size={14} />
+              <span>{copy.forgeSaveAndGenerateBtn}</span>
+            </Button>
+            <Button
+              variant="tinted"
+              size="md"
+              disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain}
+              onclick={() => void runGenerateRoots(false)}
+            >
+              <span>{copy.forgeGenerateWithSavedBtn}</span>
+            </Button>
+          {:else}
+            <Button
+              variant="primary"
+              size="md"
+              disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain}
+              onclick={() => void runGenerateRoots(false)}
+            >
+              <Icons name="sliders" size={14} />
+              <span>{copy.forgeGenerateBtn}</span>
+            </Button>
+          {/if}
+          <Button
+            variant="secondary"
+            size="md"
+            disabled={generating || filling || phonologyDirty || forgeRootSubmitting || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
+            onclick={runAutoSeed}
+          >
+            <Icons name="plus" size={14} />
+            <span>{copy.forgeAutoSeedBtn}</span>
           </Button>
         </div>
       </div>
-    {/if}
 
-    {#if presetDraftNotice && phonologyDirty}
-      <p class="preset-brief">{copy.phonPresetDraftHint}</p>
-    {/if}
-
-    <details class="inventory" open={!!phonologyValidationError}>
-      <summary>{locale === 'zh-CN' ? '音库与音节模板' : 'Inventory and syllable templates'} · {phonologyDraft.consonants.length} C / {phonologyDraft.vowels.length} V</summary>
-    <div class="field-block">
-      <div class="block-label">{copy.phonConsonantsLabel}</div>
-      <div class="chip-wrap">
-        {#each phonologyDraft.consonants as c}
-          <ChipToggle
-            label={c}
-            ipa
-            checked={true}
-            onclick={() => (phonologyDraft.consonants = toggleItem(phonologyDraft.consonants, c))}
-          />
-        {/each}
-      </div>
-    </div>
-
-    <div class="field-block">
-      <div class="block-label">{copy.phonVowelsLabel}</div>
-      <div class="chip-wrap">
-        {#each phonologyDraft.vowels as v}
-          <ChipToggle
-            label={v}
-            ipa
-            checked={true}
-            onclick={() => (phonologyDraft.vowels = toggleItem(phonologyDraft.vowels, v))}
-          />
-        {/each}
-      </div>
-    </div>
-
-    <div class="custom-add-row">
-      <div class="custom-input">
-        <TextInput
-          id="custom-phoneme"
-          label={copy.phonAddCustomPlaceholder}
-          bind:value={customSymbol}
-          placeholder="kʰ / ʃ / t͡ʃ / ƛ"
-          ipa
-        />
-      </div>
-      <Button variant="secondary" size="md" onclick={() => addCustom('c')}>
-        {copy.phonAddCBtn}
-      </Button>
-      <Button variant="secondary" size="md" onclick={() => addCustom('v')}>
-        {copy.phonAddVBtn}
-      </Button>
-    </div>
-
-    <div class="field-block">
-      <div class="block-label">{copy.phonTemplatesLabel}</div>
-      <div class="chip-wrap">
-        {#each ALL_TEMPLATE_CHOICES as tmpl}
-          <ChipToggle
-            label={tmpl}
-            checked={phonologyDraft.templates.includes(tmpl)}
-            onclick={() => {
-              phonologyDraft.templates = toggleItem(phonologyDraft.templates, tmpl);
-              if (phonologyDraft.templates.length > 0) phonologyValidationError = null;
-            }}
-          />
-        {/each}
-      </div>
-    </div>
-
-    <div class="two-col-controls">
-      <TextInput
-        id="forbidden-seq"
-        label={copy.phonForbiddenLabel}
-        bind:value={phonologyDraft.forbiddenRaw}
-        placeholder="pp, tt, kk"
-        mono
-      />
-      <label class="field-block">
-        <span class="block-label">{copy.phonSegModeLabel}</span>
-        <select class="assign-select" bind:value={phonologyDraft.segMode}>
-          {#each segOptions as opt}
-            <option value={opt.value}>{opt.label}</option>
-          {/each}
-        </select>
-      </label>
-    </div>
-
-    </details>
-
-    <div class="v2-recipe-box">
-      <button type="button" class="recipe-toggle" aria-expanded={showV2Recipe}
-        onclick={() => showV2Recipe = !showV2Recipe}>
-        {showV2Recipe ? '▾' : '▸'} {copy.forgeV2Toggle}
-        {#if phonologyDraft.v2Enabled} · {locale === 'zh-CN' ? '已启用' : 'Enabled'}{/if}
-      </button>
-      {#if showV2Recipe}
-        <div class="lock-banner-actions">
-          <label class="forge-check">
-            <input type="checkbox" bind:checked={phonologyDraft.v2Enabled} />
-            {copy.forgeV2EnableLabel}
-          </label>
-          <Button size="sm" onclick={loadAstraRecipeIntoDraft}>{copy.forgeV2LoadAstraBtn}</Button>
-        </div>
-      {/if}
-      {#if phonologyDraft.v2Enabled || phonologyDraft.v2Saved}
-        <div class="recipe-advice">{copy.forgeOldWriter}</div>
-      {/if}
-      {#if showV2Recipe}
-        <div class="v2-recipe-grid">
-          <TextInput id="v2-onsets" label={copy.forgeV2OnsetsLabel} bind:value={phonologyDraft.v2OnsetsRaw} mono />
-          <TextInput id="v2-nuclei" label={copy.forgeV2NucleiLabel} bind:value={phonologyDraft.v2NucleiRaw} mono />
-          <TextInput id="v2-codas" label={copy.forgeV2CodasLabel} bind:value={phonologyDraft.v2CodasRaw} mono />
-          <TextInput id="v2-fixed" label={copy.forgeV2FixedSeqLabel} bind:value={phonologyDraft.v2FixedSeqRaw} mono placeholder="VC.CCV" />
-          <TextInput id="v2-tmpls" label={copy.forgeV2TemplatesLabel} bind:value={phonologyDraft.v2TemplatesRaw} mono />
-          <TextInput id="v2-ban-seg" label={copy.forgeV2ForbiddenSegsLabel} bind:value={phonologyDraft.v2ForbiddenSegsRaw} mono />
-          <TextInput id="v2-ban-sp" label={copy.forgeV2ForbiddenSpellLabel} bind:value={phonologyDraft.v2ForbiddenSpellRaw} mono />
-        </div>
-      {/if}
-    </div>
-
-    {#if phonologyValidationError}
-      <div class="forge-lock-banner" role="alert">
-        <span>{phonologyValidationError}</span>
-      </div>
-    {/if}
-
-    <div class="footer-row">
-      <label class="forge-check">
-        <input type="checkbox" bind:checked={phonologyDraft.forbidIdentical} />
-        {copy.phonForbidDoubles}
-      </label>
-      <div class="lock-banner-actions">
-        {#if phonologyDirty}
-          <StatusBadge tone="warn" label={copy.phonUnsavedBadge} />
-        {/if}
-        <Button size="md" disabled={generating || filling} onclick={() => void saveCurrentPhonology()}>
-          {copy.phonSaveBtn}
-        </Button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Right Column: Controlled Root Forge + 100 Core Concepts + Instant Scratchpad (B01B + B03B) -->
-  <div class="right-stack">
-    <section class="studio-card">
-      <div class="forge-head">
-        <h2 class="card-heading">{copy.forgeTitle}</h2>
-        <span class="coverage">
-          {locale === 'zh-CN' ? '核心概念' : 'Core concepts'}
-          {catalog.swadesh100.length - uncoveredConcepts.length} / {catalog.swadesh100.length}
-        </span>
-      </div>
-
-      <div class="forge-controls">
-        <TextInput id="forge-seed" label={copy.forgeSeedLabel} bind:value={seedStr} mono />
-        <TextInput id="forge-count" label={copy.forgeCountLabel} bind:value={genCountStr} mono />
-        <div class="field-block">
-          <label class="block-label" for="syllable-range">{copy.forgeSylLabel}</label>
-          <select id="syllable-range" class="assign-select"
-            disabled={fixedLength > 0}
-            value={fixedLength > 6 ? '' : `${fixedLength || minSyl}-${fixedLength || maxSyl}`}
-            onchange={event => chooseRange(event.currentTarget.value)}>
-            {#if sylRangeValidationKey}<option value="">—</option>{/if}
-            <optgroup label={locale === 'zh-CN' ? '固定音节数' : 'Fixed length'}>
-              {#each lengths as n}<option value={`${n}-${n}`}>{n}</option>{/each}
-            </optgroup>
-            <optgroup label={locale === 'zh-CN' ? '音节数范围' : 'Length range'}>
-              {#each intervals as range}
-                <option value={`${range.min}-${range.max}`}>{range.min}–{range.max}</option>
-              {/each}
-            </optgroup>
-          </select>
+      <div class="roots-subbar">
+        <div class="roots-subbar-left">
+          <button type="button" class="inline-back-link" onclick={() => (activeStep = 'phonology')}>
+            ← {locale === 'zh-CN' ? '调整音系' : 'Edit phonology'} ({snapshot.phonology.consonants.length}C / {snapshot.phonology.vowels.length}V)
+          </button>
           {#if fixedLength}
-            <div class="recipe-advice">{copy.forgeFixedHint}</div>
+            <span class="recipe-advice">· {copy.forgeFixedHint}</span>
           {/if}
         </div>
+        <span class="coverage">
+          {locale === 'zh-CN' ? '核心概念覆盖' : 'Core concepts'}
+          {catalog.swadesh100.length - uncoveredConcepts.length} / {catalog.swadesh100.length}
+        </span>
       </div>
 
       {#if sylRangeValidationKey || forgeRangeError}
@@ -667,149 +930,193 @@
         </div>
       {/if}
 
-      <div class="forge-actions">
-        {#if phonologyDirty}
-          <Button variant="primary" size="md" disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain} onclick={() => void runGenerateRoots(true)}>
-            <Icons name="sliders" size={14} />
-            <span>{copy.forgeSaveAndGenerateBtn}</span>
+      {#if forgeRootLockedRev}
+        <div class="forge-lock-banner" role="alert">
+          <span>{interpolate(copy.forgeRefreshFailedBanner, { rev: forgeRootLockedRev.slice(0, 12) })}</span>
+          <Button variant="primary" size="sm" onclick={onRetryForgeRootRefresh}>
+            {copy.lexRetryRefreshBtn}
           </Button>
-          <Button variant="tinted" size="md" disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain} onclick={() => void runGenerateRoots(false)}>
-            <span>{copy.forgeGenerateWithSavedBtn}</span>
-          </Button>
-        {:else}
-          <Button variant="primary" size="md" disabled={generating || filling || forgeRootSubmitting || !!forgeRootLockedRev || forgeRootOutcomeUncertain} onclick={() => void runGenerateRoots(false)}>
-            <Icons name="sliders" size={14} />
-            <span>{copy.forgeGenerateBtn}</span>
-          </Button>
-        {/if}
-        <Button variant="secondary" size="md" disabled={generating || filling || phonologyDirty || forgeRootSubmitting || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain} onclick={runAutoSeed}>
-          <Icons name="plus" size={14} />
-          <span>{copy.forgeAutoSeedBtn}</span>
-        </Button>
-      </div>
+        </div>
+      {:else if forgeRootOutcomeUncertain}
+        <div class="forge-lock-banner" role="alert">
+          <span>{copy.submitUncertainBanner}</span>
+          <div class="lock-banner-actions">
+            <Button variant="primary" size="sm" disabled={forgeRootSubmitting} onclick={() => void adoptSelectedRoot()}>
+              {copy.submitRetrySameBtn}
+            </Button>
+            <Button variant="secondary" size="sm" onclick={onReloadCheckForgeRoot}>
+              {copy.submitReloadCheckBtn}
+            </Button>
+          </div>
+        </div>
+      {/if}
 
       {#if generating}
-        <p role="status">{locale === 'zh-CN' ? '正在生成候选词根…' : 'Generating root candidates…'}</p>
-      {/if}
-      {#if forgeReportMeta}
-        <h3 bind:this={resultsHeading} class="results-heading" aria-live="polite">{locale === 'zh-CN' ? '候选词根' : 'Root candidates'} · {forgeCandidates.length}</h3>
+        <div class="roots-empty" role="status">
+          {locale === 'zh-CN' ? '正在生成候选词根…' : 'Generating root candidates…'}
+        </div>
+      {:else if forgeReportMeta && forgeCandidates.length > 0}
         <div class="report-meta">
-          <StatusBadge
-            tone={forgeReportMeta.status === 'completed'
-              ? 'ok'
-              : forgeReportMeta.status === 'space_exhausted'
-                ? 'warn'
-                : 'compare'}
-            label={forgeReportMeta.status === 'completed'
-              ? copy.forgeStatusCompleted
-              : forgeReportMeta.status === 'space_exhausted'
-                ? copy.forgeStatusSpace
-                : copy.forgeStatusBudget}
-          />
-          {#if batchStaleReason}
-            <StatusBadge tone="warn" label={copy.forgeBatchOutdatedBadge} />
-          {/if}
-          <span class="attempts-txt">
-            {forgeCandidates.length}/{forgeReportMeta.requested} · {forgeReportMeta.attemptsUsed} draws
-            {#if forgeReportMeta.recipeVersion === 2} · v2{/if}
-          </span>
-        </div>
-
-        <div class="candidate-grid">
-          {#each forgeCandidates as item (item.id)}
-            <button
-              type="button"
-              aria-pressed={selectedCandidateId === item.id}
-              class={['cand-pill', selectedCandidateId === item.id && 'selected']}
-              disabled={generating || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
-              onclick={() => {
-                selectedCandidateId = item.id;
-                if (!scratchLockedRev && !scratchOutcomeUncertain) {
-                  scratchMode = 'ipa';
-                  scratchInput = item.candidate.ipaSpaced;
-                  onScratchEdited();
-                }
-              }}
-            >
-              <strong>{item.candidate.spelling}</strong>
-              <span class="ipa-text">
-                /{item.candidate.templateBoundaries && item.candidate.templateBoundaries.length > 1
-                  ? item.candidate.templateBoundaries.map((s) => s.join('')).join('·')
-                  : item.candidate.ipaSegments.join('')}/
-              </span>
-            </button>
-          {/each}
-        </div>
-
-        {#if forgeReportMeta.lengthDistribution && Object.keys(forgeReportMeta.lengthDistribution).length > 0}
-          <details open={forgeReportMeta.status !== 'completed'}>
-            <summary>{copy.forgeLengthDistLabel}</summary>
-          <div class="meta-dist-line">
-            {#each Object.entries(forgeReportMeta.lengthDistribution) as [len, cnt]}
-              <span class="dist-chip">{len}σ: {cnt}</span>
-            {/each}
-            {#if forgeReportMeta.status !== 'completed' && forgeReportMeta.rejectionSummary && Object.keys(forgeReportMeta.rejectionSummary).length > 0}
-              <span>· {copy.forgeRejectSummaryLabel}:</span>
-              {#each Object.entries(forgeReportMeta.rejectionSummary) as [reason, cnt]}
-                <span class="dist-chip">{reason}={cnt}</span>
-              {/each}
+          <div class="lock-banner-actions">
+            <h2 class="results-heading" aria-live="polite">
+              {locale === 'zh-CN' ? '候选词根' : 'Root candidates'} · {forgeCandidates.length}
+            </h2>
+            <StatusBadge
+              tone={forgeReportMeta.status === 'completed'
+                ? 'ok'
+                : forgeReportMeta.status === 'space_exhausted'
+                  ? 'warn'
+                  : 'compare'}
+              label={forgeReportMeta.status === 'completed'
+                ? copy.forgeStatusCompleted
+                : forgeReportMeta.status === 'space_exhausted'
+                  ? copy.forgeStatusSpace
+                  : copy.forgeStatusBudget}
+            />
+            {#if batchStaleReason}
+              <StatusBadge tone="warn" label={copy.forgeBatchOutdatedBadge} />
             {/if}
           </div>
-          </details>
-        {/if}
-
-        {#if forgeRootLockedRev}
-          <div class="forge-lock-banner" role="alert">
-            <span>{interpolate(copy.forgeRefreshFailedBanner, { rev: forgeRootLockedRev.slice(0, 12) })}</span>
-            <Button variant="primary" size="sm" onclick={onRetryForgeRootRefresh}>
-              {copy.lexRetryRefreshBtn}
-            </Button>
+          <div class="lock-banner-actions">
+            <span class="attempts-txt">
+              {forgeCandidates.length}/{forgeReportMeta.requested} · {forgeReportMeta.attemptsUsed} draws
+              {#if forgeReportMeta.recipeVersion === 2} · v2{/if}
+            </span>
+            {#if forgeReportMeta.lengthDistribution && Object.keys(forgeReportMeta.lengthDistribution).length > 0}
+              <details class="dist-details" open={forgeReportMeta.status !== 'completed'}>
+                <summary>{copy.forgeLengthDistLabel}</summary>
+                <div class="meta-dist-line">
+                  {#each Object.entries(forgeReportMeta.lengthDistribution) as [len, cnt]}
+                    <span class="dist-chip">{len}σ: {cnt}</span>
+                  {/each}
+                  {#if forgeReportMeta.status !== 'completed' && forgeReportMeta.rejectionSummary && Object.keys(forgeReportMeta.rejectionSummary).length > 0}
+                    <span>· {copy.forgeRejectSummaryLabel}:</span>
+                    {#each Object.entries(forgeReportMeta.rejectionSummary) as [reason, cnt]}
+                      <span class="dist-chip">{reason}={cnt}</span>
+                    {/each}
+                  {/if}
+                </div>
+              </details>
+            {/if}
           </div>
-        {:else if forgeRootOutcomeUncertain}
-          <div class="forge-lock-banner" role="alert">
-            <span>{copy.submitUncertainBanner}</span>
-            <div class="lock-banner-actions">
-              <Button variant="primary" size="sm" disabled={forgeRootSubmitting} onclick={() => void adoptSelectedRoot()}>
-                {copy.submitRetrySameBtn}
-              </Button>
-              <Button variant="secondary" size="sm" onclick={onReloadCheckForgeRoot}>
-                {copy.submitReloadCheckBtn}
+        </div>
+
+        <!-- Viewport-measured paginated grid (`UX01` + `UX02`) -->
+        <div
+          class="cand-viewport"
+          role="region"
+          aria-label={copy.forgeTitle}
+          bind:this={candViewportEl}
+        >
+          <div
+            class="candidate-grid"
+            style={`grid-template-columns: repeat(${candCols}, minmax(0, 1fr));`}
+          >
+            {#each candPageSlice.items as item (item.id)}
+              <button
+                type="button"
+                aria-pressed={selectedCandidateId === item.id}
+                class={['cand-pill', selectedCandidateId === item.id && 'selected']}
+                disabled={generating || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
+                onclick={() => {
+                  selectedCandidateId = item.id;
+                  if (!scratchLockedRev && !scratchOutcomeUncertain) {
+                    scratchMode = 'ipa';
+                    scratchInput = item.candidate.ipaSpaced;
+                    onScratchEdited();
+                  }
+                }}
+              >
+                <strong>{item.candidate.spelling}</strong>
+                <span class="ipa-text">
+                  /{item.candidate.templateBoundaries && item.candidate.templateBoundaries.length > 1
+                    ? item.candidate.templateBoundaries.map((s) => s.join('')).join('·')
+                    : item.candidate.ipaSegments.join('')}/
+                </span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <footer class="roots-footer">
+          <div class="cand-pager">
+            <span>
+              {locale === 'zh-CN'
+                ? `第 ${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} 项，共 ${candPageSlice.totalItems} 项`
+                : `${candPageSlice.startIndex + 1}–${candPageSlice.endIndex} of ${candPageSlice.totalItems}`}
+            </span>
+            {#if candPageSlice.totalPages > 1}
+              <div class="pager-btns">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={candPage <= 1}
+                  onclick={() => (candPage = Math.max(1, candPage - 1))}
+                >
+                  ‹ {copy.pagePrev}
+                </Button>
+                <span class="page-num">{candPageSlice.page} / {candPageSlice.totalPages}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={candPage >= candPageSlice.totalPages}
+                  onclick={() => (candPage = Math.min(candPageSlice.totalPages, candPage + 1))}
+                >
+                  {copy.pageNext} ›
+                </Button>
+              </div>
+            {/if}
+          </div>
+
+          {#if selectedCandidateItem && uncoveredConcepts.length > 0}
+            <div class="assign-bar">
+              <label class="assign-select-wrap">
+                <span>{copy.forgeAssignConceptLabel}</span>
+                <select
+                  class="assign-select"
+                  bind:value={selectedConceptId}
+                  disabled={generating || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
+                >
+                  {#each uncoveredConcepts as c}
+                    <option value={c.id}>
+                      #{c.id} · {c.zh} / {c.en} ({c.pos})
+                    </option>
+                  {/each}
+                </select>
+              </label>
+              <Button
+                variant="primary"
+                size="md"
+                disabled={generating || filling || forgeRootOutcomeUncertain || forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
+                onclick={() => void adoptSelectedRoot()}
+              >
+                {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})
               </Button>
             </div>
-          </div>
-        {/if}
-
-        {#if selectedCandidateItem && uncoveredConcepts.length > 0}
-          <div class="assign-bar">
-            <label class="assign-select-wrap">
-              <span>{copy.forgeAssignConceptLabel}</span>
-              <select
-                class="assign-select"
-                bind:value={selectedConceptId}
-                disabled={generating || Boolean(forgeRootLockedRev) || forgeRootOutcomeUncertain}
-              >
-                {#each uncoveredConcepts as c}
-                  <option value={c.id}>
-                    #{c.id} · {c.zh} / {c.en} ({c.pos})
-                  </option>
-                {/each}
-              </select>
-            </label>
-            <Button
-              variant="primary"
-              size="md"
-              disabled={generating || filling || forgeRootOutcomeUncertain || forgeRootSubmitting || Boolean(forgeRootLockedRev) || Boolean(batchStaleReason)}
-              onclick={() => void adoptSelectedRoot()}
-            >
-              {copy.forgeAdoptRootBtn} ({selectedCandidateItem.candidate.spelling})
-            </Button>
-          </div>
-        {/if}
+          {/if}
+        </footer>
+      {:else}
+        <div class="roots-empty">
+          <p>
+            {locale === 'zh-CN'
+              ? '按上方音节参数生成候选词根，选中满意的词根即可分配核心概念入库。'
+              : 'Generate root candidates with the settings above, then pick a form and assign a concept to add it to your lexicon.'}
+          </p>
+          <Button
+            variant="primary"
+            size="md"
+            disabled={generating || filling}
+            onclick={() => void runGenerateRoots(phonologyDirty)}
+          >
+            <Icons name="sliders" size={14} />
+            <span>{phonologyDirty ? copy.forgeSaveAndGenerateBtn : copy.forgeGenerateBtn}</span>
+          </Button>
+        </div>
       {/if}
     </section>
-
-    <!-- Instant Sound-Change Scratchpad (B03B) -->
-    <section class="studio-card">
+  {:else}
+    <!-- Step 3: Instant Sound-Change Scratchpad (B03B) -->
+    <section class="step-shell scratch-step">
       <div class="scratch-head">
         <h2 class="card-heading">{copy.scratchpadTitle}</h2>
         <SegmentedControl
@@ -971,20 +1278,26 @@
         {/if}
       {/if}
     </section>
-  </div>
+  {/if}
 </div>
 
 <style>
-  .jump-to-phonology {
-    display: none; cursor: pointer; border: 0; font: inherit; padding: 5px;
-    background: transparent; color: var(--brand-ink);
+  .forge-page {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
+
   .page-header {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
-    padding-bottom: 12px;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--hairline-subtle);
   }
 
@@ -995,42 +1308,307 @@
     color: var(--ink-primary);
   }
 
-  .compact-header {
-    padding-bottom: 8px;
+  .process-stepper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
   }
 
-  .forge-layout {
-    display: grid;
-    grid-template-columns: minmax(310px, 0.85fr) minmax(0, 1.25fr);
-    gap: 18px;
-    align-items: start;
+  .step-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-elevated);
+    color: var(--ink-secondary);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease, color var(--dur-micro) ease;
   }
 
-  @container canvas (min-width: 700px) {
-    .forge-layout > .studio-card {
-      border-right: 1px solid var(--hairline-subtle);
-      border-bottom: 0;
-      padding-right: 18px;
-    }
+  .step-tab:hover {
+    border-color: var(--brand-border);
+    color: var(--brand-ink);
   }
 
-  .results-heading { margin: 4px 0 0; font: 600 17px var(--font-serif); }
-  .inventory > div { margin-top: 14px; }
-  summary { font-size: 13px; color: var(--ink-secondary); cursor: pointer; }
-  .right-stack {
-    min-width: 0;
+  .step-tab.active {
+    background: var(--brand-wash);
+    border-color: var(--brand-ink);
+    color: var(--brand-ink);
+    font-weight: 600;
+  }
+
+  .step-tab.secondary-tab {
+    border-style: dashed;
+  }
+
+  .step-tab.secondary-tab.active {
+    border-style: solid;
+  }
+
+  .step-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--surface-mat);
+    color: var(--ink-secondary);
+  }
+
+  .step-tab.active .step-num {
+    background: var(--brand-fill);
+    color: var(--brand-fill-ink);
+  }
+
+  .step-count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-mat);
+    color: var(--ink-primary);
+  }
+
+  .step-dot.warn {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--status-warn);
+  }
+
+  .step-arrow,
+  .step-sep {
+    color: var(--ink-muted);
+    font-size: 12px;
+    user-select: none;
+  }
+
+  .step-shell {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
   }
 
-  .studio-card {
-    min-width: 0;
-    padding: 4px 0 16px;
-    border-bottom: 1px solid var(--hairline-subtle);
+  .step-scroll-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .step-footer-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline-subtle);
+    background: var(--surface-elevated);
+  }
+
+  .inventory-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .forge-ipa-picker {
+    margin-top: -2px;
+  }
+
+  .roots-top-bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .roots-params {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .param-sm {
+    width: 96px;
+  }
+
+  .param-md {
+    width: 148px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .roots-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .roots-subbar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--ink-secondary);
+  }
+
+  .roots-subbar-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .inline-back-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--brand-ink);
+    font: 500 12.5px var(--font-ui);
+    cursor: pointer;
+  }
+
+  .inline-back-link:hover {
+    text-decoration: underline;
+  }
+
+  .cand-viewport {
+    flex: 1;
+    min-height: 96px;
+    overflow: hidden;
+    border-block: 1px solid var(--hairline-strong);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .candidate-grid {
+    display: grid;
+    align-content: start;
+  }
+
+  .cand-pill {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    text-align: left;
+    min-width: 0;
+    height: 45px;
+    overflow: hidden;
+    gap: 12px;
+    padding: 0 12px;
+    border: 0;
+    border-left: 2px solid transparent;
+    border-bottom: 1px solid var(--hairline-subtle);
+    background: transparent;
+    color: var(--ink-primary);
+    font: 14px var(--font-ui);
+    cursor: pointer;
+  }
+
+  .cand-pill strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cand-pill span {
+    font-size: 15.5px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+  }
+
+  .cand-pill:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .cand-pill:hover,
+  .cand-pill.selected {
+    border-left-color: var(--brand-ink);
+    background: var(--brand-wash);
+    color: var(--brand-ink);
+  }
+
+  .roots-footer {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: var(--surface-elevated);
+  }
+
+  .cand-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 30px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pager-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .page-num {
+    min-width: 46px;
+    text-align: center;
+    color: var(--ink-secondary);
+  }
+
+  .roots-empty {
+    flex: 1;
+    min-height: 180px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    padding: 24px;
+    border: 1px dashed var(--hairline-strong);
+    border-radius: var(--radius-md);
+    color: var(--ink-secondary);
+    font-size: 13.5px;
+  }
+
+  .roots-empty p {
+    margin: 0;
+    max-width: 46ch;
+  }
+
+  .results-heading {
+    margin: 0;
+    font: 600 16px var(--font-serif);
+    color: var(--ink-primary);
   }
 
   .card-heading {
@@ -1051,6 +1629,7 @@
     display: flex;
     align-items: center;
     gap: 9px;
+    flex-wrap: wrap;
   }
 
   .preset-brief {
@@ -1066,6 +1645,13 @@
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+  }
+
+  .block-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .block-label {
@@ -1086,12 +1672,13 @@
     display: flex;
     align-items: flex-end;
     gap: 8px;
+    flex-wrap: wrap;
   }
 
   .custom-input,
   .scratch-input {
     flex: 1;
-    min-width: 0;
+    min-width: 180px;
   }
 
   .two-col-controls {
@@ -1101,10 +1688,8 @@
     align-items: end;
   }
 
-  .footer-row,
-  .forge-head,
-  .forge-actions,
   .report-meta {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1112,11 +1697,10 @@
     flex-wrap: wrap;
   }
 
-  .forge-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.2fr);
-    gap: 10px;
-    align-items: start;
+  .dist-details summary {
+    font-size: 12px;
+    color: var(--ink-secondary);
+    cursor: pointer;
   }
 
   .attempts-txt {
@@ -1125,53 +1709,18 @@
     color: var(--ink-muted);
   }
 
-  .candidate-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
-    max-height: 300px;
-    overflow: auto;
-    border-block: 1px solid var(--hairline-strong);
-  }
-
-  .cand-pill {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    text-align: left;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    gap: 12px;
-    padding: 9px 10px;
-    border: 0;
-    border-left: 2px solid transparent;
-    border-bottom: 1px solid var(--hairline-subtle);
-    background: transparent;
-    color: var(--ink-primary);
-    font: 14px var(--font-ui);
-    cursor: pointer;
-  }
-  .cand-pill span { font-size: 16px; color: var(--ink-secondary); }
-  .cand-pill:focus-visible { outline-offset: -2px; }
-
-  .cand-pill:hover,
-  .cand-pill.selected {
-    border-color: var(--brand-ink);
-    background: var(--brand-wash);
-    color: var(--brand-ink);
-  }
-
   .assign-bar {
     display: flex;
     align-items: flex-end;
     gap: 10px;
     flex-wrap: wrap;
-    padding-top: 10px;
+    padding-top: 8px;
     border-top: 1px solid var(--hairline-subtle);
   }
 
   .assign-select-wrap {
     flex: 1;
-    min-width: 200px;
+    min-width: 220px;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -1198,8 +1747,18 @@
     font-size: 13px;
   }
 
-  .assign-select:disabled { cursor: default; background: var(--surface-subtle); }
-  .assign-select:hover:enabled { border-color: var(--brand-ink); }
+  .assign-select:disabled {
+    cursor: default;
+    background: var(--surface-subtle);
+  }
+
+  .assign-select:hover:enabled {
+    border-color: var(--brand-ink);
+  }
+
+  .scratch-step {
+    overflow-y: auto;
+  }
 
   .scratch-head {
     display: flex;
@@ -1270,6 +1829,7 @@
   }
 
   .forge-lock-banner {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1286,7 +1846,7 @@
   .lock-banner-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex-wrap: wrap;
   }
 
@@ -1327,15 +1887,39 @@
     color: var(--ink-secondary);
   }
 
-  .v2-recipe-box { display: flex; flex-direction: column; gap: 10px; }
-  .recipe-toggle {
-    color: var(--ink-secondary); font: inherit; text-align: start;
-    background: transparent; padding: 0; border: 0; cursor: pointer;
+  .v2-recipe-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  .forge-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-  .forge-check input { accent-color: var(--brand-fill); margin: 0; }
-  .coverage { font-size: 12px; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
-  #syllable-range { width: 100%; min-width: 0; }
+
+  .recipe-toggle {
+    color: var(--ink-secondary);
+    font: inherit;
+    text-align: start;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+  }
+
+  .forge-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .forge-check input {
+    accent-color: var(--brand-fill);
+    margin: 0;
+  }
+
+  .coverage {
+    font-size: 12px;
+    color: var(--ink-secondary);
+    font-variant-numeric: tabular-nums;
+  }
 
   .v2-recipe-grid {
     display: grid;
@@ -1349,6 +1933,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    margin-top: 6px;
     font-size: 11.5px;
     color: var(--ink-muted);
   }
@@ -1365,26 +1950,10 @@
     color: var(--ink-secondary);
   }
 
-  @container canvas (min-width: 700px) and (max-width: 940px) {
-    .studio-card { gap: 12px; }
-    .forge-layout { gap: 12px; }
-    .forge-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .forge-controls > .field-block { grid-column: 1 / -1; }
-    .two-col-controls, .v2-recipe-grid { grid-template-columns: minmax(0, 1fr); }
-    .footer-row, .sample-pills, .lock-banner-actions { flex-wrap: wrap; }
-  }
-
   @container canvas (max-width: 699px) {
-    .right-stack { grid-row: 1; }
-    .jump-to-phonology { display: block; }
-    .forge-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .forge-layout,
     .two-col-controls,
     .v2-recipe-grid {
       grid-template-columns: 1fr;
     }
-  }
-  @container canvas (max-width: 450px) {
-    .forge-controls { grid-template-columns: 1fr; }
   }
 </style>

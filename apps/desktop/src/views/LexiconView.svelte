@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Button from '../components/Button.svelte';
   import Icons from '../components/Icons.svelte';
   import IpaReferencePicker from '../components/IpaReferencePicker.svelte';
@@ -16,6 +16,12 @@
     type Sense,
   } from '../lib/ipc';
   import { createSearchCoordinator, paginateItems } from '../lib/lexiconQuery';
+  import {
+    attachPageKeyNav,
+    computePageCapacity,
+    createViewportCapacityObserver,
+    resolvePageAfterResize,
+  } from '../lib/viewportPagination';
   import {
     computeSpellingFallbackCount,
     createIpaGuessTracker,
@@ -74,6 +80,9 @@
 
   const copy = $derived(t(locale));
   let showIpaPicker = $state(false);
+  let tableWrapEl = $state<HTMLDivElement | null>(null);
+  let autoFitPageSize = $state(true);
+  let autoMeasuredRows = $state(12);
 
   // Stale-safe search state (3 modes via compact dropdown, P1-4 / C25)
   let matchedIds = $state<Set<string> | null>(null);
@@ -200,7 +209,8 @@
     return activeLexemes.filter((l) => matchedIds?.has(l.id));
   });
 
-  const pageSlice = $derived(paginateItems(filteredLexemes, page, pageSize));
+  const effectivePageSize = $derived(autoFitPageSize ? autoMeasuredRows : pageSize);
+  const pageSlice = $derived(paginateItems(filteredLexemes, page, effectivePageSize));
   const spellingFallbackHits = $derived(
     searchMode === 'gloss_contains' &&
       !searching &&
@@ -209,6 +219,54 @@
       ? computeSpellingFallbackCount(snapshot.lexemes, lexiconQuery)
       : 0,
   );
+
+  // Measure outer `.table-wrap` height for non-scrolling viewport pagination (`UX01` + `UX03`)
+  $effect(() => {
+    const el = tableWrapEl;
+    if (!el || !autoFitPageSize) return;
+    const handle = createViewportCapacityObserver(
+      el,
+      ({ height }) =>
+        computePageCapacity({
+          availableHeight: height,
+          reservedHeight: 38,
+          rowHeight: 41,
+          minRows: 3,
+        }),
+      (nextSize) => {
+        const currentItems = untrack(() => filteredLexemes);
+        const currentPage = untrack(() => page);
+        const curSlice = paginateItems(currentItems, currentPage, untrack(() => autoMeasuredRows));
+        const fallbackId = curSlice.items[0]?.id ?? null;
+        autoMeasuredRows = nextSize;
+        page = resolvePageAfterResize({
+          items: currentItems,
+          getId: (item) => item.id,
+          anchorId: untrack(() => selectedLexemeId),
+          fallbackId,
+          currentPage,
+          newPageSize: nextSize,
+        });
+      },
+    );
+    return () => handle.disconnect();
+  });
+
+  $effect(() => {
+    const el = tableWrapEl;
+    if (!el) return;
+    return attachPageKeyNav(el, handleTableKeydown);
+  });
+
+  function handleTableKeydown(event: KeyboardEvent) {
+    if (event.key === 'PageDown' && pageSlice.page < pageSlice.totalPages) {
+      event.preventDefault();
+      page += 1;
+    } else if (event.key === 'PageUp' && pageSlice.page > 1) {
+      event.preventDefault();
+      page -= 1;
+    }
+  }
 
   $effect(() => {
     if (!searching && !searchError && page > pageSlice.totalPages) {
@@ -235,7 +293,7 @@
         await tick();
       }
       if (!lexJumpGuard.isCurrent(req.nonce)) return;
-      const targetPage = resolvePageForItem(filteredLexemes, req.lexemeId, pageSize);
+      const targetPage = resolvePageForItem(filteredLexemes, req.lexemeId, effectivePageSize);
       if (targetPage !== null && targetPage !== page) {
         page = targetPage;
       }
@@ -623,7 +681,12 @@
       {/if}
     </div>
   {:else}
-    <div class="table-wrap">
+    <div
+      class="table-wrap"
+      role="region"
+      aria-label={copy.navLexicon}
+      bind:this={tableWrapEl}
+    >
       <table class="lex-table">
         <thead>
           <tr>
@@ -695,31 +758,45 @@
 
     <div class="pagination-bar">
       <span class="page-summary">
-        {pageSlice.startIndex + 1}–{pageSlice.endIndex} / {pageSlice.totalItems}
+        {locale === 'zh-CN'
+          ? `第 ${pageSlice.startIndex + 1}–${pageSlice.endIndex} 项，共 ${pageSlice.totalItems} 项`
+          : `${pageSlice.startIndex + 1}–${pageSlice.endIndex} of ${pageSlice.totalItems}`}
       </span>
       <div class="page-controls">
         <select
           class="page-size-select"
           aria-label={copy.pageSizeLabel}
-          bind:value={pageSize}
-          onchange={() => (page = 1)}
+          value={autoFitPageSize ? 'auto' : String(pageSize)}
+          onchange={(e) => {
+            const v = (e.currentTarget as HTMLSelectElement).value;
+            if (v === 'auto') {
+              autoFitPageSize = true;
+            } else {
+              autoFitPageSize = false;
+              pageSize = Number(v);
+            }
+            page = 1;
+          }}
         >
-          <option value={25}>25 / {copy.pageUnit}</option>
-          <option value={50}>50 / {copy.pageUnit}</option>
-          <option value={100}>100 / {copy.pageUnit}</option>
+          <option value="auto">{locale === 'zh-CN' ? `适应窗口（${autoMeasuredRows} / ${copy.pageUnit}）` : `Fit window (${autoMeasuredRows})`}</option>
+          <option value="25">25 / {copy.pageUnit}</option>
+          <option value="50">50 / {copy.pageUnit}</option>
+          <option value="100">100 / {copy.pageUnit}</option>
         </select>
-        <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
-          {copy.pagePrev}
-        </Button>
-        <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={pageSlice.page >= pageSlice.totalPages}
-          onclick={() => (page += 1)}
-        >
-          {copy.pageNext}
-        </Button>
+        {#if pageSlice.totalPages > 1}
+          <Button variant="ghost" size="sm" disabled={pageSlice.page <= 1} onclick={() => (page -= 1)}>
+            ‹ {copy.pagePrev}
+          </Button>
+          <span class="page-num">{pageSlice.page} / {pageSlice.totalPages}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pageSlice.page >= pageSlice.totalPages}
+            onclick={() => (page += 1)}
+          >
+            {copy.pageNext} ›
+          </Button>
+        {/if}
       </div>
     </div>
   {/if}
@@ -727,6 +804,7 @@
 
 <style>
   .lex-toolbar {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -893,13 +971,14 @@
 
   .lex-table-shell {
     flex: 1;
-    min-height: 176px;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 0;
   }
 
   .table-wrap {
+    flex: 1;
     min-height: 105px;
     border-top: 1px solid var(--hairline-subtle);
     overflow: auto;
@@ -1007,6 +1086,11 @@
   }
 
   .pagination-bar {
+    flex-shrink: 0;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--hairline-subtle);
+    min-height: 40px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1014,6 +1098,7 @@
     flex-wrap: wrap;
     font-size: 12.5px;
     color: var(--ink-muted);
+    background: var(--surface-elevated);
   }
 
   .page-controls {

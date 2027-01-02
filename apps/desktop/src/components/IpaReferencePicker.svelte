@@ -7,10 +7,21 @@
     locale: UiLocale;
     catalog: IpaReferenceEntry[];
     phonology: PhonologyProfile;
+    activeSymbols?: readonly string[];
+    mode?: 'insert' | 'inventory';
     onInsert: (symbol: string) => void;
+    onToggleEntry?: (entry: IpaReferenceEntry) => void;
   }
 
-  let { locale, catalog, phonology, onInsert }: Props = $props();
+  let {
+    locale,
+    catalog,
+    phonology,
+    activeSymbols,
+    mode = 'insert',
+    onInsert,
+    onToggleEntry,
+  }: Props = $props();
 
   const copy = $derived(t(locale));
   let scope = $state<'active' | 'all'>('all');
@@ -21,7 +32,17 @@
     { value: 'all', label: copy.ipaScopeAll },
   ]);
 
-  const activeSet = $derived(new Set([...phonology.consonants, ...phonology.vowels]));
+  const activeSet = $derived(
+    new Set(activeSymbols ?? [...phonology.consonants, ...phonology.vowels]),
+  );
+
+  function handleKeyClick(entry: IpaReferenceEntry) {
+    if (mode === 'inventory' && onToggleEntry) {
+      onToggleEntry(entry);
+    } else {
+      onInsert(entry.symbol);
+    }
+  }
 
   const visibleEntries = $derived.by(() => {
     if (scope === 'all') return catalog;
@@ -66,10 +87,15 @@
           {#each entries as entry}
             <button
               type="button"
-              class={['ipa-key', activeSet.has(entry.symbol) && 'in-inventory']}
+              class={[
+                'ipa-key',
+                activeSet.has(entry.symbol) && 'in-inventory',
+                mode === 'inventory' && activeSet.has(entry.symbol) && 'inventory-selected',
+              ]}
+              aria-pressed={mode === 'inventory' ? activeSet.has(entry.symbol) : undefined}
               onmouseenter={() => (hovered = entry)}
               onfocus={() => (hovered = entry)}
-              onclick={() => onInsert(entry.symbol)}
+              onclick={() => handleKeyClick(entry)}
               title={locale === 'zh-CN' ? entry.hintZh : entry.hintEn}
             >
               <span class="ipa-text sym">{entry.symbol}</span>
@@ -174,6 +200,12 @@
   .ipa-key.in-inventory {
     border-color: var(--brand-border);
     background: var(--surface-raised);
+  }
+
+  .ipa-key.inventory-selected {
+    border-color: var(--brand-ink);
+    background: var(--brand-wash);
+    color: var(--brand-ink);
   }
 
   .ipa-key:hover {
